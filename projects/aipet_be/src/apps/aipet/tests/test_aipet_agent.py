@@ -31,8 +31,9 @@ class TestAipetAgent:
     """Test AipetAgent functionality."""
 
     @pytest.fixture
-    def agent(self):
+    def agent(self, monkeypatch):
         """Create an AipetAgent instance for testing."""
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "test-key")
         return AipetAgent()
 
     def test_agent_initialization(self, agent):

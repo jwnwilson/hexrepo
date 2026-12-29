@@ -1,0 +1,19 @@
+title = "hexrepo secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local dev database: base64 of 'password'"
+targetRules = ["kubernetes-secret-yaml"]
+paths = ['''projects/aipet_be/infra/kubernetes/postgres\.yaml$''']
+
+# Local development only. Deployed apps get private values from Terraform, so
+# default.env and dev.env must never contain these.
+[[allowlists]]
+description = "Local development signing secrets"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+regexes = ['''^\s*(JWT_SECRET|SESSION_SECRET|SECRET_KEY)=''']
+paths = ['''projects/(aipet_be|fastapi_admin|job_finder_9000)/env/(docker|local|bastion)\.env$''']

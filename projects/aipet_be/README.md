@@ -11,10 +11,11 @@ This project includes AI-powered pet care recommendations using pydantic_ai and 
 
 ### Setup
 
-1. **Get an OpenRouter API Key**: Visit [OpenRouter](https://openrouter.ai/) and create an account
-2. **Configure Environment**: Add your API key to `env/local.env`:
+1. **Get an API key**: `GEMINI_API_KEY` for the default model, or `OPENAI_API_KEY` for GPT models
+2. **Configure Environment**: Create `env/secrets.env`, which git and Docker builds ignore. Never put real keys in the other `env/*.env` files, because they are committed:
    ```bash
-   OPENROUTER_API_KEY=your_actual_api_key_here
+   GEMINI_API_KEY=your_actual_api_key_here
+   LOGFIRE_WRITE_TOKEN=optional_logfire_token
    ```
 3. **Test the Integration**: Run the integration test:
    ```bash
@@ -40,6 +41,20 @@ recommendations = await agent.get_recommendations(pet_needs)
 - `POST /api/v1/aipet/recommendations/dict` - Get recommendations with dictionary input
 
 For detailed setup instructions, see [OpenRouter Setup Documentation](docs/OPENROUTER_SETUP.md).
+
+## Deploying
+
+### Kubernetes
+
+Both manifests read their secrets from a Kubernetes Secret called `aipet-secrets`. Create it before applying them. Put these in `env/kubernetes-secrets.env` (ignored by git): `DB_URL`, `DB_RO_URL`, `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`. Every name must be present, but a value can be blank. Don't wrap values in quotes, because `kubectl` keeps them.
+
+```bash
+kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secrets.env
+```
+
+### Terraform
+
+Set `TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` before `make tf_plan` or `make tf_apply`. In GitHub Actions they come from the `production` environment's secrets.
 
 ## Testing
 
