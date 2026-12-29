@@ -47,7 +47,7 @@ For detailed setup instructions, see [OpenRouter Setup Documentation](docs/OPENR
 
 ### Kubernetes
 
-Both manifests read their secrets from a Kubernetes Secret called `aipet-secrets`. Create it before applying them. Put these in `env/kubernetes-secrets.env` (ignored by git): `DB_URL`, `DB_RO_URL`, `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`. Every name must be present, but a value can be blank. Don't wrap values in quotes, because `kubectl` keeps them.
+Both manifests read their secrets from a Kubernetes Secret called `aipet-secrets`. Create it before applying them. Put these in `env/kubernetes-secrets.env` (ignored by git): `DB_URL`, `DB_RO_URL`, `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`. Every name must be present. `DB_URL` and `SECRET_KEY` need a value, and `SECRET_KEY` must be private and random. The others can be blank if you don't use them. Don't wrap values in quotes, because `kubectl` keeps them.
 
 ```bash
 kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secrets.env

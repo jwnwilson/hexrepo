@@ -6,14 +6,22 @@ useDefault = true
 [[allowlists]]
 description = "Local dev database: base64 of 'password'"
 targetRules = ["kubernetes-secret-yaml"]
+condition = "AND"
+regexTarget = "line"
+regexes = ['''POSTGRES_PASSWORD: cGFzc3dvcmQ=\s*$''']
 paths = ['''projects/aipet_be/infra/kubernetes/postgres\.yaml$''']
 
 # Local development only. Deployed apps get private values from Terraform, so
-# default.env and dev.env must never contain these.
+# default.env and dev.env must never contain these. Only these exact values are
+# allowed, so a real key in the same files is still reported.
 [[allowlists]]
 description = "Local development signing secrets"
 targetRules = ["generic-api-key"]
 condition = "AND"
 regexTarget = "line"
-regexes = ['''^\s*(JWT_SECRET|SESSION_SECRET|SECRET_KEY)=''']
+regexes = [
+  '''^\s*SECRET_KEY=django-insecure-17w_61abp\)n_5!mrw8\(wwj_#9igoq\^#j\$pgy\*sq\$z-4ir\)f=r7\s*$''',
+  '''^\s*JWT_SECRET=53070c0d-f176-47ca-a252-5f06eb38907e\s*$''',
+  '''^\s*SESSION_SECRET=b01282a3-36a5-4d90-b681-5c61402f3207\s*$''',
+]
 paths = ['''projects/(aipet_be|fastapi_admin|job_finder_9000)/env/(docker|local|bastion)\.env$''']

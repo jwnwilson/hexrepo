@@ -10,10 +10,15 @@ import yaml
 WORKFLOWS_DIR = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 WORKFLOW_PATHS = sorted([*WORKFLOWS_DIR.glob("*.yml"), *WORKFLOWS_DIR.glob("*.yaml")])
 APPROVED_ENVIRONMENT = "production"
-SECRET_EXPRESSION = re.compile(r"\$\{\{[^}]*\bsecrets\b")
+# Skips quoted strings, which can contain braces. Context names ignore case.
+SECRET_EXPRESSION = re.compile(r"\$\{\{(?:'[^']*'|[^'}])*?\bsecrets\b", re.IGNORECASE)
 
 
 def uses_secrets(node: Any) -> bool:
+    if isinstance(node, dict):
+        return any(uses_secrets(value) for value in node.values())
+    if isinstance(node, list):
+        return any(uses_secrets(item) for item in node)
     return bool(SECRET_EXPRESSION.search(str(node)))
 
 
@@ -51,6 +56,9 @@ def test_secrets_only_reach_jobs_in_production(workflow_path: Path) -> None:
         {"env": {"KEY": "${{ secrets.KEY }}"}},
         {"env": {"KEY": "${{ secrets['KEY'] }}"}},
         {"env": {"ALL": "${{ toJSON(secrets) }}"}},
+        {"env": {"KEY": "${{ format('{0}', secrets.KEY) }}"}},
+        {"env": {"KEY": "${{ SECRETS.KEY }}"}},
+        {"env": {"KEY": "${{\nsecrets.KEY }}"}},
         {"uses": "./.github/workflows/other.yaml", "secrets": "inherit"},
     ],
 )
@@ -60,3 +68,7 @@ def test_detects_each_way_a_job_can_receive_secrets(job: dict[str, Any]) -> None
 
 def test_ignores_jobs_without_secrets() -> None:
     assert not job_uses_secrets({"steps": [{"run": "make check-secrets.txt"}]})
+
+
+def test_ignores_the_word_secrets_outside_an_expression() -> None:
+    assert not job_uses_secrets({"name": "${{ matrix.app }} secrets"})

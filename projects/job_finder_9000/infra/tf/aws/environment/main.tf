@@ -62,6 +62,14 @@ data "aws_ecr_repository" "ecr_repo" {
 
 
 
+module "app_secrets" {
+  source = "../../../../../../infra/tf/aws/modules/app_secrets"
+
+  project     = var.project
+  environment = terraform.workspace
+  names       = ["SECRET_KEY"]
+}
+
 module "job_finder_9000_be_ecs_api" {
   source             = "../../../../../../infra/tf/aws/modules/ecs"
   project            = var.project
@@ -83,6 +91,7 @@ module "job_finder_9000_be_ecs_api" {
   environment_variables = local.common_env_vars
   secrets = {
     DB_PASSWORD = data.aws_secretsmanager_secret.db_secret.arn
+    SECRET_KEY  = module.app_secrets.ecs_secrets["SECRET_KEY"]
   }
 
   desired_count = 1
