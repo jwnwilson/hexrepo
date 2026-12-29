@@ -1,5 +1,7 @@
 # Generates private values for an app and keeps them in Secrets Manager.
 # To rotate one: terraform apply -replace='module.<name>.random_password.main["<KEY>"]'
+# That starts new ECS tasks but doesn't wait for them. Check each service that uses it:
+#   aws ecs wait services-stable --cluster <cluster> --services <service>
 terraform {
   required_providers {
     aws = {
