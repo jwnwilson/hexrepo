@@ -86,9 +86,9 @@ The agent shares your plan's usage limits, and the login lasts about four weeks.
 
 ### 7. Open it
 
-1. Run `make copy-key`.
-2. Open `https://<UI_HOST>` and log in with Google.
-3. Paste the key when OpenHands asks. It asks once per browser.
+Open `https://<UI_HOST>` and log in with Google. OpenHands connects to this server by itself.
+
+Don't choose **Connect to OpenHands** or **OpenHands Cloud**: that switches the page to their paid service instead of this server.
 
 ## Tear down and rebuild
 
@@ -122,7 +122,7 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL.
 3. Run `make k3s-apply` for the DNS record. It shows the plan and asks first.
 4. Run `make k3s-deploy`, then `make k3s-verify`. The first download is about 2 GB.
-5. Run `make k3s-claude-login`, then `make k3s-copy-key`, and open the address.
+5. Run `make k3s-claude-login`, then `make k3s-copy-key`. Open the address, log in, and paste the key when OpenHands asks. It asks once per browser.
 
 | Command | What it does |
 |---|---|
@@ -138,6 +138,7 @@ What to know:
 - It is down whenever the node, the home broadband or the tunnel is.
 - The agent can reach the internet, but not the home network, other pods or the Kubernetes API. If the pod stays at `Init:0/1`, its `guard` container can't confirm that. Look at the network policies with `kubectl get networkpolicy -n openhands`.
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
+- If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
 
 ## Commands
@@ -152,7 +153,6 @@ What to know:
 | `make deploy` | Install or update everything on the server |
 | `make verify` | Check the login, open ports and the agent's limits |
 | `make claude-login`, `make claude-status` | Sign in to Claude on the server, or check the login |
-| `make copy-key` | Copy the key OpenHands asks for |
 | `make status`, `make logs`, `make ssh` | Look at the running server |
 | `make destroy` | Delete everything `make up` created |
 | `make test`, `make lint` | Check this code. Needs no accounts |
@@ -168,6 +168,7 @@ To change `UI_HOST`, update the callback URL in Auth0 and run `make apply` first
 - Login secrets and the GitHub App's key are in `/etc/harness`, which only root can read.
 - The agent gets a GitHub token that lasts an hour and only covers `GITHUB_REPOSITORIES`. A root job renews it every 30 minutes.
 - The server has no AWS credentials. Terraform uses your own AWS login, on your computer, to manage one DNS record.
+- The Auth0 login is the only thing between the internet and OpenHands, so turn on two-step verification for the Google account in `ALLOWED_EMAIL`.
 
 The agent does have internet access, and can read its own GitHub token and Claude login.
 
@@ -175,6 +176,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 
 | Problem | What to do |
 |---|---|
+| OpenHands doesn't show your conversations | The browser may be using OpenHands Cloud. In **Manage Backends**, remove the Cloud entry, then reload the page. That connects it to Local, which is this server. If it doesn't, log in from a private window |
 | `Sign in to AWS first` | Run `aws login` |
 | SSH warns that the server's identity changed | If you have just rebuilt it, run `ssh-keygen -R <address>` |
 | The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |

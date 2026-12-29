@@ -125,6 +125,7 @@ Start with `make k3s-status` and `make k3s-logs`.
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` |
 | The agent can't push | Look for `Kept the previous token` in the logs |
+| The browser warns about the certificate | `kubectl get certificate,order -n openhands`. See the README before you force a retry, because Let's Encrypt limits them |
 | The address doesn't load | The tunnel, home broadband or DNS record. Check whether other addresses on the cluster load |
 
 ## Careful with Docker on the owner's computer

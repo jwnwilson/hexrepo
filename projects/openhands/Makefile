@@ -1,5 +1,5 @@
 .PHONY: test lint setup secret protect-main check-settings up plan apply deploy verify \
-	status logs ssh claude-login claude-status copy-key destroy \
+	status logs ssh claude-login claude-status destroy \
 	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
 	k3s-shell k3s-claude-login k3s-claude-status k3s-copy-key k3s-destroy
 
@@ -83,10 +83,6 @@ claude-login:
 
 claude-status:
 	@$(SSH) '$(CLAUDE) auth status --text'
-
-# Copies the key OpenHands asks for once per browser
-copy-key:
-	@key=$$(./scripts/setting.sh LOCAL_BACKEND_API_KEY) && printf %s "$$key" | pbcopy && echo Copied
 
 # Deletes the server and its backups. Forgets its SSH identity too, because
 # Hetzner may give the next server the same address.
