@@ -21,7 +21,8 @@ check() { # description, command...
 on_server() { ssh -o BatchMode=yes "ops@$server_ip" "$@"; }
 status_of() { curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$ui_host$1"; }
 needs_login() { [[ $(status_of "$1") =~ ^(302|401|403)$ ]]; }
-is_closed() { ! nc -z -w 3 "$server_ip" "$1"; }
+# -G limits the connection attempt on macOS. -w alone waits over a minute.
+is_closed() { ! nc -z -G 3 -w 3 "$server_ip" "$1"; }
 agent_cannot() { on_server true && ! on_server "sudo -u agent $1"; }
 only_expected_ports() {
   local open
