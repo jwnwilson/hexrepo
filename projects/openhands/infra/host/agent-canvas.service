@@ -13,8 +13,9 @@ Environment=HOME=/home/agent
 Environment=PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=XDG_RUNTIME_DIR=/run/user/1100
 Environment=DOCKER_HOST=unix:///run/user/1100/docker.sock
-# Without --public the API key would be handed to every visitor
-ExecStart=/home/agent/canvas/node_modules/.bin/agent-canvas --public
+# The page carries the API key, so nobody has to paste it. Only this machine can
+# fetch the page directly. Everyone else has to pass the Auth0 login first.
+ExecStart=/home/agent/canvas/node_modules/.bin/agent-canvas --host 127.0.0.1
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

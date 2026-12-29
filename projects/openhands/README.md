@@ -85,9 +85,9 @@ The agent shares your plan's usage limits, and the login lasts about four weeks.
 
 ### 7. Open it
 
-1. Run `make copy-key`.
-2. Open `https://<UI_HOST>` and log in with Google.
-3. Paste the key when OpenHands asks. It asks once per browser.
+Open `https://<UI_HOST>` and log in with Google. OpenHands connects to this server by itself.
+
+Don't choose **Connect to OpenHands** or **OpenHands Cloud**: that switches the page to their paid service instead of this server.
 
 ## Tear down and rebuild
 
@@ -123,7 +123,6 @@ Git ignores these, so keep copies somewhere private, such as a password manager:
 | `make deploy` | Install or update everything on the server |
 | `make verify` | Check the login, open ports and the agent's limits |
 | `make claude-login`, `make claude-status` | Sign in to Claude on the server, or check the login |
-| `make copy-key` | Copy the key OpenHands asks for |
 | `make status`, `make logs`, `make ssh` | Look at the running server |
 | `make destroy` | Delete everything `make up` created |
 | `make test`, `make lint` | Check this code. Needs no accounts |
@@ -139,6 +138,7 @@ To change `UI_HOST`, update the callback URL in Auth0 and run `make apply` first
 - Login secrets and the GitHub App's key are in `/etc/harness`, which only root can read.
 - The agent gets a GitHub token that lasts an hour and only covers `GITHUB_REPOSITORIES`. A root job renews it every 30 minutes.
 - The server has no AWS credentials. Terraform uses your own AWS login, on your computer, to manage one DNS record.
+- The Auth0 login is the only thing between the internet and OpenHands, so turn on two-step verification for the Google account in `ALLOWED_EMAIL`.
 
 The agent does have internet access, and can read its own GitHub token and Claude login.
 
@@ -146,6 +146,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 
 | Problem | What to do |
 |---|---|
+| OpenHands doesn't show your conversations | The browser may be using OpenHands Cloud. In **Manage Backends**, switch to Local and remove the Cloud entry |
 | `Sign in to AWS first` | Run `aws login` |
 | SSH warns that the server's identity changed | If you have just rebuilt it, run `ssh-keygen -R <address>` |
 | The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |

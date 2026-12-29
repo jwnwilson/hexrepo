@@ -1,5 +1,5 @@
 .PHONY: test lint setup secret protect-main check-settings up plan apply deploy verify \
-	status logs ssh claude-login claude-status copy-key destroy
+	status logs ssh claude-login claude-status destroy
 
 TF := terraform -chdir=infra/tf
 # Passed by environment, so the token never appears in a command line.
@@ -77,10 +77,6 @@ claude-login:
 
 claude-status:
 	@$(SSH) '$(CLAUDE) auth status --text'
-
-# Copies the key OpenHands asks for once per browser
-copy-key:
-	@key=$$(./scripts/setting.sh LOCAL_BACKEND_API_KEY) && printf %s "$$key" | pbcopy && echo Copied
 
 # Deletes the server and its backups. Forgets its SSH identity too, because
 # Hetzner may give the next server the same address.

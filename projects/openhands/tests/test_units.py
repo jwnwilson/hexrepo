@@ -32,8 +32,10 @@ def test_canvas_runs_as_the_unprivileged_user(canvas: RawConfigParser) -> None:
     assert canvas["Service"]["NoNewPrivileges"] == "yes"
 
 
-def test_canvas_requires_its_own_key(canvas: RawConfigParser) -> None:
-    assert canvas["Service"]["ExecStart"].endswith("agent-canvas --public")
+def test_canvas_gives_its_key_to_the_page_on_this_machine_only(
+    canvas: RawConfigParser,
+) -> None:
+    assert canvas["Service"]["ExecStart"].endswith("agent-canvas --host 127.0.0.1")
     assert canvas["Service"]["EnvironmentFile"] == "/etc/harness/canvas.env"
 
 
