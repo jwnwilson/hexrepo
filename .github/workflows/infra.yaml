@@ -17,13 +17,15 @@ env:
   # Setting an environment variable with the value of a configuration variable
   TF_VAR_aws_account: ${{ vars.AWS_ACCOUNT }}
   TF_VAR_aws_region: ${{ vars.AWS_DEFAULT_REGION }}
-  TF_VAR_aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
-  TF_VAR_aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
   TF_STATE_BUCKET: ${{ vars.AWS_TF_STATE_BUCKET }}
   TF_STATE_REGION: ${{ vars.AWS_DEFAULT_REGION }}
 
 jobs:
   plan_shared_infra:
+    environment: production
+    env:
+      TF_VAR_aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      TF_VAR_aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
@@ -47,6 +49,9 @@ jobs:
       run: make shared_infra_plan
   apply_shared_infra:
     environment: production
+    env:
+      TF_VAR_aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      TF_VAR_aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     needs: plan_shared_infra
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && needs.plan_shared_infra.result == 'success'
@@ -71,6 +76,10 @@ jobs:
     - name: Apply Infra
       run: make shared_infra_apply
   plan_env_infra:
+    environment: production
+    env:
+      TF_VAR_aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      TF_VAR_aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     strategy:
       matrix:
         env:
@@ -102,6 +111,9 @@ jobs:
         env:
         - "default"
     environment: production
+    env:
+      TF_VAR_aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      TF_VAR_aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     if: github.ref == 'refs/heads/main' && needs.plan_env_infra.result == 'success'
     needs: plan_env_infra
     runs-on: ubuntu-latest

@@ -1,0 +1,33 @@
+name: OpenHands Harness Test
+
+# Runs for every pull request, because it guards all workflow files
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/openhands
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Cache project venv
+      uses: ./.github/actions/be_venv
+      with:
+        lock_file: "projects/openhands/uv.lock"
+    - name: Lint
+      run: |
+        uv run --frozen ruff check .
+        uv run --frozen ruff format --check .
+        uv run --frozen mypy tests
+    - name: Test
+      run: uv run --frozen pytest
