@@ -1,4 +1,4 @@
-.PHONY: test lint plan apply deploy verify status logs ssh destroy
+.PHONY: test lint plan apply deploy verify status logs ssh claude-login claude-status destroy
 
 TF := terraform -chdir=infra/tf
 # Passed by environment, so the token never appears in a command line
@@ -42,6 +42,15 @@ logs:
 
 ssh:
 	@$(SSH)
+
+CLAUDE = sudo -iu agent /home/agent/claude/node_modules/.bin/claude
+
+# Signs in to Claude on the server. You approve it in your own browser.
+claude-login:
+	@ssh -t ops@$$($(TF) output -raw server_ip) '$(CLAUDE) auth login'
+
+claude-status:
+	@$(SSH) '$(CLAUDE) auth status --text'
 
 # Deletes the server and its backups
 destroy:

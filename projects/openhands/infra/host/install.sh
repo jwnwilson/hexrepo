@@ -4,6 +4,7 @@
 set -euo pipefail
 
 CANVAS_VERSION=1.60.0
+CLAUDE_CODE_VERSION=2.1.352
 UV_VERSION=0.9.24
 NODE_MAJOR=24
 AGENT_UID=1100
@@ -85,6 +86,9 @@ install_agent_tools() {
   curl -fsSL "https://astral.sh/uv/$UV_VERSION/install.sh" | as_agent sh
   as_agent npm install --no-fund --no-audit --prefix /home/agent/canvas \
     "@openhands/agent-canvas@$CANVAS_VERSION"
+  # OpenHands can run Claude Code as its agent, using the login saved here
+  as_agent npm install --no-fund --no-audit --prefix /home/agent/claude \
+    "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
 }
 
 start_services() {
