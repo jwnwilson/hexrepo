@@ -1,0 +1,65 @@
+from configparser import RawConfigParser
+from pathlib import Path
+
+import pytest
+
+HOST_DIR = Path(__file__).resolve().parents[1] / "infra" / "host"
+
+
+class RepeatedKeys(dict[str, str]):
+    """systemd allows a key more than once; keep every value."""
+
+    def __setitem__(self, key: str, value: str) -> None:
+        previous = self.get(key)
+        joined = [*previous, *value] if isinstance(value, list) and previous else value
+        super().__setitem__(key, joined)
+
+
+def load_unit(name: str) -> RawConfigParser:
+    parser = RawConfigParser(strict=False, dict_type=RepeatedKeys)
+    parser.optionxform = str  # type: ignore[assignment,method-assign]
+    parser.read_string((HOST_DIR / name).read_text())
+    return parser
+
+
+@pytest.fixture(scope="module")
+def canvas() -> RawConfigParser:
+    return load_unit("agent-canvas.service")
+
+
+def test_canvas_runs_as_the_unprivileged_user(canvas: RawConfigParser) -> None:
+    assert canvas["Service"]["User"] == "agent"
+    assert canvas["Service"]["NoNewPrivileges"] == "yes"
+
+
+def test_canvas_requires_its_own_key(canvas: RawConfigParser) -> None:
+    assert canvas["Service"]["ExecStart"].endswith("agent-canvas --public")
+    assert canvas["Service"]["EnvironmentFile"] == "/etc/harness/canvas.env"
+
+
+def test_canvas_restarts_and_starts_at_boot(canvas: RawConfigParser) -> None:
+    assert canvas["Service"]["Restart"] == "on-failure"
+    assert canvas["Install"]["WantedBy"] == "multi-user.target"
+
+
+def test_canvas_uses_the_agents_own_docker(canvas: RawConfigParser) -> None:
+    assert (
+        "DOCKER_HOST=unix:///run/user/1100/docker.sock"
+        in canvas["Service"]["Environment"]
+    )
+
+
+def test_token_outlives_the_job_that_writes_it() -> None:
+    service = load_unit("github-token.service")["Service"]
+
+    assert service["Group"] == "agent"
+    assert service["RuntimeDirectory"] == "harness"
+    assert service["RuntimeDirectoryPreserve"] == "yes"
+
+
+def test_token_refreshes_at_boot_and_well_before_it_expires() -> None:
+    timer = load_unit("github-token.timer")
+
+    assert timer["Timer"]["OnBootSec"] == "15s"
+    assert timer["Timer"]["OnUnitActiveSec"] == "30min"
+    assert timer["Install"]["WantedBy"] == "timers.target"

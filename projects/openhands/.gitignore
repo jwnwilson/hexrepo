@@ -1,2 +1,8 @@
 .env.host
 *.pem
+infra/tf/*.tfstate*
+infra/tf/*.tfvars
+.env.host.*
+!.env.host.example
+# The repo ignores lock files, but a rebuild should use the same providers
+!infra/tf/.terraform.lock.hcl

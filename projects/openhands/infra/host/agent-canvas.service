@@ -1,0 +1,23 @@
+[Unit]
+Description=OpenHands Agent Canvas
+After=network-online.target user@1100.service
+Wants=network-online.target user@1100.service
+StartLimitIntervalSec=0
+
+[Service]
+User=agent
+Group=agent
+WorkingDirectory=/home/agent
+EnvironmentFile=/etc/harness/canvas.env
+Environment=HOME=/home/agent
+Environment=PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=XDG_RUNTIME_DIR=/run/user/1100
+Environment=DOCKER_HOST=unix:///run/user/1100/docker.sock
+# Without --public the API key would be handed to every visitor
+ExecStart=/home/agent/canvas/node_modules/.bin/agent-canvas --public
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

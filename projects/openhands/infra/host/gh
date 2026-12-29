@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs the real gh with the current short-lived token
+set -eu
+GH_TOKEN=$(cat /run/harness/github-token)
+export GH_TOKEN
+exec /usr/bin/gh "$@"

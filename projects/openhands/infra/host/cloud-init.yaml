@@ -1,0 +1,33 @@
+#cloud-config
+# First boot only: accounts and SSH. install.sh does the rest on each deploy.
+# The agent can read this file through Hetzner's metadata service, so it must
+# never contain a secret.
+users:
+  - name: ops
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+  # Fixed uid, because the systemd units refer to /run/user/1100
+  - name: agent
+    uid: 1100
+    shell: /bin/bash
+    lock_passwd: true
+
+disable_root: true
+ssh_pwauth: false
+
+package_update: true
+packages: [unattended-upgrades]
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-harness.conf
+    content: |
+      AllowUsers ops
+      PasswordAuthentication no
+      PermitRootLogin no
+
+runcmd:
+  - systemctl restart ssh
