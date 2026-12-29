@@ -33,7 +33,7 @@ data "aws_security_group" "selected" {
 
 module "security_group" {
   source  = "terraform-aws-modules/security-group/aws"
-  version = "~> 4"
+  version = "~> 5.3"
 
   name        = "${var.name}-sg-${var.environment}-internet-access"
   description = "Internet access for lambda"
