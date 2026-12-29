@@ -134,6 +134,9 @@ def test_docker_sees_the_same_files_as_the_agent(canvas: Manifest) -> None:
         if name == "state" and not path.endswith("/.claude")
     }
 
+    # Where the image keeps projects. Unmounted, it belongs to root here, and
+    # OpenHands refuses to start.
+    assert "/projects" in state
     assert len(state) == 2
     assert state.items() <= mounts(container(canvas, "docker")).items()
 

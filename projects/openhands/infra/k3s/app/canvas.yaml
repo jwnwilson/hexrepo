@@ -96,7 +96,7 @@ spec:
             limits: {cpu: "6", memory: 8Gi}
           volumeMounts:
             - {name: state, mountPath: /home/openhands/.openhands, subPath: openhands}
-            - {name: state, mountPath: /home/openhands/workspace, subPath: workspace}
+            - {name: state, mountPath: /projects, subPath: projects}
             - {name: state, mountPath: /home/openhands/.claude, subPath: claude}
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: github-token, mountPath: /run/harness, readOnly: true}
@@ -132,7 +132,7 @@ spec:
             - {name: docker-home, mountPath: /home/openhands}
             # The same paths as in canvas, or Compose would mount empty folders
             - {name: state, mountPath: /home/openhands/.openhands, subPath: openhands}
-            - {name: state, mountPath: /home/openhands/workspace, subPath: workspace}
+            - {name: state, mountPath: /projects, subPath: projects}
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: docker-ids, mountPath: /etc/passwd, subPath: passwd}
             - {name: docker-ids, mountPath: /etc/group, subPath: group}

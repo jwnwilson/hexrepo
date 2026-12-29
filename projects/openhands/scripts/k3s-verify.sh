@@ -37,9 +37,12 @@ as_docker_root() {
 is_blocked() { # address:port. GitHub first, to prove the network itself works
   as_docker_root "nc -z -w 5 api.github.com 443 && ! nc -z -w 5 ${1%:*} ${1#*:}"
 }
-others_cannot_reach_openhands() { # 28 is curl's "timed out"
-  kubectl exec -n default deploy/ingress-nginx-controller -- \
-    sh -c "curl -s -m 5 http://canvas.$NAMESPACE:8000/; test \$? = 28"
+# In curl, 7 is "refused" and 28 is "timed out". Reaching the login first proves
+# that the network itself works.
+others_cannot_reach_openhands() {
+  kubectl exec -n default deploy/ingress-nginx-controller -- sh -c \
+    "curl -fsS -m 5 http://login.$NAMESPACE:4180/ping &&
+      { curl -s -m 5 http://canvas.$NAMESPACE:8000/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
 }
 
 # After a first install, the certificate can need a few minutes
