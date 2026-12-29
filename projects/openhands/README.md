@@ -146,7 +146,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 
 | Problem | What to do |
 |---|---|
-| OpenHands doesn't show your conversations | The browser may be using OpenHands Cloud. In **Manage Backends**, switch to Local and remove the Cloud entry |
+| OpenHands doesn't show your conversations | The browser may be using OpenHands Cloud. In **Manage Backends**, remove the Cloud entry, then reload the page. That connects it to Local, which is this server. If it doesn't, log in from a private window |
 | `Sign in to AWS first` | Run `aws login` |
 | SSH warns that the server's identity changed | If you have just rebuilt it, run `ssh-keygen -R <address>` |
 | The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |
