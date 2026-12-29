@@ -19,11 +19,11 @@ resource "hcloud_firewall" "host" {
   }
 
   rule {
-    description = "SSH from the admin only"
+    description = "SSH, by key only. The admin's address changes"
     direction   = "in"
     protocol    = "tcp"
     port        = "22"
-    source_ips  = [var.admin_cidr]
+    source_ips  = local.anywhere
   }
 }
 

@@ -14,7 +14,7 @@ ui_host=$(sed -n 's/^UI_HOST=//p' "$staging/secrets/edge.env")
 # Let's Encrypt limits failed attempts, so don't start until the name is right
 dns_ip=$(dig +short A "$ui_host" @1.1.1.1 | tail -n 1)
 if [[ "$dns_ip" != "$server_ip" ]]; then
-  echo "Add a DNS A record for $ui_host pointing to $server_ip, then try again." >&2
+  echo "$ui_host does not point to $server_ip yet. Run make apply, wait a few minutes, then try again." >&2
   exit 1
 fi
 

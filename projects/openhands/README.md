@@ -8,11 +8,11 @@ You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> Agent Canva
 
 ## How it is kept safe
 
-- Only ports 443 and 22 are open, and 22 only to your address.
+- Only ports 443 and 22 are open. SSH accepts your key only, with passwords and root login off.
 - OpenHands runs as `agent`, which has no root access and its own rootless Docker.
 - Login secrets and the GitHub App's key are in `/etc/harness`, which only root can read.
 - The agent gets a GitHub token that lasts an hour. A root job renews it every 30 minutes.
-- The server has no AWS credentials.
+- The server has no AWS credentials. Terraform uses your own AWS login, on your computer, to manage one DNS record.
 
 The agent does have internet access and can read its own GitHub token and model key. Give the model key a spending limit.
 
@@ -23,8 +23,8 @@ The agent does have internet access and can read its own GitHub token and model 
    - Allowed callback URL: `https://<UI_HOST>/oauth2/callback`
    - Turn off sign-ups on every connection it uses.
 3. Save the GitHub App's private key here as `github-app.pem`.
-4. Run `make apply`. It shows the plan and asks before creating the server, which **starts billing**.
-5. Add a DNS A record for `UI_HOST` pointing to the address it prints.
+4. Run `aws login`, so Terraform can manage the DNS record. The zone must already exist in Route 53.
+5. Run `make apply`. It shows the plan and asks before creating the server, which **starts billing**, and the DNS record.
 6. Run `make deploy`, then `make verify`.
 7. Open `https://<UI_HOST>`, log in, and enter `LOCAL_BACKEND_API_KEY` when OpenHands asks. Add your model key in its settings.
 
