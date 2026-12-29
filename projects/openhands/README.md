@@ -59,7 +59,7 @@ If you have a backup of the [private files](#private-files), put them here inste
 4. **Credentials > Key pairs > New key**: save the downloaded file here as `github-app.pem`.
 5. List the repositories in `GITHUB_REPOSITORIES`, such as `hexrepo,aipet`.
 6. If you gave the App a different name, change it in `infra/host/gitconfig` too.
-7. Run `make protect-main`. It makes the default branch of each one need an approval, so the agent can't merge its own work.
+7. Run `make protect-main`. It makes the default branch of each one need an approval from someone other than the last person to push, so the agent can't merge its own work.
 
 ### 5. Create the server
 
@@ -129,6 +129,8 @@ Git ignores these, so keep copies somewhere private, such as a password manager:
 | `make test`, `make lint` | Check this code. Needs no accounts |
 
 Run `make deploy` after changing `.env.host` or anything in `infra/host`, `infra/edge` or `src`. It restarts OpenHands, which interrupts running conversations.
+
+To change `UI_HOST`, update the callback URL in Auth0 and run `make apply` first, because Terraform manages the DNS record.
 
 ## How it is kept safe
 

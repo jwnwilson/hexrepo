@@ -102,3 +102,12 @@ def test_token_job_receives_the_repository_list() -> None:
     github = render_files(ENV)["github.env"]
 
     assert f"GITHUB_REPOSITORIES={ENV['GITHUB_REPOSITORIES']}\n" in github
+
+
+def test_command_can_check_without_writing(tmp_path: Path) -> None:
+    (tmp_path / ".env.host").write_text("".join(f"{k}={v}\n" for k, v in ENV.items()))
+    (tmp_path / APP_KEY_FILE).write_text("key")
+    before = sorted(tmp_path.iterdir())
+
+    assert main([str(tmp_path)]) == 0
+    assert sorted(tmp_path.iterdir()) == before

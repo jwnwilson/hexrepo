@@ -111,12 +111,16 @@ def write_staging(env: Mapping[str, str], app_key: Path, out_dir: Path) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project_dir", type=Path)
-    parser.add_argument("out_dir", type=Path)
+    parser.add_argument("out_dir", type=Path, nargs="?", help="leave out to only check")
     args = parser.parse_args(argv)
     values = dotenv_values(args.project_dir / ".env.host", interpolate=False)
     env = {name: value or "" for name, value in values.items()}
+    app_key = args.project_dir / APP_KEY_FILE
     try:
-        write_staging(env, args.project_dir / APP_KEY_FILE, args.out_dir)
+        if args.out_dir is None:
+            check(env, app_key)
+        else:
+            write_staging(env, app_key, args.out_dir)
     except SettingsError as error:
         print(error, file=sys.stderr)
         return 1

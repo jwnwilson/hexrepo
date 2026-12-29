@@ -19,7 +19,7 @@ fi
 umask 077
 new_file=$(mktemp .env.host.XXXXXX)
 trap 'rm -f "$new_file"' EXIT
-while IFS= read -r line; do
+while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$line" == "$name="* ]]; then line="$name=$value"; fi
   printf '%s\n' "$line"
 done < .env.host > "$new_file"

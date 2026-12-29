@@ -1,12 +1,13 @@
-.PHONY: test lint setup secret protect-main up plan apply deploy verify \
+.PHONY: test lint setup secret protect-main check-settings up plan apply deploy verify \
 	status logs ssh claude-login claude-status copy-key destroy
 
 TF := terraform -chdir=infra/tf
-# Passed by environment, so the token never appears in a command line
-export HCLOUD_TOKEN := $(shell sed -n 's/^HCLOUD_TOKEN=//p' .env.host 2>/dev/null)
-export TF_VAR_ui_host := $(shell sed -n 's/^UI_HOST=//p' .env.host 2>/dev/null)
+# Passed by environment, so the token never appears in a command line.
 # Terraform can't read an `aws login` session itself. It only needs it for DNS.
-AWS_LOGIN = creds=$$(aws configure export-credentials --format env) \
+LOGIN = HCLOUD_TOKEN=$$(./scripts/setting.sh HCLOUD_TOKEN) || exit 1; \
+	TF_VAR_ui_host=$$(./scripts/setting.sh UI_HOST) || exit 1; \
+	export HCLOUD_TOKEN TF_VAR_ui_host; \
+	creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; eval "$$creds"
 SSH = ssh ops@$$($(TF) output -raw server_ip)
 
@@ -33,17 +34,20 @@ secret:
 protect-main:
 	@./scripts/protect-main.sh
 
+check-settings:
+	@PYTHONPATH=src uv run --frozen python -m harness.settings .
+
 # Everything from no server to a checked one. Asks before billing starts.
-up: setup apply deploy verify
+up: setup check-settings apply deploy verify
 
 plan:
 	$(TF) init -input=false
-	@$(AWS_LOGIN); $(TF) plan
+	@$(LOGIN); $(TF) plan
 
 # Starts billing. Terraform shows the plan and asks first.
 apply:
 	$(TF) init -input=false
-	@$(AWS_LOGIN); $(TF) apply
+	@$(LOGIN); $(TF) apply
 
 deploy:
 	./scripts/deploy.sh
@@ -76,10 +80,11 @@ claude-status:
 
 # Copies the key OpenHands asks for once per browser
 copy-key:
-	@sed -n 's/^LOCAL_BACKEND_API_KEY=//p' .env.host | tr -d '\n' | pbcopy && echo Copied
+	@key=$$(./scripts/setting.sh LOCAL_BACKEND_API_KEY) && printf %s "$$key" | pbcopy && echo Copied
 
 # Deletes the server and its backups. Forgets its SSH identity too, because
 # Hetzner may give the next server the same address.
 destroy:
 	@read -p "Type openhands to delete the server and everything on it: " name; [ "$$name" = "openhands" ]
-	@ip=$$($(TF) output -raw server_ip); $(AWS_LOGIN); $(TF) destroy && ssh-keygen -R $$ip
+	$(TF) init -input=false
+	@ip=$$($(TF) output -raw server_ip); $(LOGIN); $(TF) destroy && ssh-keygen -R $$ip

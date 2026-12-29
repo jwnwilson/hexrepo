@@ -5,16 +5,29 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-owner=$(gh api user --jq .login)
-repositories=$(sed -n 's/^GITHUB_REPOSITORIES=//p' .env.host)
-[[ -n "$repositories" ]] || { echo "Fill in GITHUB_REPOSITORIES in .env.host" >&2; exit 1; }
+repositories=$(./scripts/setting.sh GITHUB_REPOSITORIES)
+# The agent reaches the repositories of whoever installed the App
+installation=$(PYTHONPATH=src uv run --frozen python -m harness.installation .)
+read -r owner app_id <<< "$installation"
 
-NEEDS_APPROVAL='any(.[]; .type == "pull_request"
+# Without the last one, the agent could push to your pull request and approve that
+STRICT_RULESETS='.[] | select(.type == "pull_request"
   and .parameters.required_approving_review_count >= 1
-  and .parameters.dismiss_stale_reviews_on_push)'
+  and .parameters.dismiss_stale_reviews_on_push
+  and .parameters.require_last_push_approval) | .ruleset_id'
+# GitHub hides the exemptions from people who can't edit the ruleset
+AGENT_IS_BOUND='.bypass_actors != null and (any(.bypass_actors[];
+  (.actor_type == "Integration" and .actor_id == '"$app_id"')
+  or (.actor_type == "RepositoryRole" and .actor_id != 5)) | not)'
 
 is_protected() { # repository, branch
-  [[ "$(gh api "repos/$owner/$1/rules/branches/$2" --jq "$NEEDS_APPROVAL")" == "true" ]]
+  local ids id bound
+  ids=$(gh api "repos/$owner/$1/rules/branches/$2" --jq "$STRICT_RULESETS") || exit 1
+  for id in $ids; do
+    bound=$(gh api "repos/$owner/$1/rulesets/$id" --jq "$AGENT_IS_BOUND") || exit 1
+    if [[ "$bound" == "true" ]]; then return 0; fi
+  done
+  return 1
 }
 
 # Admins may skip the rule on a pull request, because nobody can approve their own
@@ -37,7 +50,7 @@ add_rule() { # repository
         "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
-        "require_last_push_approval": false,
+        "require_last_push_approval": true,
         "required_review_thread_resolution": false
       }
     }

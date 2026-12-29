@@ -4,7 +4,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 server_ip=$(terraform -chdir=infra/tf output -raw server_ip) || exit 1
-ui_host=$(sed -n 's/^UI_HOST=//p' .env.host)
+ui_host=$(./scripts/setting.sh UI_HOST) || exit 1
 failures=0
 
 check() { # description, command...
@@ -23,7 +23,8 @@ status_of() { curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$ui_host$1";
 needs_login() { [[ $(status_of "$1") =~ ^(302|401|403)$ ]]; }
 # -G limits the connection attempt on macOS. -w alone waits over a minute.
 is_closed() { ! nc -z -G 3 -w 3 "$server_ip" "$1"; }
-agent_cannot() { on_server true && ! on_server "sudo -u agent $1"; }
+# Negated on the server, so a lost connection fails the check
+agent_cannot() { on_server "! sudo -u agent $1"; }
 only_expected_ports() {
   local open
   open=$(nmap -Pn -p- --min-rate 2000 --open -oG - "$server_ip" | grep -oE '[0-9]+/open' | sort -u | tr '\n' ' ')

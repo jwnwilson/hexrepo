@@ -43,12 +43,10 @@ find "$staging/src" -name __pycache__ -prune -exec rm -rf {} +
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$staging" -czf - . |
   ssh -o StrictHostKeyChecking=accept-new "ops@$server_ip" '
     set -eu
+    trap "sudo rm -rf /root/harness-release" EXIT
     sudo rm -rf /root/harness-release
     sudo install -d -m 0700 /root/harness-release
     sudo tar -xzf - --no-same-owner -C /root/harness-release
-    status=0
-    sudo bash /root/harness-release/infra/host/install.sh || status=$?
-    sudo rm -rf /root/harness-release
-    exit $status
+    sudo bash /root/harness-release/infra/host/install.sh
   '
 echo "Deployed. Run 'make verify', then open https://$ui_host"

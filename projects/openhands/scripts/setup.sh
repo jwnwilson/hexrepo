@@ -13,7 +13,7 @@ value_of() { sed -n "s/^$1=//p" .env.host; }
 set_if_empty() { # name, value
   [[ -z "$(value_of "$1")" ]] || return 0
   local line content=""
-  while IFS= read -r line; do
+  while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" == "$1=" ]]; then line="$1=$2"; fi
     content+="$line"$'\n'
   done < .env.host
@@ -43,7 +43,7 @@ else
   todo+=("Create an SSH key with: ssh-keygen -t ed25519")
 fi
 
-while IFS='=' read -r name value; do
+while IFS='=' read -r name value || [[ -n "$name" ]]; do
   [[ "$name" =~ ^[A-Z0-9_]+$ && -z "$value" ]] && todo+=("Fill in $name in .env.host")
 done < .env.host
 
