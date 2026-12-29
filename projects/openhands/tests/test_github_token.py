@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -64,11 +65,12 @@ def test_returns_token_and_expiry() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/app/installations/42/access_tokens"
         assert request.headers["Authorization"] == f"Bearer {JWT}"
+        assert json.loads(request.content) == {"repositories": ["hexrepo"]}
         return httpx.Response(
             201, json={"token": "ghs_x", "expires_at": "2026-12-29T13:00:00Z"}
         )
 
-    token = fetch_installation_token(JWT, "42", client(respond))
+    token = fetch_installation_token(JWT, "42", ["hexrepo"], client(respond))
 
     assert token == InstallationToken("ghs_x", NOW + timedelta(hours=1))
     assert "ghs_x" not in repr(token)
@@ -89,7 +91,7 @@ def test_failures_raise_without_leaking_the_jwt(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> None:
     with pytest.raises(TokenError) as error:
-        fetch_installation_token(JWT, "42", client(handler))
+        fetch_installation_token(JWT, "42", ["hexrepo"], client(handler))
 
     assert JWT not in str(error.value)
 
@@ -116,6 +118,7 @@ def host(
     monkeypatch.setattr(github_token, "TOKEN_PATH", token_path)
     monkeypatch.setenv("GITHUB_APP_ID", "1")
     monkeypatch.setenv("GITHUB_APP_INSTALLATION_ID", "2")
+    monkeypatch.setenv("GITHUB_REPOSITORIES", "hexrepo,aipet")
     return key_path, token_path
 
 
@@ -150,3 +153,33 @@ def test_main_reports_missing_settings(
     monkeypatch.delenv("GITHUB_APP_ID")
 
     assert github_token.main(client(time_out)) == 1
+
+
+@pytest.mark.parametrize("value", ["", " ", ",", "hexrepo,", "jwnwilson/hexrepo"])
+def test_unclear_repository_list_never_asks_for_a_token(
+    host: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    value: str,
+) -> None:
+    # GitHub grants every repository when the list is missing
+    monkeypatch.setenv("GITHUB_REPOSITORIES", value)
+
+    def refuse(_: httpx.Request) -> httpx.Response:
+        raise AssertionError("asked GitHub for a token")
+
+    assert github_token.main(client(refuse)) == 1
+    assert "GITHUB_REPOSITORIES" in caplog.text
+
+
+def test_token_covers_only_the_listed_repositories(host: tuple[Path, Path]) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            201, json={"token": "t", "expires_at": "2026-12-29T13:00:00Z"}
+        )
+
+    assert github_token.main(client(respond)) == 0
+    assert json.loads(requests[0].content) == {"repositories": ["hexrepo", "aipet"]}

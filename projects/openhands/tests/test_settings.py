@@ -93,3 +93,9 @@ def test_command_fails_with_the_reason(
 ) -> None:
     assert main([str(tmp_path), str(tmp_path / "out")]) == 1
     assert "AUTH0_DOMAIN" in capsys.readouterr().err
+
+
+def test_token_job_receives_the_repository_list() -> None:
+    github = render_files(ENV)["github.env"]
+
+    assert f"GITHUB_REPOSITORIES={ENV['GITHUB_REPOSITORIES']}\n" in github

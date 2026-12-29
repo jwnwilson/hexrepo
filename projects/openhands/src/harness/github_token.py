@@ -5,8 +5,10 @@ Runs as root on the server, so the agent never sees the key itself.
 
 import logging
 import os
+import re
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +23,7 @@ TOKEN_MODE = 0o640
 CLOCK_DRIFT = timedelta(seconds=60)
 JWT_LIFETIME = timedelta(minutes=9)  # GitHub refuses more than 10
 TIMEOUT_SECONDS = 15
+REPOSITORY_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +47,19 @@ def build_app_jwt(app_id: str, private_key: str, now: datetime) -> str:
     return jwt.encode(claims, private_key, algorithm="RS256")
 
 
+def parse_repositories(value: str) -> tuple[str, ...]:
+    """GitHub grants every repository when the list is missing, so be strict."""
+    names = tuple(name.strip() for name in value.split(","))
+    if not all(REPOSITORY_NAME.fullmatch(name) for name in names):
+        raise TokenError("GITHUB_REPOSITORIES must be names separated by commas")
+    return names
+
+
 def fetch_installation_token(
-    app_jwt: str, installation_id: str, client: httpx.Client
+    app_jwt: str,
+    installation_id: str,
+    repositories: Sequence[str],
+    client: httpx.Client,
 ) -> InstallationToken:
     try:
         response = client.post(
@@ -54,6 +68,7 @@ def fetch_installation_token(
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {app_jwt}",
             },
+            json={"repositories": list(repositories)},
         )
     except httpx.HTTPError as error:
         raise TokenError(f"GitHub is unreachable: {type(error).__name__}") from None
@@ -87,13 +102,14 @@ def refresh(client: httpx.Client) -> datetime:
     try:
         app_id = os.environ["GITHUB_APP_ID"]
         installation_id = os.environ["GITHUB_APP_INSTALLATION_ID"]
+        repositories = parse_repositories(os.environ["GITHUB_REPOSITORIES"])
     except KeyError as error:
         raise TokenError(f"{error.args[0]} is not set") from None
     try:
         app_jwt = build_app_jwt(app_id, KEY_PATH.read_text(), datetime.now(UTC))
     except (OSError, ValueError, jwt.PyJWTError) as error:
         raise TokenError(f"Cannot use the app key: {type(error).__name__}") from None
-    token = fetch_installation_token(app_jwt, installation_id, client)
+    token = fetch_installation_token(app_jwt, installation_id, repositories, client)
     write_token(token, TOKEN_PATH)
     return token.expires_at
 

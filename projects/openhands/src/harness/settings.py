@@ -20,6 +20,7 @@ REQUIRED = (
     "LOCAL_BACKEND_API_KEY",
     "GITHUB_APP_ID",
     "GITHUB_APP_INSTALLATION_ID",
+    "GITHUB_REPOSITORIES",
 )
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
@@ -70,7 +71,11 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
         ),
         "github.env": _env_file(
             (name, env[name])
-            for name in ("GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID")
+            for name in (
+                "GITHUB_APP_ID",
+                "GITHUB_APP_INSTALLATION_ID",
+                "GITHUB_REPOSITORIES",
+            )
         ),
         "allowed-emails.txt": f"{env['ALLOWED_EMAIL']}\n",
     }
