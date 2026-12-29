@@ -28,7 +28,10 @@ def test_values_that_env_files_would_change_are_unsafe(value: str) -> None:
 def test_agent_service_only_receives_its_own_key() -> None:
     canvas = render_files(ENV)["canvas.env"]
 
-    assert canvas == f"LOCAL_BACKEND_API_KEY={ENV['LOCAL_BACKEND_API_KEY']}\n"
+    assert canvas == (
+        f"LOCAL_BACKEND_API_KEY={ENV['LOCAL_BACKEND_API_KEY']}\n"
+        f"OH_ALLOWED_HOSTS={ENV['UI_HOST']}\n"
+    )
 
 
 def test_auth0_issuer_keeps_its_trailing_slash() -> None:

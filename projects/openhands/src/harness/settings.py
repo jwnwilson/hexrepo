@@ -67,7 +67,11 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
             ]
         ),
         "canvas.env": _env_file(
-            [("LOCAL_BACKEND_API_KEY", env["LOCAL_BACKEND_API_KEY"])]
+            [
+                ("LOCAL_BACKEND_API_KEY", env["LOCAL_BACKEND_API_KEY"]),
+                # OpenHands answers 403 to any public name that isn't listed
+                ("OH_ALLOWED_HOSTS", ui_host),
+            ]
         ),
         "github.env": _env_file(
             (name, env[name])

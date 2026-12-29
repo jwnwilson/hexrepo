@@ -44,6 +44,8 @@ else
 fi
 
 check "OpenHands is running" on_server systemctl is-active --quiet agent-canvas
+check "OpenHands accepts its public name" on_server "curl -fsS -o /dev/null -H 'Host: $ui_host' http://127.0.0.1:8000/"
+check "OpenHands still needs its own key" on_server "test \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: $ui_host' http://127.0.0.1:8000/api/settings) = 401"
 check "agent has a GitHub token" on_server sudo -u agent test -r /run/harness/github-token
 check "agent has its own Docker" on_server sudo -u agent DOCKER_HOST=unix:///run/user/1100/docker.sock docker info
 check "agent cannot read the server's secrets" agent_cannot "ls /etc/harness"
