@@ -1,51 +1,162 @@
 # OpenHands
 
-Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) on one Hetzner server, behind an Auth0 login.
+Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) on one Hetzner server, behind an Auth0 login. The agent works on GitHub repositories and opens pull requests for you to approve.
 
 ```
-You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> Agent Canvas
+You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> OpenHands -> Claude Code
 ```
+
+- [Set up from nothing](#set-up-from-nothing)
+- [Tear down and rebuild](#tear-down-and-rebuild)
+- [Commands](#commands)
+- [How it is kept safe](#how-it-is-kept-safe)
+- [When something goes wrong](#when-something-goes-wrong)
+
+## Set up from nothing
+
+Run everything from this folder, on a Mac. `make setup` can be run as often as you like: it creates what it can and lists what is left.
+
+### 1. Prepare this computer
+
+```bash
+brew install uv awscli gh
+brew install hashicorp/tap/terraform
+aws login
+gh auth login
+make setup
+```
+
+This creates `.env.host` and `infra/tf/terraform.tfvars`, and generates the random secrets. Both files are private and git ignores them.
+
+If you have a backup of the [private files](#private-files), put them here instead and skip to step 5.
+
+### 2. Auth0: who can log in
+
+1. In the [Auth0 dashboard](https://manage.auth0.com/), create an application called `OpenHands` of type **Regular Web Application**.
+2. **URLs** tab: set the allowed callback URL to `https://<UI_HOST>/oauth2/callback`, then save.
+3. **Connections** tab: leave only Google on.
+4. **Settings** tab: put the domain in `AUTH0_DOMAIN` and the client ID in `OAUTH2_PROXY_CLIENT_ID`.
+5. Reveal and copy the client secret, then run `make secret NAME=OAUTH2_PROXY_CLIENT_SECRET`.
+6. Set `ALLOWED_EMAIL` to the Google address you will log in with, and `ACME_EMAIL` to a contact address for the certificate.
+
+### 3. Hetzner: the server
+
+1. In the [Hetzner console](https://console.hetzner.com/projects), create a project called `openhands`.
+2. **Security > API tokens**: generate a **Read & Write** token and copy it.
+3. Run `make secret NAME=HCLOUD_TOKEN`.
+
+### 4. GitHub: what the agent can reach
+
+1. Create a [GitHub App](https://github.com/settings/apps/new). Turn its webhook off and give it these repository permissions:
+
+   | Permission | Access |
+   |---|---|
+   | Contents, Pull requests, Commit statuses | Read and write |
+   | Actions, Checks, Metadata | Read |
+
+2. Put the App ID in `GITHUB_APP_ID`.
+3. **Install App**: install it on the repositories you want. The number at the end of the address you land on is `GITHUB_APP_INSTALLATION_ID`.
+4. **Credentials > Key pairs > New key**: save the downloaded file here as `github-app.pem`.
+5. List the repositories in `GITHUB_REPOSITORIES`, such as `hexrepo,aipet`.
+6. If you gave the App a different name, change it in `infra/host/gitconfig` too.
+7. Run `make protect-main`. It makes the default branch of each one need an approval, so the agent can't merge its own work.
+
+### 5. Create the server
+
+The domain's zone must already exist in Route 53. If it isn't `jwnwilson.co.uk`, add `dns_zone = "example.com"` to `infra/tf/terraform.tfvars`.
+
+```bash
+make up
+```
+
+It checks the settings, shows the plan and **asks before creating anything that costs money**. Then it creates the server, firewall and DNS record, installs everything, and runs the security check. Allow about 10 minutes.
+
+If the chosen size is sold out, set `server_type` and `location` in `infra/tf/terraform.tfvars`. In December 2026 the default `cx23` cost about €8.50 a month with backups, an address and VAT. It has 4 GB of memory, which suits small tasks but not browser tests.
+
+### 6. Connect Claude
+
+```bash
+make claude-login
+```
+
+Open the link it prints, sign in, and paste the code back into the terminal. It then makes Claude Code the agent for new conversations.
+
+The agent shares your plan's usage limits, and the login lasts about four weeks. Run the same command to renew it. To pay by usage instead, skip this step and add an Anthropic API key in OpenHands' settings.
+
+### 7. Open it
+
+1. Run `make copy-key`.
+2. Open `https://<UI_HOST>` and log in with Google.
+3. Paste the key when OpenHands asks. It asks once per browser.
+
+## Tear down and rebuild
+
+```bash
+make destroy
+```
+
+This deletes the server, its backups, the firewall and the DNS record, and stops the billing. Conversations and the Claude login are lost. Push any work you want to keep first.
+
+The Auth0 application, GitHub App, Hetzner project and branch rules stay. To rebuild, run `make up`, then steps 6 and 7.
+
+### Private files
+
+Git ignores these, so keep copies somewhere private, such as a password manager:
+
+| File | What is lost without it |
+|---|---|
+| `.env.host` | Every setting and secret |
+| `github-app.pem` | The GitHub App's key. You can create another |
+| `infra/tf/terraform.tfvars` | The server's size, location and SSH key |
+| `infra/tf/terraform.tfstate` | Terraform's record of what it created. Without it, delete the server, firewall, SSH key and DNS record by hand before rebuilding |
+| `~/.ssh/id_ed25519` | Access to the server |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `make setup` | Prepare this computer and list what is left to do |
+| `make secret NAME=...` | Save the clipboard as a setting, without showing it |
+| `make protect-main` | Make sure the agent can't merge its own work |
+| `make up` | Go from no server to a checked one |
+| `make plan`, `make apply` | Show or make changes to the server, firewall and DNS |
+| `make deploy` | Install or update everything on the server |
+| `make verify` | Check the login, open ports and the agent's limits |
+| `make claude-login`, `make claude-status` | Sign in to Claude on the server, or check the login |
+| `make copy-key` | Copy the key OpenHands asks for |
+| `make status`, `make logs`, `make ssh` | Look at the running server |
+| `make destroy` | Delete everything `make up` created |
+| `make test`, `make lint` | Check this code. Needs no accounts |
+
+Run `make deploy` after changing `.env.host` or anything in `infra/host`, `infra/edge` or `src`. It restarts OpenHands, which interrupts running conversations.
 
 ## How it is kept safe
 
 - Only ports 443 and 22 are open. SSH accepts your key only, with passwords and root login off.
 - OpenHands runs as `agent`, which has no root access and its own rootless Docker.
 - Login secrets and the GitHub App's key are in `/etc/harness`, which only root can read.
-- The agent gets a GitHub token that lasts an hour and only covers the repositories in `GITHUB_REPOSITORIES`. A root job renews it every 30 minutes.
+- The agent gets a GitHub token that lasts an hour and only covers `GITHUB_REPOSITORIES`. A root job renews it every 30 minutes.
 - The server has no AWS credentials. Terraform uses your own AWS login, on your computer, to manage one DNS record.
 
-The agent does have internet access and can read its own GitHub token and model key. Give the model key a spending limit.
+The agent does have internet access, and can read its own GitHub token and Claude login.
 
-## First-time set-up
+## When something goes wrong
 
-1. Copy `.env.host.example` to `.env.host` and `infra/tf/terraform.tfvars.example` to `infra/tf/terraform.tfvars`, and fill them in.
-2. In Auth0, create a **Regular Web Application**:
-   - Allowed callback URL: `https://<UI_HOST>/oauth2/callback`
-   - Turn off sign-ups on every connection it uses.
-3. Save the GitHub App's private key here as `github-app.pem`.
-4. Run `aws login`, so Terraform can manage the DNS record. The zone must already exist in Route 53.
-5. Run `make apply`. It shows the plan and asks before creating the server, which **starts billing**, and the DNS record.
-6. Run `make deploy`, then `make verify`.
-7. Open `https://<UI_HOST>`, log in, and enter `LOCAL_BACKEND_API_KEY` when OpenHands asks. Then connect a model: add an API key in its settings, or run `make claude-login` and choose Claude Code as the agent. The agent can read whichever you use, and a subscription login has no spending limit.
-
-## Commands
-
-| Command | What it does |
+| Problem | What to do |
 |---|---|
-| `make test`, `make lint` | Check the code. Needs no accounts |
-| `make plan`, `make apply` | Show or make server changes |
-| `make deploy` | Install or update everything on the server |
-| `make verify` | Check the login, open ports and the agent's limits |
-| `make status`, `make logs`, `make ssh` | Look at the running server |
-| `make claude-login`, `make claude-status` | Sign in to Claude on the server, or check the login |
-| `make destroy` | Delete the server, its backups, the firewall and the DNS record |
+| `Sign in to AWS first` | Run `aws login` |
+| SSH warns that the server's identity changed | If you have just rebuilt it, run `ssh-keygen -R <address>` |
+| The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |
+| Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
+| The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
+| The agent can't push | Run `make logs` and look for `Kept the previous token` |
 
-## Tear down and rebuild
+## Where things are
 
-`make destroy` stops the billing. Everything on the server goes with it, including conversations and the Claude login. The Auth0 app, GitHub App and Hetzner project were made by hand and stay.
-
-To rebuild, run `make apply`, `make deploy` and `make verify`, then `make claude-login` if you use it.
-
-Git ignores these files and a rebuild needs them, so back them up: `.env.host`, `github-app.pem`, `infra/tf/terraform.tfvars` and `infra/tf/terraform.tfstate`.
-
-Terraform's state is `infra/tf/terraform.tfstate`. Git ignores it, so keep a copy: without it, Terraform can't manage the existing server.
+| Path | Purpose |
+|---|---|
+| `infra/tf` | Server, firewall and DNS record |
+| `infra/host` | Accounts, packages and services on the server |
+| `infra/edge` | HTTPS and login |
+| `src/harness` | Settings check, GitHub token job and agent choice |
+| `scripts` | What the `make` commands run |

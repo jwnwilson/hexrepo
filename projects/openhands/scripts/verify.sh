@@ -30,6 +30,13 @@ only_expected_ports() {
   [[ "$open" == "22/open 443/open " ]]
 }
 
+# After a first install, Let's Encrypt and OpenHands can each need a minute
+for _ in {1..12}; do
+  curl -s -o /dev/null -m 10 "https://$ui_host/" &&
+    on_server curl -fs -o /dev/null http://127.0.0.1:8000/ && break
+  sleep 10
+done
+
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
 for path in / /api/settings /api/automation/v1 /vscode/ /sockets; do
   check "$path needs login" needs_login "$path"

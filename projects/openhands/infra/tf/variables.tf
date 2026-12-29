@@ -4,15 +4,15 @@ variable "ssh_public_key" {
 }
 
 variable "server_type" {
-  description = "Hetzner size. cx43 has 8 vCPU and 16 GB"
+  description = "Hetzner size. cx23 has 2 CPUs and 4 GB, enough for small tasks but not for browser tests"
   type        = string
-  default     = "cx43"
+  default     = "cx23"
 }
 
 variable "location" {
   description = "Hetzner location: nbg1, fsn1 or hel1"
   type        = string
-  default     = "nbg1"
+  default     = "fsn1"
 }
 
 variable "dns_zone" {
