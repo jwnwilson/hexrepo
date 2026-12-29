@@ -1,6 +1,6 @@
 # Hextech Monorepo
 
-This is my python monorepo inspired by tools like turborepo that uses hexagonal architecture to manage complexity to create modular reuseable code. 
+This is my python monorepo inspired by tools like turborepo that uses hexagonal architecture to manage complexity to create modular reusable code. 
 
 ![alt text](docs/hextech.png)
 
@@ -15,10 +15,10 @@ Features include:
 
 ## Setup - AWS
 
-### Prerequesites
+### Prerequisites
 
 - Terraform installed
-- python uv intalled
+- python uv installed
 - An AWS Account with:
     - AWS account access key and secret
     - AWS account permissions set as detailed later
