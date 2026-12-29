@@ -68,9 +68,11 @@ def run(project: Path, script: str, *args: str) -> subprocess.CompletedProcess[s
     )
 
 
-def protect(project: Path, bypass: object, parameters: object) -> tuple[str, bool]:
+def protect(
+    project: Path, bypass: object, parameters: object, ruleset_id: int = 1
+) -> tuple[str, bool]:
     ruleset = {
-        "id": 1,
+        "id": ruleset_id,
         "bypass_actors": bypass,
         "rules": [{"type": "pull_request", "parameters": parameters}],
     }
@@ -186,3 +188,10 @@ def test_destroy_works_in_a_fresh_checkout() -> None:
     commands = planned("destroy")
 
     assert commands.index("infra/tf init") < commands.index("infra/tf destroy")
+
+
+def test_adds_a_rule_when_the_existing_one_cannot_be_read(project: Path) -> None:
+    output, added = protect(project, [ADMIN], STRICT, ruleset_id=9)
+
+    assert output.startswith("added")
+    assert added

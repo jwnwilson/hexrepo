@@ -24,7 +24,8 @@ is_protected() { # repository, branch
   local ids id bound
   ids=$(gh api "repos/$owner/$1/rules/branches/$2" --jq "$STRICT_RULESETS") || exit 1
   for id in $ids; do
-    bound=$(gh api "repos/$owner/$1/rulesets/$id" --jq "$AGENT_IS_BOUND") || exit 1
+    # An organization's ruleset may be unreadable, so don't rely on it
+    bound=$(gh api "repos/$owner/$1/rulesets/$id?includes_parents=true" --jq "$AGENT_IS_BOUND") || continue
     if [[ "$bound" == "true" ]]; then return 0; fi
   done
   return 1
