@@ -1,0 +1,50 @@
+#!/bin/bash
+# Checks the settings, then installs or updates OpenHands on the K3s cluster.
+set -euo pipefail
+
+NODE=desktop-worker-01
+NAMESPACE=openhands
+ROLLOUT_TIMEOUT=10m # The first download is about 2 GB
+
+cd "$(dirname "$0")/.."
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+secrets=$staging/secrets
+
+PYTHONPATH=src uv run --frozen python -m harness.settings . "$secrets" --env-file .env.k3s
+kubectl kustomize --load-restrictor LoadRestrictionsNone infra/k3s/app > "$staging/app.yaml"
+
+ui_host=$(sed -n 's/^UI_HOST=//p' "$secrets/edge.env")
+if ! grep -qxF "  - host: $ui_host" "$staging/app.yaml"; then
+  echo "UI_HOST in .env.k3s doesn't match infra/k3s/app/ingress.yaml." >&2
+  exit 1
+fi
+if ! kubectl get node "$NODE" > /dev/null; then
+  echo "kubectl isn't connected to the cluster that has $NODE." >&2
+  exit 1
+fi
+
+save_secret() { # name, source...
+  kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
+    kubectl apply -f -
+}
+
+kubectl apply -f infra/k3s/app/namespace.yaml
+# Joined with &&, because bash ignores "set -e" inside $(...)
+saved=$(
+  save_secret canvas --from-env-file="$secrets/canvas.env" &&
+    save_secret login --from-env-file="$secrets/edge.env" &&
+    save_secret login-emails --from-file="$secrets/allowed-emails.txt" &&
+    save_secret github-app --from-env-file="$secrets/github.env" &&
+    save_secret github-app-key --from-file="$secrets/github-app.pem"
+)
+kubectl apply -f - < "$staging/app.yaml"
+
+# Pods only read these secrets when they start
+if [[ "$saved" == *configured* ]]; then
+  echo "A secret changed, so OpenHands is restarting."
+  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login
+fi
+kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
+kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
+echo "Deployed. Run 'make k3s-verify', then open https://$ui_host"

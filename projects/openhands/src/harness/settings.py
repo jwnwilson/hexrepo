@@ -1,4 +1,4 @@
-"""Checks .env.host and splits it into the files the server needs."""
+"""Checks a settings file and splits it into the files each service needs."""
 
 import argparse
 import re
@@ -9,6 +9,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 APP_KEY_FILE = "github-app.pem"
+DEFAULT_ENV_FILE = ".env.host"
 REQUIRED = (
     "UI_HOST",
     "AUTH0_DOMAIN",
@@ -85,9 +86,11 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def check(env: Mapping[str, str], app_key: Path) -> None:
+def check(
+    env: Mapping[str, str], app_key: Path, env_file: str = DEFAULT_ENV_FILE
+) -> None:
     if missing := find_missing(REQUIRED, env):
-        raise SettingsError(f"Missing in .env.host: {', '.join(missing)}")
+        raise SettingsError(f"Missing in {env_file}: {', '.join(missing)}")
     if unsafe := find_unsafe(REQUIRED, env):
         raise SettingsError(
             f"Remove spaces, quotes, $, # or \\ in: {', '.join(unsafe)}"
@@ -96,8 +99,13 @@ def check(env: Mapping[str, str], app_key: Path) -> None:
         raise SettingsError(f"Missing the GitHub App's private key: {APP_KEY_FILE}")
 
 
-def write_staging(env: Mapping[str, str], app_key: Path, out_dir: Path) -> None:
-    check(env, app_key)
+def write_staging(
+    env: Mapping[str, str],
+    app_key: Path,
+    out_dir: Path,
+    env_file: str = DEFAULT_ENV_FILE,
+) -> None:
+    check(env, app_key, env_file)
     out_dir.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
     for name, content in {
         **render_files(env),
@@ -112,15 +120,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project_dir", type=Path)
     parser.add_argument("out_dir", type=Path, nargs="?", help="leave out to only check")
+    parser.add_argument("--env-file", default=DEFAULT_ENV_FILE)
     args = parser.parse_args(argv)
-    values = dotenv_values(args.project_dir / ".env.host", interpolate=False)
+    values = dotenv_values(args.project_dir / args.env_file, interpolate=False)
     env = {name: value or "" for name, value in values.items()}
     app_key = args.project_dir / APP_KEY_FILE
     try:
         if args.out_dir is None:
-            check(env, app_key)
+            check(env, app_key, args.env_file)
         else:
-            write_staging(env, app_key, args.out_dir)
+            write_staging(env, app_key, args.out_dir, args.env_file)
     except SettingsError as error:
         print(error, file=sys.stderr)
         return 1

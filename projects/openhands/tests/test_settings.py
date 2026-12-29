@@ -111,3 +111,22 @@ def test_command_can_check_without_writing(tmp_path: Path) -> None:
 
     assert main([str(tmp_path)]) == 0
     assert sorted(tmp_path.iterdir()) == before
+
+
+def test_command_reads_the_named_env_file(tmp_path: Path) -> None:
+    env = {**ENV, "UI_HOST": "agents-k3s.example.com"}
+    (tmp_path / ".env.k3s").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+    (tmp_path / APP_KEY_FILE).write_text("key")
+    out = tmp_path / "out"
+
+    assert main([str(tmp_path), str(out), "--env-file", ".env.k3s"]) == 0
+    assert (
+        "OH_ALLOWED_HOSTS=agents-k3s.example.com\n" in (out / "canvas.env").read_text()
+    )
+
+
+def test_error_names_the_env_file_used(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([str(tmp_path), "--env-file", ".env.k3s"]) == 1
+    assert "Missing in .env.k3s" in capsys.readouterr().err

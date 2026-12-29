@@ -25,3 +25,13 @@ def test_names_a_missing_value(
 
     assert main([str(tmp_path), "UI_HOST"]) == 1
     assert "UI_HOST" in capsys.readouterr().err
+
+
+def test_reads_the_named_env_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / ".env.host").write_text("UI_HOST=host.example")
+    (tmp_path / ".env.k3s").write_text("UI_HOST=k3s.example")
+
+    assert main([str(tmp_path), "UI_HOST", "--env-file", ".env.k3s"]) == 0
+    assert capsys.readouterr().out == "k3s.example\n"

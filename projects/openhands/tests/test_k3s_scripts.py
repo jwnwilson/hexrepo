@@ -1,0 +1,186 @@
+"""Runs the real K3s scripts in a copy of the project, with stand-ins for the
+commands that would reach the cluster."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from dotenv import dotenv_values
+
+from harness.settings import APP_KEY_FILE, REQUIRED
+
+PROJECT = Path(__file__).parents[1]
+UI_HOST = "agents-k3s.jwnwilson.co.uk"
+HOST_ENV = {name: f"value-{name.lower()}" for name in REQUIRED} | {
+    "HCLOUD_TOKEN": "hetzner"
+}
+NEW_SECRETS = ("OAUTH2_PROXY_COOKIE_SECRET", "LOCAL_BACKEND_API_KEY")
+
+
+def write_env(path: Path, env: dict[str, str]) -> None:
+    path.write_text("".join(f"{name}={value}\n" for name, value in env.items()))
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    for folder in ("scripts", "src", "infra/k3s/app", "infra/host"):
+        shutil.copytree(PROJECT / folder, tmp_path / folder)
+    for name in ("pyproject.toml", "uv.lock"):
+        shutil.copy(PROJECT / name, tmp_path / name)
+    (tmp_path / ".venv").symlink_to(PROJECT / ".venv")
+    (tmp_path / "bin").mkdir()
+    write_env(tmp_path / ".env.host", HOST_ENV)
+    (tmp_path / APP_KEY_FILE).write_text("key")
+    return tmp_path
+
+
+def run(project: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+    path = f"{project / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    return subprocess.run(
+        [project / "scripts" / script],
+        env={**os.environ, "PATH": path, **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_setup_shares_the_accounts_but_not_the_secrets(project: Path) -> None:
+    result = run(project, "k3s-setup.sh")
+
+    env = dotenv_values(project / ".env.k3s")
+    assert result.returncode == 0, result.stderr
+    assert env["UI_HOST"] == UI_HOST
+    assert "HCLOUD_TOKEN" not in env
+    for name in set(REQUIRED) - {"UI_HOST", *NEW_SECRETS}:
+        assert env[name] == HOST_ENV[name]
+    for name in NEW_SECRETS:
+        value = env[name] or ""
+        assert len(value) >= 32
+        assert value != HOST_ENV[name]
+        assert value not in result.stdout + result.stderr
+    assert (project / ".env.k3s").stat().st_mode & 0o777 == 0o600
+
+
+def test_setup_never_replaces_existing_settings(project: Path) -> None:
+    run(project, "k3s-setup.sh")
+    before = (project / ".env.k3s").read_text()
+
+    assert run(project, "k3s-setup.sh").returncode == 0
+    assert (project / ".env.k3s").read_text() == before
+
+
+def test_setup_leaves_nothing_behind_when_a_setting_is_missing(project: Path) -> None:
+    write_env(project / ".env.host", {**HOST_ENV, "AUTH0_DOMAIN": ""})
+
+    result = run(project, "k3s-setup.sh")
+
+    assert result.returncode == 1
+    assert "AUTH0_DOMAIN" in result.stderr
+    assert not (project / ".env.k3s").exists()
+
+
+# Renders manifests for real, and records anything that would reach the cluster
+KUBECTL = r"""
+here=$(dirname "$0")
+real=REAL_KUBECTL
+case "$*" in
+  kustomize*|*--dry-run=client*) exec "$real" "$@" ;;
+esac
+echo "$*" >> "$here/calls"
+case "$*" in
+  "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "apply -f -")
+    content=$(cat)
+    if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
+    echo "$content" >> "$here/applied"
+    echo "secret/x ${SECRET_STATE:-unchanged}" ;;
+esac
+"""
+
+
+@pytest.fixture
+def cluster(project: Path) -> Path:
+    real = shutil.which("kubectl")
+    assert real, "kubectl is needed to render the manifests"
+    path = project / "bin/kubectl"
+    path.write_text(f"#!/bin/bash\n{KUBECTL.replace('REAL_KUBECTL', real)}")
+    path.chmod(0o755)
+    write_env(project / ".env.k3s", {**HOST_ENV, "UI_HOST": UI_HOST})
+    return project
+
+
+def calls(project: Path) -> str:
+    path = project / "bin/calls"
+    return path.read_text() if path.exists() else ""
+
+
+def applied(project: Path) -> str:
+    path = project / "bin/applied"
+    return path.read_text() if path.exists() else ""
+
+
+def test_deploy_applies_everything(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh")
+
+    assert result.returncode == 0, result.stderr
+    for expected in ("name: github-app-key", "name: login-emails", "kind: StatefulSet"):
+        assert expected in applied(cluster)
+
+
+def test_deploy_never_shows_a_secret(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh")
+
+    shown = result.stdout + result.stderr + calls(cluster)
+    assert HOST_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
+    assert HOST_ENV["LOCAL_BACKEND_API_KEY"] not in shown
+
+
+@pytest.mark.parametrize(("state", "restarts"), [("unchanged", 0), ("configured", 1)])
+def test_deploy_only_interrupts_work_when_a_secret_changed(
+    cluster: Path, state: str, restarts: int
+) -> None:
+    run(cluster, "k3s-deploy.sh", SECRET_STATE=state)
+
+    assert calls(cluster).count("rollout restart") == restarts
+
+
+def test_deploy_stops_before_the_cluster_when_a_setting_is_missing(
+    cluster: Path,
+) -> None:
+    env = {**HOST_ENV, "UI_HOST": UI_HOST, "OAUTH2_PROXY_CLIENT_SECRET": ""}
+    write_env(cluster / ".env.k3s", env)
+
+    result = run(cluster, "k3s-deploy.sh")
+
+    assert result.returncode == 1
+    assert "OAUTH2_PROXY_CLIENT_SECRET" in result.stderr
+    assert calls(cluster) == ""
+
+
+def test_deploy_stops_on_another_cluster(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh", NODE_EXIT="1")
+
+    assert result.returncode == 1
+    assert "desktop-worker-01" in result.stderr
+    assert applied(cluster) == ""
+
+
+def test_deploy_stops_when_the_address_differs(cluster: Path) -> None:
+    write_env(cluster / ".env.k3s", {**HOST_ENV, "UI_HOST": "other.jwnwilson.co.uk"})
+
+    result = run(cluster, "k3s-deploy.sh")
+
+    assert result.returncode == 1
+    assert "ingress.yaml" in result.stderr
+    assert applied(cluster) == ""
+
+
+def test_deploy_stops_when_the_cluster_refuses_a_secret(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh", REJECT="name: login-emails")
+
+    assert result.returncode == 1
+    assert "kind: StatefulSet" not in applied(cluster)

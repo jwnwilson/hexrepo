@@ -1,0 +1,273 @@
+"""The agent must stay contained, and only the login may reach OpenHands."""
+
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+PROJECT = Path(__file__).resolve().parents[1]
+APP = PROJECT / "infra/k3s/app"
+PRIVATE_NETWORKS = {
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+}
+Manifest = dict[str, Any]
+
+
+@pytest.fixture(scope="module")
+def manifests() -> list[Manifest]:
+    rendered = subprocess.run(
+        ["kubectl", "kustomize", "--load-restrictor", "LoadRestrictionsNone", str(APP)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return list(yaml.safe_load_all(rendered.stdout))
+
+
+def find(manifests: list[Manifest], kind: str, name: str) -> Manifest:
+    return next(
+        m for m in manifests if m["kind"] == kind and m["metadata"]["name"] == name
+    )
+
+
+def pod_specs(manifests: list[Manifest]) -> list[Manifest]:
+    return [
+        m["spec"]["template"]["spec"]
+        for m in manifests
+        if m["kind"] in {"StatefulSet", "Deployment"}
+    ]
+
+
+def containers(pod: Manifest) -> list[Manifest]:
+    return [*pod.get("initContainers", []), *pod["containers"]]
+
+
+@pytest.fixture(scope="module")
+def canvas(manifests: list[Manifest]) -> Manifest:
+    spec: Manifest = find(manifests, "StatefulSet", "canvas")["spec"]
+    pod: Manifest = spec["template"]["spec"]
+    return pod
+
+
+def container(pod: Manifest, name: str) -> Manifest:
+    return next(c for c in containers(pod) if c["name"] == name)
+
+
+def mounts(item: Manifest) -> dict[str, str]:
+    return {m["mountPath"]: m["name"] for m in item.get("volumeMounts", [])}
+
+
+def test_privileged_containers_only_run_in_a_user_namespace(
+    manifests: list[Manifest],
+) -> None:
+    for pod in pod_specs(manifests):
+        is_privileged = any(
+            c["securityContext"].get("privileged") for c in containers(pod)
+        )
+        assert not is_privileged or pod["hostUsers"] is False
+
+
+def test_only_docker_is_privileged(manifests: list[Manifest]) -> None:
+    privileged = {
+        c["name"]
+        for pod in pod_specs(manifests)
+        for c in containers(pod)
+        if c["securityContext"].get("privileged")
+    }
+    assert privileged == {"docker"}
+
+
+def test_every_other_container_is_locked_down(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            if item["name"] == "docker":
+                continue
+            context = item["securityContext"]
+            assert context["allowPrivilegeEscalation"] is False, item["name"]
+            assert context["capabilities"] == {"drop": ["ALL"]}, item["name"]
+
+
+def test_nothing_runs_as_root(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            assert item["securityContext"]["runAsUser"] >= 1000, item["name"]
+
+
+def test_pods_get_nothing_from_the_host(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod)
+        assert not any("hostPath" in volume for volume in pod["volumes"])
+
+
+def test_pods_get_no_kubernetes_credentials(manifests: list[Manifest]) -> None:
+    assert all(
+        pod["automountServiceAccountToken"] is False for pod in pod_specs(manifests)
+    )
+
+
+def test_guard_runs_first(canvas: Manifest) -> None:
+    guard = canvas["initContainers"][0]
+
+    assert guard["name"] == "guard"
+    assert "! nc -z -w 2 10.43.0.1 443" in guard["command"][-1]
+
+
+def test_docker_opens_no_network_port(canvas: Manifest) -> None:
+    args = container(canvas, "docker")["args"]
+
+    # Without this first word, the image adds an open TCP port of its own
+    assert args[0] == "dockerd"
+    assert not any("tcp://" in arg for arg in args)
+
+
+def test_docker_sees_the_same_files_as_the_agent(canvas: Manifest) -> None:
+    state = {
+        path: name
+        for path, name in mounts(container(canvas, "canvas")).items()
+        if name == "state" and not path.endswith("/.claude")
+    }
+
+    assert len(state) == 2
+    assert state.items() <= mounts(container(canvas, "docker")).items()
+
+
+def test_docker_cannot_read_the_claude_login(canvas: Manifest) -> None:
+    assert "/home/openhands/.claude" not in mounts(container(canvas, "docker"))
+
+
+def test_only_the_token_job_gets_the_app_key(canvas: Manifest) -> None:
+    key = next(v["name"] for v in canvas["volumes"] if v["name"] == "app-key")
+    readers = {c["name"] for c in containers(canvas) if key in mounts(c).values()}
+    settings = {
+        c["name"]
+        for c in containers(canvas)
+        for source in c.get("envFrom", [])
+        if source["secretRef"]["name"] == "github-app"
+    }
+
+    assert readers == settings == {"github-token"}
+
+
+def test_agent_can_read_but_not_replace_its_github_token(canvas: Manifest) -> None:
+    mount = next(
+        m
+        for m in container(canvas, "canvas")["volumeMounts"]
+        if m["mountPath"] == "/run/harness"
+    )
+    assert mount["readOnly"] is True
+
+
+def test_agent_does_not_get_the_login_secrets(canvas: Manifest) -> None:
+    used = set(re.findall(r"'(?:secretName|name)': '([^']+)'", str(canvas)))
+
+    assert not used & {"login", "login-emails"}
+
+
+def test_openhands_enforces_its_key(canvas: Manifest) -> None:
+    """The image takes the key from LOCAL_BACKEND_API_KEY, but only checks it on
+    requests when it is also set under this name."""
+    env = {item["name"]: item for item in container(canvas, "canvas")["env"]}
+
+    assert env["OH_SESSION_API_KEYS_0"]["valueFrom"] == {
+        "secretKeyRef": {"name": "canvas", "key": "LOCAL_BACKEND_API_KEY"}
+    }
+
+
+def test_page_never_contains_the_key(manifests: list[Manifest]) -> None:
+    assert "AGENT_CANVAS_ALLOW_LAN_SESSION_KEY" not in str(manifests)
+
+
+def test_everything_is_blocked_unless_allowed(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "deny-by-default")["spec"]
+
+    assert policy == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
+
+
+def test_only_the_login_can_reach_openhands(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "canvas")["spec"]
+
+    assert policy["podSelector"] == {"matchLabels": {"app": "canvas"}}
+    assert policy["ingress"] == [
+        {
+            "from": [{"podSelector": {"matchLabels": {"app": "login"}}}],
+            "ports": [{"port": 8000, "protocol": "TCP"}],
+        }
+    ]
+
+
+def test_agent_cannot_reach_private_networks(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "canvas")["spec"]
+    dns, internet = policy["egress"]
+
+    assert {port["port"] for port in dns["ports"]} == {53}
+    (destination,) = internet["to"]
+    assert destination["ipBlock"]["cidr"] == "0.0.0.0/0"
+    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+
+
+def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "certificate-checks")["spec"]
+
+    assert policy["podSelector"] == {
+        "matchLabels": {"acme.cert-manager.io/http01-solver": "true"}
+    }
+    assert policy["ingress"][0]["ports"] == [{"port": 8089, "protocol": "TCP"}]
+
+
+def test_visitors_only_reach_the_login(manifests: list[Manifest]) -> None:
+    ingresses = [m for m in manifests if m["kind"] == "Ingress"]
+    services = {
+        path["backend"]["service"]["name"]
+        for ingress in ingresses
+        for rule in ingress["spec"]["rules"]
+        for path in rule["http"]["paths"]
+    }
+
+    assert services == {"login"}
+    assert not [
+        m
+        for m in manifests
+        if m["kind"] == "Service" and m["spec"].get("type", "ClusterIP") != "ClusterIP"
+    ]
+
+
+def test_login_matches_the_hetzner_one(manifests: list[Manifest]) -> None:
+    compose = yaml.safe_load((PROJECT / "infra/edge/compose.yaml").read_text())
+    hetzner = compose["services"]["oauth2-proxy"]
+    pod = find(manifests, "Deployment", "login")["spec"]["template"]["spec"]
+    login = container(pod, "oauth2-proxy")
+    env = {item["name"]: item["value"] for item in login["env"]}
+    different = {
+        "OAUTH2_PROXY_HTTP_ADDRESS": "0.0.0.0:4180",
+        "OAUTH2_PROXY_UPSTREAMS": "http://canvas:8000",
+        "OAUTH2_PROXY_TRUSTED_PROXY_IPS": "10.42.0.0/16",
+    }
+    shared = {
+        name: value
+        for name, value in hetzner["environment"].items()
+        if not value.startswith("${")
+    }
+
+    assert env == {**shared, **different}
+    assert login["envFrom"] == [{"secretRef": {"name": "login"}}]
+    assert login["image"] == hetzner["image"]
+
+
+def test_images_are_pinned(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            assert "@sha256:" in item["image"], item["name"]
+
+
+def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
+    namespaces = {
+        m["metadata"].get("namespace") for m in manifests if m["kind"] != "Namespace"
+    }
+    assert namespaces == {"openhands"}

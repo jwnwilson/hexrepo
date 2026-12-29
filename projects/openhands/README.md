@@ -1,6 +1,6 @@
 # OpenHands
 
-Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) on one Hetzner server, behind an Auth0 login. The agent works on GitHub repositories and opens pull requests for you to approve.
+Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) on one Hetzner server, behind an Auth0 login. The agent works on GitHub repositories and opens pull requests for you to approve. It can also run on [the home K3s cluster](#run-it-on-k3s), alongside or instead.
 
 ```
 You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> OpenHands -> Claude Code
@@ -8,6 +8,7 @@ You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> OpenHands -
 
 - [Set up from nothing](#set-up-from-nothing)
 - [Tear down and rebuild](#tear-down-and-rebuild)
+- [Run it on K3s](#run-it-on-k3s)
 - [Commands](#commands)
 - [How it is kept safe](#how-it-is-kept-safe)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -111,6 +112,34 @@ Git ignores these, so keep copies somewhere private, such as a password manager:
 | `infra/tf/terraform.tfstate` | Terraform's record of what it created. Without it, delete the server, firewall, SSH key and DNS record by hand before rebuilding |
 | `~/.ssh/id_ed25519` | Access to the server |
 
+## Run it on K3s
+
+The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), at `https://agents-k3s.jwnwilson.co.uk`. It has its own conversations, key and Claude sign-in. Nothing is shared with the Hetzner server except the Auth0 application and the GitHub App.
+
+It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the inlets tunnel.
+
+1. Run `make k3s-setup`. It creates `.env.k3s` from `.env.host`, with new secrets.
+2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL.
+3. Run `make k3s-apply` for the DNS record. It shows the plan and asks first.
+4. Run `make k3s-deploy`, then `make k3s-verify`. The first download is about 2 GB.
+5. Run `make k3s-claude-login`, then `make k3s-copy-key`, and open the address.
+
+| Command | What it does |
+|---|---|
+| `make k3s-deploy` | Install or update. Only restarts OpenHands if something changed |
+| `make k3s-verify` | Check the login and the agent's limits |
+| `make k3s-status`, `make k3s-logs`, `make k3s-shell` | Look at the running pods |
+| `make k3s-claude-status` | Check the Claude login |
+| `make k3s-destroy` | Delete the DNS record, OpenHands and all its files |
+
+What to know:
+
+- **There are no backups.** Files live on the node's own disk. Push work to GitHub. Keep a copy of `.env.k3s` and `infra/k3s/tf/terraform.tfstate` with the other private files.
+- It is down whenever the node, the home broadband or the tunnel is.
+- The agent can reach the internet, but not the home network, other pods or the Kubernetes API. If the pod stays at `Init:0/1`, its `guard` container can't confirm that. Look at the network policies with `kubectl get networkpolicy -n openhands`.
+- Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
+- The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
+
 ## Commands
 
 | Command | What it does |
@@ -160,5 +189,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/tf` | Server, firewall and DNS record |
 | `infra/host` | Accounts, packages and services on the server |
 | `infra/edge` | HTTPS and login |
+| `infra/k3s/app` | Everything that runs on the cluster |
+| `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job and agent choice |
 | `scripts` | What the `make` commands run |
