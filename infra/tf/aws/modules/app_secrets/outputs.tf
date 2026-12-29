@@ -1,7 +1,11 @@
-output "arns" {
-  description = "Secret ARNs by name, for the ECS module's secrets input"
-  # A secret's id is its ARN. Read from the version so ECS never starts before a value exists
-  value = { for name, version in aws_secretsmanager_secret_version.main : name => version.secret_id }
+output "ecs_secrets" {
+  description = "Secret references by name, for the ECS module's secrets input"
+  # <arn>:<json key>:<stage>:<version>. Naming the version changes the task
+  # definition when a value is rotated, so ECS replaces the running tasks.
+  value = {
+    for name, version in aws_secretsmanager_secret_version.main :
+    name => "${version.secret_id}:::${version.version_id}"
+  }
 }
 
 output "values" {

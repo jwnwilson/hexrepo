@@ -126,7 +126,7 @@ module "aipet_be_ecs_api" {
   environment_variables = local.common_env_vars
   secrets = {
     DB_PASSWORD = data.aws_secretsmanager_secret.db_secret.arn
-    SECRET_KEY  = module.app_secrets.arns["SECRET_KEY"]
+    SECRET_KEY  = module.app_secrets.ecs_secrets["SECRET_KEY"]
   }
 
   desired_count = 1

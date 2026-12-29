@@ -132,8 +132,8 @@ module "common_ecs_api" {
   environment_variables = local.common_env_vars
   secrets = {
     DB_PASSWORD    = data.aws_secretsmanager_secret.db_secret.arn
-    JWT_SECRET     = module.app_secrets.arns["JWT_SECRET"]
-    SESSION_SECRET = module.app_secrets.arns["SESSION_SECRET"]
+    JWT_SECRET     = module.app_secrets.ecs_secrets["JWT_SECRET"]
+    SESSION_SECRET = module.app_secrets.ecs_secrets["SESSION_SECRET"]
   }
 
   desired_count = 1
@@ -163,8 +163,8 @@ module "common_ecs_task" {
   environment_variables = local.common_env_vars
   secrets = {
     DB_PASSWORD    = data.aws_secretsmanager_secret.db_secret.arn
-    JWT_SECRET     = module.app_secrets.arns["JWT_SECRET"]
-    SESSION_SECRET = module.app_secrets.arns["SESSION_SECRET"]
+    JWT_SECRET     = module.app_secrets.ecs_secrets["JWT_SECRET"]
+    SESSION_SECRET = module.app_secrets.ecs_secrets["SESSION_SECRET"]
   }
 
   desired_count = 1

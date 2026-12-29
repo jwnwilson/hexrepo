@@ -29,4 +29,9 @@ resource "aws_secretsmanager_secret_version" "main" {
 
   secret_id     = aws_secretsmanager_secret.main[each.key].id
   secret_string = random_password.main[each.key].result
+
+  # Running tasks reference the old version until the new one is in use
+  lifecycle {
+    create_before_destroy = true
+  }
 }

@@ -17,6 +17,7 @@ This project includes AI-powered pet care recommendations using pydantic_ai and 
    GEMINI_API_KEY=your_actual_api_key_here
    LOGFIRE_WRITE_TOKEN=optional_logfire_token
    ```
+   `local.env` already has a `SECRET_KEY` for development. With `ENVIRONMENT=dev` or `default`, add your own `SECRET_KEY` here too, or the app won't start.
 3. **Test the Integration**: Run the integration test:
    ```bash
    cd src
