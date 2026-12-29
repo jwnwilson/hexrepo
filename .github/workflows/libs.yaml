@@ -17,17 +17,18 @@ env:
   # Setting an environment variable with the value of a configuration variable
   AWS_ACCOUNT: ${{ vars.AWS_ACCOUNT }}
   AWS_DEFAULT_REGION: ${{ vars.AWS_DEFAULT_REGION }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
   HEXREPO_LIB_REPO_URL: ${{ vars.HEXREPO_LIB_REPO_URL }}
   HEXREPO_LIB_REPO_USERNAME: ${{ vars.HEXREPO_LIB_REPO_USERNAME }}
-  HEXREPO_LIB_REPO_PASSWORD: ${{ secrets.HEXREPO_LIB_REPO_PASSWORD }}
 
 permissions:
   contents: read
 
 jobs:
   test_libs:
+    # LocalStack accepts any value
+    env:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
     strategy:
       matrix:
         library:
@@ -62,11 +63,18 @@ jobs:
             echo "skip=true" >> $GITHUB_OUTPUT
         fi
     - name: Start LocalStack
-      if: (matrix.library == 'libs/db' || matrix.library == 'libs/task') && steps.check_modified.outputs.skip == 'false'
+      if: contains(fromJSON('["libs/db", "libs/task", "libs/cloud"]'), matrix.library) && steps.check_modified.outputs.skip == 'false'
       uses: LocalStack/setup-localstack@v0.2.2
       with:
-        image-tag: 'latest'
+        # Newer images need a LocalStack account
+        image-tag: '4.12'
         install-awslocal: 'true'
+    # Keeps the storage test away from the real bucket, which holds Terraform state
+    - name: Setup Test Bucket
+      if: matrix.library == 'libs/cloud' && steps.check_modified.outputs.skip == 'false'
+      run: |
+        awslocal s3 mb s3://hexrepo-jwn
+        echo "AWS_ENDPOINT_URL=http://127.0.0.1:4566" >> "$GITHUB_ENV"
     - name: Setup Test DBs
       if: matrix.library == 'libs/db' && steps.check_modified.outputs.skip == 'false'
       working-directory: ${{ matrix.library }}
@@ -103,7 +111,12 @@ jobs:
         export LIB=`basename "${{ matrix.library }}"`
         make check_library_bump LIBRARY=${LIB}
   deploy_libs:
+    environment: production
     needs: test_libs
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      HEXREPO_LIB_REPO_PASSWORD: ${{ secrets.HEXREPO_LIB_REPO_PASSWORD }}
     strategy:
       fail-fast: false
       matrix:

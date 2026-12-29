@@ -34,3 +34,17 @@ variable "api_repo" {
   description = "Name of container image repository"
   default     = "aipet_api"
 }
+
+variable "gemini_api_key" {
+  description = "Gemini API key. If empty, pet recommendations fail but the rest of the API works."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "logfire_write_token" {
+  description = "Logfire token. If empty, no traces are sent."
+  type        = string
+  sensitive   = true
+  default     = ""
+}

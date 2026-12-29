@@ -19,8 +19,6 @@ env:
   # Setting an environment variable with the value of a configuration variable
   TF_VAR_AWS_ACCOUNT: ${{ vars.AWS_ACCOUNT }}
   TF_VAR_AWS_DEFAULT_REGION: ${{ vars.AWS_DEFAULT_REGION }}
-  TF_VAR_AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-  TF_VAR_AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
 
 jobs:
@@ -72,6 +70,9 @@ jobs:
         make test
   plan_infra:
     environment: production
+    env:
+      TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+      TF_VAR_logfire_write_token: ${{ secrets.LOGFIRE_WRITE_TOKEN }}
     needs: test_projects
     strategy:
       matrix:
@@ -127,6 +128,9 @@ jobs:
         make infra_plan_project PROJECT=${PROJ} ENV=${{ matrix.env }}
   deploy_projects:
     environment: production
+    env:
+      TF_VAR_gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+      TF_VAR_logfire_write_token: ${{ secrets.LOGFIRE_WRITE_TOKEN }}
     needs: plan_infra
     outputs:
       skip: ${{ steps.check_modified.outputs.skip }}

@@ -13,6 +13,8 @@ VENV := .venv
 MKFILE_DIR := $(dir $(realpath $(lastword $(MAKEFILE_LIST))))
 VENV_DIR = $(MKFILE_DIR)$(VENV)
 DJANGO_MANAGE_PY = PYTHONPATH=src uv run manage.py
+# For build and migration steps, which sign nothing but still load the settings
+UNUSED_SECRET_KEY = SECRET_KEY=unused-by-this-command
 
 # Setup commands
 venv:
@@ -22,7 +24,7 @@ build: collectstatic venv
 	docker compose build
 
 collectstatic:
-	$(DJANGO_MANAGE_PY) collectstatic --noinput
+	$(UNUSED_SECRET_KEY) $(DJANGO_MANAGE_PY) collectstatic --noinput
 
 # DB management
 
@@ -30,7 +32,7 @@ db: docker_stop
 	docker compose run --service-ports -d db 
 
 db_migrate_pipeline:
-	$(DJANGO_MANAGE_PY) migrate
+	$(UNUSED_SECRET_KEY) $(DJANGO_MANAGE_PY) migrate
 	EXIT_CODE=$$?;\
     exit $$EXIT_CODE
 

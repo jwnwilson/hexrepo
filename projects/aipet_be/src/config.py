@@ -10,9 +10,12 @@ logger = logging.getLogger()
 # Silence noisy logs from faker
 logging.getLogger("faker.factory").setLevel(logging.ERROR)
 
+LOCAL_SECRETS_FILE = "./env/secrets.env"
 ENV = os.environ.get("ENVIRONMENT", "local")
 env_file: str = os.environ.get("ENV_FILE", f"./env/{ENV}.env")
 logger.info(f"Loading environment variables from : {env_file}")
+# Loaded first because the first value found wins, so it overrides blank keys in env_file
+load_dotenv(LOCAL_SECRETS_FILE)
 load_dotenv(env_file)
 
 

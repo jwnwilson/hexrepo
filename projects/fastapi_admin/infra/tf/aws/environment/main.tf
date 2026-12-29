@@ -103,6 +103,14 @@ module "common_alb" {
   enabled            = false
 }
 
+module "app_secrets" {
+  source = "../../../../../../infra/tf/aws/modules/app_secrets"
+
+  project     = var.project
+  environment = terraform.workspace
+  names       = ["JWT_SECRET", "SESSION_SECRET"]
+}
+
 module "common_ecs_api" {
   source             = "../../../../../../infra/tf/aws/modules/ecs"
   project            = var.project
@@ -123,7 +131,9 @@ module "common_ecs_api" {
 
   environment_variables = local.common_env_vars
   secrets = {
-    DB_PASSWORD = data.aws_secretsmanager_secret.db_secret.arn
+    DB_PASSWORD    = data.aws_secretsmanager_secret.db_secret.arn
+    JWT_SECRET     = module.app_secrets.ecs_secrets["JWT_SECRET"]
+    SESSION_SECRET = module.app_secrets.ecs_secrets["SESSION_SECRET"]
   }
 
   desired_count = 1
@@ -152,7 +162,9 @@ module "common_ecs_task" {
 
   environment_variables = local.common_env_vars
   secrets = {
-    DB_PASSWORD = data.aws_secretsmanager_secret.db_secret.arn
+    DB_PASSWORD    = data.aws_secretsmanager_secret.db_secret.arn
+    JWT_SECRET     = module.app_secrets.ecs_secrets["JWT_SECRET"]
+    SESSION_SECRET = module.app_secrets.ecs_secrets["SESSION_SECRET"]
   }
 
   desired_count = 1
@@ -204,6 +216,8 @@ module "common_api" {
     TASK_QUEUE              = "${var.project}_${terraform.workspace}_tasks"
     CLIENT_ID               = module.common_auth.client_id
     USER_POOL_ID            = module.common_auth.user_pool_id
+    JWT_SECRET              = module.app_secrets.values["JWT_SECRET"]
+    SESSION_SECRET          = module.app_secrets.values["SESSION_SECRET"]
     LOG_LEVEL               = "INFO"
   }
 }
@@ -220,7 +234,10 @@ module "common_tasks" {
   lambda_command     = ["src.app.interactor.event.lambda_handler"]
   security_group_ids = [module.common_postgres.db_security_group_id]
   keep_warm_schedule = ""
-  environment_variables = local.common_env_vars
+  environment_variables = merge(local.common_env_vars, {
+    JWT_SECRET     = module.app_secrets.values["JWT_SECRET"]
+    SESSION_SECRET = module.app_secrets.values["SESSION_SECRET"]
+  })
 }
 
 module "common_auth" {

@@ -10,6 +10,8 @@ runs:
     - name: Setup Python + uv
       uses: astral-sh/setup-uv@v5
       with:
+        # Matches the Docker images; runners default to newer versions
+        python-version: "3.12"
         enable-cache: true
         cache-dependency-glob: |
           tools/hextech/uv.lock

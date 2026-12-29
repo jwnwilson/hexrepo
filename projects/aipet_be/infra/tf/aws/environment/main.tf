@@ -35,9 +35,9 @@ locals {
       LOG_JSON                = "true"
       ORIGIN_URL              = "https://${local.api_subdomain_ecs}.${var.domain}"
       LOG_LEVEL               = "INFO"
-      GEMINI_API_KEY          = "AIzaSyAb9garNyXS4x8RjwyoV1z_nx6XSIuk0fw"
+      GEMINI_API_KEY          = var.gemini_api_key
       AI_DEFAULT_MODEL        = "gemini-2.5-flash-lite"
-      LOGFIRE_WRITE_TOKEN     = "pylf_v1_us_6MyyH3hQSRsPGJ7RsMR6fmLSH2m6tmGbV1kG9ZZzclc3"
+      LOGFIRE_WRITE_TOKEN     = var.logfire_write_token
     }
 }
 
@@ -97,6 +97,14 @@ module "alb" {
   health_check_path  = "/api/v1/health"
 }
 
+module "app_secrets" {
+  source = "../../../../../../infra/tf/aws/modules/app_secrets"
+
+  project     = var.project
+  environment = terraform.workspace
+  names       = ["SECRET_KEY"]
+}
+
 module "aipet_be_ecs_api" {
   source             = "../../../../../../infra/tf/aws/modules/ecs"
   project            = var.project
@@ -118,6 +126,7 @@ module "aipet_be_ecs_api" {
   environment_variables = local.common_env_vars
   secrets = {
     DB_PASSWORD = data.aws_secretsmanager_secret.db_secret.arn
+    SECRET_KEY  = module.app_secrets.ecs_secrets["SECRET_KEY"]
   }
 
   desired_count = 1

@@ -10,4 +10,4 @@
 **/infra	
 templates
 **/infra	
-
+**/env/*secrets.env

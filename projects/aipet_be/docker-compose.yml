@@ -8,7 +8,9 @@ services:
     container_name: aipet_be
     platform: "linux/amd64"
     env_file:
-      - env/docker.env
+      - path: env/docker.env
+      - path: env/secrets.env
+        required: false
     image: "aipet_be"
     build: 
       context: ../../
@@ -62,7 +64,9 @@ services:
     container_name: aipet_be_celery
     platform: "linux/amd64"
     env_file:
-      - env/docker.env
+      - path: env/docker.env
+      - path: env/secrets.env
+        required: false
     image: "aipet_be"
     volumes:
       - ../../libs:/libs
@@ -76,7 +80,9 @@ services:
     container_name: aipet_be_celery_beat
     platform: "linux/amd64"
     env_file:
-      - env/docker.env
+      - path: env/docker.env
+      - path: env/secrets.env
+        required: false
     image: "aipet_be"
     volumes:
       - ../../libs:/libs

@@ -30,9 +30,15 @@ spec:
         env:
         # Database Configuration
         - name: DB_URL
-          value: "postgresql+psycopg://postgres:password@db:5432/aipet"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: DB_URL
         - name: DB_RO_URL
-          value: "postgresql+psycopg://postgres:password@db:5432/aipet"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: DB_RO_URL
         - name: DB_PASSWORD_SECRET_NAME
           value: "aipet-default-db-password"
         - name: DB_SQL_LOGGING
@@ -60,11 +66,20 @@ spec:
         
         # Security Configuration
         - name: SECRET_KEY
-          value: "django-insecure-17w_61abp)n_5!mrw8(wwj_#9igoq^#j$pgy*sq$z-4ir)f=r7"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: SECRET_KEY
         - name: JWT_SECRET
-          value: "53070c0d-f176-47ca-a252-5f06eb38907e"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: JWT_SECRET
         - name: SESSION_SECRET
-          value: "b01282a3-36a5-4d90-b681-5c61402f3207"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: SESSION_SECRET
         - name: CLIENT_ID
           value: "test"
         - name: USER_POOL_ID
@@ -80,15 +95,24 @@ spec:
         
         # AI Configuration
         - name: OPENAI_API_KEY
-          value: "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"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: OPENAI_API_KEY
         - name: GEMINI_API_KEY
-          value: "AIzaSyAb9garNyXS4x8RjwyoV1z_nx6XSIuk0fw"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: GEMINI_API_KEY
         - name: AI_DEFAULT_MODEL
           value: "gemini-2.5-flash-lite"
         - name: AI_TIMEOUT
           value: "30"
         - name: LOGFIRE_WRITE_TOKEN
-          value: "pylf_v1_us_6MyyH3hQSRsPGJ7RsMR6fmLSH2m6tmGbV1kG9ZZzclc3"
+          valueFrom:
+            secretKeyRef:
+              name: aipet-secrets
+              key: LOGFIRE_WRITE_TOKEN
         
         # Debug Configuration
         - name: DEBUG

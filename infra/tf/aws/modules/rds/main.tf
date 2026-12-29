@@ -53,7 +53,7 @@ resource "aws_secretsmanager_secret_version" "password" {
 
 module "security_group" {
   source  = "terraform-aws-modules/security-group/aws"
-  version = "~> 4"
+  version = "~> 5.3"
 
   name        = "${var.project}-sg-${var.environment}"
   description = "Complete PostgreSQL example security group"
