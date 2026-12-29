@@ -7,6 +7,7 @@ CANVAS_VERSION=1.60.0
 UV_VERSION=0.9.24
 NODE_MAJOR=24
 AGENT_UID=1100
+SWAP_SIZE=4G
 
 RELEASE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HOST_DIR=$RELEASE_DIR/infra/host
@@ -22,6 +23,16 @@ add_repository() { # name, key address, "address suite component"
   curl -fsSL "$2" -o "/etc/apt/keyrings/$1.asc"
   chmod 0644 "/etc/apt/keyrings/$1.asc"
   echo "deb [signed-by=/etc/apt/keyrings/$1.asc] $3" > "/etc/apt/sources.list.d/$1.list"
+}
+
+add_swap() {
+  [[ -f /swapfile ]] && return
+  fallocate -l "$SWAP_SIZE" /swapfile.new
+  chmod 0600 /swapfile.new
+  mkswap /swapfile.new > /dev/null
+  mv /swapfile.new /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  swapon /swapfile
 }
 
 install_packages() {
@@ -88,6 +99,7 @@ start_services() {
   systemctl start github-token.service
 }
 
+add_swap
 install_packages
 install_secrets
 install_code
