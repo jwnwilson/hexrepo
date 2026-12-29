@@ -1,0 +1,52 @@
+#!/bin/bash
+# Checks the running server from outside, then the agent's limits from inside.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+server_ip=$(terraform -chdir=infra/tf output -raw server_ip) || exit 1
+ui_host=$(sed -n 's/^UI_HOST=//p' .env.host)
+failures=0
+
+check() { # description, command...
+  local description=$1
+  shift
+  if "$@" > /dev/null 2>&1; then
+    echo "ok    $description"
+  else
+    echo "FAIL  $description"
+    failures=$((failures + 1))
+  fi
+}
+
+on_server() { ssh -o BatchMode=yes "ops@$server_ip" "$@"; }
+status_of() { curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$ui_host$1"; }
+needs_login() { [[ $(status_of "$1") =~ ^(302|401|403)$ ]]; }
+is_closed() { ! nc -z -w 3 "$server_ip" "$1"; }
+agent_cannot() { on_server true && ! on_server "sudo -u agent $1"; }
+only_expected_ports() {
+  local open
+  open=$(nmap -Pn -p- --min-rate 2000 --open -oG - "$server_ip" | grep -oE '[0-9]+/open' | sort -u | tr '\n' ' ')
+  [[ "$open" == "22/open 443/open " ]]
+}
+
+check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
+for path in / /api/settings /api/automation/v1 /vscode/ /sockets; do
+  check "$path needs login" needs_login "$path"
+done
+for port in 80 3001 4180 8000 18000 18001; do
+  check "port $port is closed" is_closed "$port"
+done
+if command -v nmap > /dev/null; then
+  check "only ports 22 and 443 are open" only_expected_ports
+else
+  echo "skip  full port scan (brew install nmap)"
+fi
+
+check "OpenHands is running" on_server systemctl is-active --quiet agent-canvas
+check "agent has a GitHub token" on_server sudo -u agent test -r /run/harness/github-token
+check "agent has its own Docker" on_server sudo -u agent DOCKER_HOST=unix:///run/user/1100/docker.sock docker info
+check "agent cannot read the server's secrets" agent_cannot "ls /etc/harness"
+check "agent cannot use root's Docker" agent_cannot "docker -H unix:///var/run/docker.sock ps"
+check "agent cannot become root" agent_cannot "sudo -n true"
+
+[[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }

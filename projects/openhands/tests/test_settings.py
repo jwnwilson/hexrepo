@@ -1,0 +1,95 @@
+from pathlib import Path
+
+import pytest
+
+from harness.settings import (
+    APP_KEY_FILE,
+    REQUIRED,
+    SettingsError,
+    find_missing,
+    find_unsafe,
+    main,
+    render_files,
+    write_staging,
+)
+
+ENV = {name: f"value-{name.lower()}" for name in REQUIRED}
+
+
+def test_blank_values_count_as_missing() -> None:
+    assert find_missing(["A", "B", "C"], {"A": "x", "B": " "}) == ("B", "C")
+
+
+@pytest.mark.parametrize("value", ["a b", "a$b", 'a"b', "a'b", "a\nb", "a\\b", "a#b"])
+def test_values_that_env_files_would_change_are_unsafe(value: str) -> None:
+    assert find_unsafe(["A"], {"A": value}) == ("A",)
+
+
+def test_agent_service_only_receives_its_own_key() -> None:
+    canvas = render_files(ENV)["canvas.env"]
+
+    assert canvas == f"LOCAL_BACKEND_API_KEY={ENV['LOCAL_BACKEND_API_KEY']}\n"
+
+
+def test_auth0_issuer_keeps_its_trailing_slash() -> None:
+    edge = render_files({**ENV, "AUTH0_DOMAIN": "me.eu.auth0.com"})["edge.env"]
+
+    assert "OAUTH2_PROXY_OIDC_ISSUER_URL=https://me.eu.auth0.com/\n" in edge
+
+
+def test_login_list_holds_only_the_allowed_email() -> None:
+    files = render_files({**ENV, "ALLOWED_EMAIL": "me@example.com"})
+
+    assert files["allowed-emails.txt"] == "me@example.com\n"
+
+
+def test_staging_names_missing_settings_and_writes_nothing(tmp_path: Path) -> None:
+    env = {**ENV, "AUTH0_DOMAIN": ""}
+
+    with pytest.raises(SettingsError, match="AUTH0_DOMAIN"):
+        write_staging(env, tmp_path / APP_KEY_FILE, tmp_path / "out")
+
+    assert not (tmp_path / "out").exists()
+
+
+def test_errors_name_the_setting_but_not_its_value(tmp_path: Path) -> None:
+    env = {**ENV, "OAUTH2_PROXY_CLIENT_SECRET": "top secret"}
+
+    with pytest.raises(SettingsError) as error:
+        write_staging(env, tmp_path / APP_KEY_FILE, tmp_path / "out")
+
+    assert "OAUTH2_PROXY_CLIENT_SECRET" in str(error.value)
+    assert "top secret" not in str(error.value)
+
+
+def test_staging_needs_the_github_app_key(tmp_path: Path) -> None:
+    with pytest.raises(SettingsError, match=APP_KEY_FILE):
+        write_staging(ENV, tmp_path / APP_KEY_FILE, tmp_path / "out")
+
+
+def test_staged_files_are_private(tmp_path: Path) -> None:
+    key = tmp_path / APP_KEY_FILE
+    key.write_text("key")
+
+    write_staging(ENV, key, tmp_path / "out")
+
+    modes = {
+        path.name: path.stat().st_mode & 0o777 for path in (tmp_path / "out").iterdir()
+    }
+    assert set(modes) == {*render_files(ENV), APP_KEY_FILE}
+    assert set(modes.values()) == {0o600}
+
+
+def test_command_reads_the_project_folder(tmp_path: Path) -> None:
+    (tmp_path / ".env.host").write_text("".join(f"{k}={v}\n" for k, v in ENV.items()))
+    (tmp_path / APP_KEY_FILE).write_text("key")
+
+    assert main([str(tmp_path), str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "edge.env").exists()
+
+
+def test_command_fails_with_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([str(tmp_path), str(tmp_path / "out")]) == 1
+    assert "AUTH0_DOMAIN" in capsys.readouterr().err

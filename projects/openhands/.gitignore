@@ -1,2 +1,4 @@
 .env.host
 *.pem
+infra/tf/*.tfstate*
+infra/tf/*.tfvars

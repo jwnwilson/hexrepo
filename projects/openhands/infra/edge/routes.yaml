@@ -1,0 +1,23 @@
+http:
+  routers:
+    ui:
+      rule: Host(`{{ env "UI_HOST" }}`)
+      entryPoints: [web]
+      middlewares: [headers]
+      service: login
+      tls:
+        certResolver: letsencrypt
+
+  middlewares:
+    headers:
+      headers:
+        stsSeconds: 31536000
+        contentTypeNosniff: true
+        referrerPolicy: same-origin
+
+  services:
+    # The only backend. oauth2-proxy decides who gets through to OpenHands.
+    login:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:4180

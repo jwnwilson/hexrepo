@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the agent's GitHub token, which lasts an hour
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target

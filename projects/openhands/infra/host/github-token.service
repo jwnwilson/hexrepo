@@ -1,0 +1,20 @@
+[Unit]
+Description=Give the agent a short-lived GitHub token
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root reads the app key; the agent group can only read the resulting token
+User=root
+Group=agent
+EnvironmentFile=/etc/harness/github.env
+Environment=PYTHONPATH=/opt/harness/src
+ExecStart=/usr/bin/python3 -m harness.github_token
+RuntimeDirectory=harness
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

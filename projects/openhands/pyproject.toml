@@ -3,7 +3,11 @@ name = "openhands-harness"
 version = "0.1.0"
 description = "Hosts and manages the OpenHands agent service"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "httpx>=0.26",
+    "pyjwt[crypto]>=2.7",
+    "python-dotenv>=1.0",
+]
 
 [dependency-groups]
 dev = [
@@ -20,3 +24,8 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.mypy]
+strict = true
+mypy_path = "src"

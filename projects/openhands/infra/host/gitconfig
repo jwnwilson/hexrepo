@@ -1,0 +1,5 @@
+[credential "https://github.com"]
+	helper = harness
+[user]
+	name = noel-hexrepo-harness[bot]
+	email = noel-hexrepo-harness[bot]@users.noreply.github.com

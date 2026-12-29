@@ -1,0 +1,57 @@
+# Public entry point: Traefik (HTTPS) -> oauth2-proxy (Auth0 login) -> OpenHands.
+# Runs under root's Docker, which the agent cannot use.
+name: edge
+
+services:
+  traefik:
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      UI_HOST: ${UI_HOST:?}
+    command:
+      - --entrypoints.web.address=:443
+      - --entrypoints.web.http.tls.certresolver=letsencrypt
+      # Agent conversations can sit quiet for a long time
+      - --entrypoints.web.transport.respondingtimeouts.idletimeout=3600s
+      - --entrypoints.web.transport.respondingtimeouts.readtimeout=0s
+      # Proves ownership over port 443, so no DNS credentials are needed
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?}
+      - --certificatesresolvers.letsencrypt.acme.storage=/certificates/acme.json
+      - --providers.file.filename=/etc/traefik/routes.yaml
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+    volumes:
+      - ./routes.yaml:/etc/traefik/routes.yaml:ro
+      - certificates:/certificates
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 127.0.0.1:4180
+      OAUTH2_PROXY_UPSTREAMS: http://127.0.0.1:8000
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?}
+      OAUTH2_PROXY_REDIRECT_URL: ${OAUTH2_PROXY_REDIRECT_URL:?}
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:?}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?}
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/allowed-emails.txt
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "false"
+      OAUTH2_PROXY_COOKIE_NAME: __Host-harness
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?}
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_EXPIRE: 168h
+      # Background requests get a 401 rather than a redirect to Auth0
+      OAUTH2_PROXY_API_ROUTES: ^/api/
+      OAUTH2_PROXY_UPSTREAM_TIMEOUT: 10m
+    volumes:
+      - ${ALLOWED_EMAILS_FILE:-/etc/harness/allowed-emails.txt}:/etc/oauth2-proxy/allowed-emails.txt:ro
+
+volumes:
+  certificates:
