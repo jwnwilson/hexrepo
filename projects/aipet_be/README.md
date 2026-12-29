@@ -55,7 +55,7 @@ kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secre
 
 ### Terraform
 
-Set `TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` before `make tf_plan` or `make tf_apply`. In GitHub Actions they come from the `production` environment's secrets.
+`TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` are optional. Without the first, pet recommendations fail but the rest of the API works. Without the second, no traces are sent. In GitHub Actions they come from the `production` environment's secrets, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`.
 
 ## Testing
 
