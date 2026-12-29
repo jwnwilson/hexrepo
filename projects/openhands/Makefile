@@ -1,5 +1,7 @@
 .PHONY: test lint setup secret protect-main check-settings up plan apply deploy verify \
-	status logs ssh claude-login claude-status destroy
+	status logs ssh claude-login claude-status destroy \
+	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
+	k3s-shell k3s-claude-login k3s-claude-status k3s-copy-key k3s-destroy
 
 TF := terraform -chdir=infra/tf
 # Passed by environment, so the token never appears in a command line.
@@ -7,14 +9,18 @@ TF := terraform -chdir=infra/tf
 LOGIN = HCLOUD_TOKEN=$$(./scripts/setting.sh HCLOUD_TOKEN) || exit 1; \
 	TF_VAR_ui_host=$$(./scripts/setting.sh UI_HOST) || exit 1; \
 	export HCLOUD_TOKEN TF_VAR_ui_host; \
-	creds=$$(aws configure export-credentials --format env) \
+	$(AWS_LOGIN)
+AWS_LOGIN = creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; eval "$$creds"
+K3S_TF := terraform -chdir=infra/k3s/tf
 SSH = ssh ops@$$($(TF) output -raw server_ip)
 
 test:
 	uv run --frozen pytest --cov=harness --cov-fail-under=80
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
+	$(K3S_TF) init -backend=false -input=false > /dev/null
+	$(K3S_TF) test
 
 lint:
 	uv run --frozen ruff check .
@@ -84,3 +90,60 @@ destroy:
 	@read -p "Type openhands to delete the server and everything on it: " name; [ "$$name" = "openhands" ]
 	$(TF) init -input=false
 	@ip=$$($(TF) output -raw server_ip); $(LOGIN); $(TF) destroy && ssh-keygen -R $$ip
+
+# --- The same thing on the home K3s cluster. See README.md. ---
+
+IN_CANVAS = exec -n openhands canvas-0 -c canvas
+# The copy of Claude Code that comes with OpenHands' image
+K3S_CLAUDE = /acp-node/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
+# The DNS record follows the cluster's tunnel, so its address is never typed
+K3S_LOGIN = TF_VAR_ui_host=$$(ENV_FILE=.env.k3s ./scripts/setting.sh UI_HOST) || exit 1; \
+	TF_VAR_ingress_ip=$$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
+	-o jsonpath='{.status.hostIP}') || exit 1; \
+	[ -n "$$TF_VAR_ingress_ip" ] || { echo "The cluster's tunnel has no address"; exit 1; }; \
+	export TF_VAR_ui_host TF_VAR_ingress_ip; $(AWS_LOGIN)
+
+k3s-setup:
+	@./scripts/k3s-setup.sh
+
+k3s-plan:
+	$(K3S_TF) init -input=false
+	@$(K3S_LOGIN); $(K3S_TF) plan
+
+k3s-apply:
+	$(K3S_TF) init -input=false
+	@$(K3S_LOGIN); $(K3S_TF) apply
+
+k3s-deploy:
+	./scripts/k3s-deploy.sh
+
+k3s-verify:
+	./scripts/k3s-verify.sh
+
+k3s-status:
+	@kubectl get -n openhands pods,pvc,ingress,certificate -o wide
+
+k3s-logs:
+	@kubectl logs -n openhands canvas-0 --all-containers --prefix --tail=100
+	@kubectl logs -n openhands deployment/login --prefix --tail=50
+
+k3s-shell:
+	@kubectl $(IN_CANVAS) -it -- bash
+
+k3s-claude-login:
+	@kubectl $(IN_CANVAS) -it -- $(K3S_CLAUDE) auth login
+	@kubectl $(IN_CANVAS) -- env PYTHONPATH=/opt/harness/src python3 -m harness.agent_profile
+
+k3s-claude-status:
+	@kubectl $(IN_CANVAS) -- $(K3S_CLAUDE) auth status --text
+
+k3s-copy-key:
+	@key=$$(ENV_FILE=.env.k3s ./scripts/setting.sh LOCAL_BACKEND_API_KEY) && printf %s "$$key" | pbcopy && echo Copied
+
+# Deletes the DNS record, then OpenHands and its files on the node
+k3s-destroy:
+	@echo "This deletes every conversation, the Claude login and any work not pushed to GitHub."
+	@read -p "Type openhands-k3s to delete them: " name; [ "$$name" = "openhands-k3s" ]
+	$(K3S_TF) init -input=false
+	@$(K3S_LOGIN); $(K3S_TF) destroy
+	kubectl delete namespace openhands

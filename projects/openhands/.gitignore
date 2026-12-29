@@ -1,8 +1,10 @@
 .env.host
+.env.k3s*
 *.pem
-infra/tf/*.tfstate*
-infra/tf/*.tfvars
+infra/**/*.tfstate*
+infra/**/*.tfvars
 .env.host.*
 !.env.host.example
 # The repo ignores lock files, but a rebuild should use the same providers
 !infra/tf/.terraform.lock.hcl
+!infra/k3s/tf/.terraform.lock.hcl
