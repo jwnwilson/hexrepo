@@ -29,13 +29,23 @@ Put repositories in `/home/pi/projects`. It is the only folder that the agent's 
 Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit on GitHub. See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
 
 1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. Make `OpenHands` the default.
-2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs "Agent is Pi Roam" and "Status is not Backlog".
+2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs only "Agent is Pi Roam". The [task board](#task-board) shows exactly what is in that view.
 3. Create a second Notion connection for Pi Roam that can open **only Agent tasks**. The agent can read its token.
 4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view).
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
 
 Each task is billed to the Claude key. Pi Roam starts up to three a day, on top of OpenHands' three.
+
+### Task board
+
+Open **Agent tasks** on Pi Roam's Home page. It shows the tasks in Pi Roam's Notion view, and Notion stays the only place where they are stored.
+
+- **Drag a card** to change its status. On a phone, open the task and use **Status**.
+- **Open a card** to edit the title and description, read the agent's messages, and reply. The agent picks up your reply by itself.
+- You can't move a task to In Progress. Only the agent does that.
+
+Changes in Notion appear within 15 seconds. The board works while tasks are paused, and only Pi Roam's owner can open it.
 
 ## Commands
 
@@ -81,5 +91,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
 | A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
+| The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
+| **Agent tasks** is missing from Home | Only the owner sees it. Run `make login-link` |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |

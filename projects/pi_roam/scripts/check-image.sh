@@ -45,6 +45,8 @@ check "can run the task rules" \
   "PYTHONPATH=/opt/notion-station/src /opt/notion-station/.venv/bin/python -c 'import notion_station.pi_roam'"
 check "says when Notion isn't set up" \
   "notion-tasks check 2>&1 | grep -q 'No Notion settings'"
+check "says on the board when Notion isn't set up" \
+  "echo '{\"do\": \"list\"}' | notion-tasks board | grep -q \"Notion isn't set up on this server\""
 check "switches Notion tasks on and off" \
   "on=\$HOME/.local/state/agent-tasks/on; notion-tasks resume && test -f \$on && notion-tasks pause && test ! -e \$on"
 check "keeps the plugin and rules from the agent" \
