@@ -10,7 +10,7 @@ import pytest
 from notion_station.calls import Busy, Refused, ServiceError, call
 from notion_station.github import Checks, PullRequest, PullRequests
 from notion_station.notion import Board, PageGone, Status
-from notion_station.openhands import Agent
+from notion_station.openhands import OpenHandsAgent
 from notion_station.rules import Comment
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -291,7 +291,9 @@ def test_starts_the_agent_chosen_in_openhands() -> None:
         sent.append(json.loads(request.content))
         return httpx.Response(201, json={})
 
-    Agent(client(openhands)).start("c-1", "/home/agent/tasks/p1", "Do it")
+    OpenHandsAgent(client(openhands)).start(
+        "c-1", "/home/agent/tasks/p1", "Do it", "Footer"
+    )
 
     assert sent == [
         {
@@ -313,7 +315,7 @@ def test_does_not_start_without_an_agent() -> None:
     http = client(lambda _: httpx.Response(200, json={"active_agent_profile_id": None}))
 
     with pytest.raises(ServiceError, match="claude-login"):
-        Agent(http).start("c-1", "/x", "Do it")
+        OpenHandsAgent(http).start("c-1", "/x", "Do it", "Footer")
 
 
 def test_reports_the_status_of_a_session() -> None:
@@ -322,8 +324,8 @@ def test_reports_the_status_of_a_session() -> None:
             return httpx.Response(200, json={"execution_status": "running"})
         return httpx.Response(404, json={})
 
-    assert Agent(client(openhands)).status("c-1") == "running"
-    assert Agent(client(openhands)).status("c-2") is None
+    assert OpenHandsAgent(client(openhands)).status("c-1") == "running"
+    assert OpenHandsAgent(client(openhands)).status("c-2") is None
 
 
 def test_stops_at_once_instead_of_after_the_current_step() -> None:
@@ -333,7 +335,7 @@ def test_stops_at_once_instead_of_after_the_current_step() -> None:
         paths.append(request.url.path)
         return httpx.Response(200, json={"success": True})
 
-    Agent(client(openhands)).stop("c-1")
+    OpenHandsAgent(client(openhands)).stop("c-1")
 
     assert paths == ["/api/conversations/c-1/interrupt"]
 
@@ -532,13 +534,13 @@ def test_an_odd_last_message_is_a_service_error(answer: Any) -> None:
     http = client(lambda _: httpx.Response(200, json=answer))
 
     with pytest.raises(ServiceError, match="unexpected"):
-        Agent(http).last_message("c-1")
+        OpenHandsAgent(http).last_message("c-1")
 
 
 def test_reads_the_last_message() -> None:
     http = client(lambda _: httpx.Response(200, json={"response": " Done. "}))
 
-    assert Agent(http).last_message("c-1") == "Done."
+    assert OpenHandsAgent(http).last_message("c-1") == "Done."
 
 
 @pytest.mark.parametrize(
@@ -554,7 +556,7 @@ def test_reads_the_last_message() -> None:
 def test_hidden_suggestions_stay_out_of_notion(response: str, expected: str) -> None:
     http = client(lambda _: httpx.Response(200, json={"response": response}))
 
-    assert Agent(http).last_message("c1") == expected
+    assert OpenHandsAgent(http).last_message("c1") == expected
 
 
 def test_sends_a_reply_and_runs_the_agent() -> None:
@@ -564,7 +566,7 @@ def test_sends_a_reply_and_runs_the_agent() -> None:
         sent.append((request.url.path, json.loads(request.content)))
         return httpx.Response(200, json={})
 
-    Agent(client(openhands)).send("c-1", "Navy")
+    OpenHandsAgent(client(openhands)).send("c-1", "Navy")
 
     content = [{"type": "text", "text": "Navy"}]
     body = {"role": "user", "content": content, "run": True}
@@ -578,14 +580,14 @@ def test_starts_the_agent_when_the_reply_was_only_saved() -> None:
         paths.append(request.url.path.rsplit("/", 1)[1])
         return httpx.Response(429 if paths == ["events"] else 200, json={})
 
-    Agent(client(openhands)).send("c-1", "Navy")
+    OpenHandsAgent(client(openhands)).send("c-1", "Navy")
 
     assert paths == ["events", "run"]
 
 
 def test_a_reply_to_a_busy_conversation_was_not_sent() -> None:
     with pytest.raises(Busy):
-        Agent(client(lambda _: httpx.Response(409))).send("c-1", "Navy")
+        OpenHandsAgent(client(lambda _: httpx.Response(409))).send("c-1", "Navy")
 
 
 def test_finds_a_reply_that_was_already_sent() -> None:
@@ -598,7 +600,7 @@ def test_finds_a_reply_that_was_already_sent() -> None:
         assert request.url.params["timestamp__gte"] == since.isoformat()
         return httpx.Response(200, json={"items": [message]})
 
-    agent = Agent(client(openhands))
+    agent = OpenHandsAgent(client(openhands))
 
     assert agent.has_message("c-1", "Navy", since)
     assert not agent.has_message("c-1", "Blue", since)

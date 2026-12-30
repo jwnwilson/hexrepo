@@ -1,0 +1,103 @@
+// A real Pi Roam server with this plugin and a stand-in for Claude, which gives the answers in `script` in turn.
+import assert from "node:assert/strict";
+import { cp, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type PiRoamPrincipal,
+	ThingsList,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ids,
+	owner,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { type Answer, answerQuestion } from "../sessions.ts";
+
+const SOURCE = fileURLToPath(new URL("../", import.meta.url));
+const newFolder = () => mkdtemp(join(tmpdir(), "agent-tasks-"));
+
+/** As in the image: Pi Roam refuses a plugin that has Pi Roam itself inside its folder. */
+async function installed(): Promise<string> {
+	const target = join(await newFolder(), "agent-tasks");
+	const left = ["node_modules", "test"].map((name) => join(SOURCE, name));
+	await cp(SOURCE, target, { recursive: true, filter: (path) => !left.includes(path) });
+	return target;
+}
+
+type Root = <T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => Promise<T>;
+
+export type World = {
+	readonly server: TestServer;
+	readonly folder: string;
+	readonly root: Root;
+	ask(question: unknown): Promise<Answer>;
+	/** Asks for the status until it is one of an ended turn. */
+	ended(conversation: string): Promise<Answer>;
+	restart(): Promise<World>;
+	close(): Promise<void>;
+};
+
+/** What `attempt` answers once it no longer throws, within ten seconds. */
+export async function eventually<T>(attempt: () => Promise<T>): Promise<T> {
+	const deadline = Date.now() + 10_000;
+	for (;;) {
+		try {
+			return await attempt();
+		} catch (error) {
+			if (Date.now() > deadline) throw error;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
+function worldOn(server: TestServer, folder: string): World {
+	const root: Root = (fn) => server.host.root(fn, context);
+	const ask = (question: unknown) => answerQuestion(question, server.host, context);
+	return {
+		server,
+		folder,
+		root,
+		ask,
+		async ended(conversation) {
+			return eventually(async () => {
+				const answer = await ask({ ask: "status", conversation });
+				assert.notDeepEqual(answer, { ok: "running" });
+				return answer;
+			});
+		},
+		restart: async () => worldOn(await server.restart(context), folder),
+		close: () => server.close(context),
+	};
+}
+
+/** Without a `script`, no model is chosen for new sessions. */
+export async function startWorld(script?: readonly string[]): Promise<World> {
+	const server = await testServer({ plugins: [TEST_MODEL_PROVIDER, await installed()] }, context);
+	const world = worldOn(server, await newFolder());
+	if (script === undefined) return world;
+	const by = await owner(server, context);
+	const pi = await world.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	const provider = await testModelProvider(server, { workspace: pi, by, script: [...script] }, context);
+	await world.root(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: pi, kind: SessionDefaultsKind.name, from: "" });
+		const { rows } = await until(list, ({ rows }) => rows.length > 0, within("the defaults", ctx));
+		const thing = idOf(SessionDefaultsKind, rows[0]!)!;
+		const defaults = await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing });
+		const model = { provider, model: ids.model("faux-1"), thinking: "off" as const };
+		await withTicks(defaults, "edit")!.setFields({ model }, ctx);
+	});
+	return world;
+}

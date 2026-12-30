@@ -39,4 +39,14 @@ check "refuses other names" \
   "test \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: other.example' http://127.0.0.1:8799/) = 403"
 check "has the agent's tools" \
   "git --version && jq --version && rg --version && uv --version && docker compose version && docker buildx version && /usr/bin/gh --version"
+check "loads the task plugin" \
+  "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
+check "can run the task rules" \
+  "PYTHONPATH=/opt/notion-station/src /opt/notion-station/.venv/bin/python -c 'import notion_station.pi_roam'"
+check "says when Notion isn't set up" \
+  "notion-tasks check 2>&1 | grep -q 'No Notion settings'"
+check "switches Notion tasks on and off" \
+  "on=\$HOME/.local/state/agent-tasks/on; notion-tasks resume && test -f \$on && notion-tasks pause && test ! -e \$on"
+check "keeps the plugin and rules from the agent" \
+  "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path ! -user root -o -type f -perm /022 -o -type d -perm /022)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"

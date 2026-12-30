@@ -1,0 +1,31 @@
+#!/bin/bash
+# The Notion task rules, for the Pi Roam plugin and the Makefile.
+# Usage: notion-tasks pass | check | resume | pause
+set -euo pipefail
+
+SETTINGS=/etc/roam-notion
+RULES=/opt/notion-station
+export STATE_DIRECTORY="$HOME/.local/state/agent-tasks"
+SWITCH=$STATE_DIRECTORY/on
+
+run_rules() {
+  local name
+  if [[ ! -f "$SETTINGS/NOTION_TOKEN" ]]; then
+    echo "No Notion settings. Run make secret, then make deploy." >&2
+    exit 1
+  fi
+  for name in NOTION_TOKEN NOTION_DATABASE_ID NOTION_VIEW_ID TASK_REPOSITORY UI_HOST; do
+    export "$name=$(< "$SETTINGS/$name")"
+  done
+  export PYTHONPATH="$RULES/src" PYTHONDONTWRITEBYTECODE=1
+  exec "$RULES/.venv/bin/python" -m notion_station.pi_roam "$@"
+}
+
+(umask 077 && mkdir -p "$STATE_DIRECTORY")
+case "${1:-}" in
+  pass) run_rules ;;
+  check) run_rules --check ;;
+  resume) touch "$SWITCH" ;;
+  pause) rm -f "$SWITCH" ;;
+  *) echo "Usage: notion-tasks pass | check | resume | pause" >&2 && exit 2 ;;
+esac

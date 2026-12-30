@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
-from harness.settings import APP_KEY_FILE, required_names
+from harness.settings import APP_KEY_FILE, NOTION, required_names
 
 PROJECT = Path(__file__).resolve().parents[1]
 OPENHANDS = PROJECT.parent / "openhands"
@@ -102,8 +102,25 @@ def test_setup_never_replaces_existing_settings(project: Path) -> None:
     code, output = run(project, "setup.sh")
 
     assert code == 0, output
-    assert (project / ".env.roam").read_text() == before
+    assert (project / ".env.roam").read_text().startswith(before)
     assert "make secret" not in output
+
+
+def test_setup_makes_room_for_the_notion_settings_once(project: Path) -> None:
+    write_env(project / ".env.roam", {**ROAM_ENV, "NOTION_TOKEN": "ntn_1"})
+    # As some editors leave it
+    edited = (project / ".env.roam").read_text().rstrip("\n")
+    (project / ".env.roam").write_text(edited)
+
+    run(project, "setup.sh")
+    run(project, "setup.sh")
+
+    lines = (project / ".env.roam").read_text().splitlines()
+    assert [line for line in lines if line.startswith("NOTION")] == [
+        "NOTION_TOKEN=ntn_1",
+        "NOTION_DATABASE_ID=",
+        "NOTION_VIEW_ID=",
+    ]
 
 
 def test_setup_leaves_nothing_behind_when_a_setting_is_missing(project: Path) -> None:
@@ -182,6 +199,22 @@ def test_deploy_only_restarts_pods_when_a_secret_changed(cluster: Path) -> None:
     assert versions == [first] * 4 + [third] * 2
     assert third != second
     assert len(first) == 64
+
+
+def test_deploy_saves_or_removes_the_notion_settings(cluster: Path) -> None:
+    run(cluster, "deploy.sh")
+    without = recorded(cluster, "calls"), recorded(cluster, "applied")
+    env = ROAM_ENV | dict.fromkeys(NOTION, "ntn-secret")
+    write_env(cluster / ".env.roam", env)
+    code, output = run(cluster, "deploy.sh")
+
+    assert "delete secret roam-notion" in without[0]
+    assert "name: roam-notion" not in without[1]
+    assert code == 0, output
+    assert "name: roam-notion" in recorded(cluster, "applied")
+    assert "ntn-secret" not in output + recorded(cluster, "calls")
+    # They are read before every pass, so running sessions aren't interrupted
+    assert len(set(secrets_versions(cluster))) == 1
 
 
 def test_deploy_needs_the_claude_key(cluster: Path) -> None:

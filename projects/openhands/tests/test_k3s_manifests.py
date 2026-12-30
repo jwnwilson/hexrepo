@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from harness.weekly_review import TIME_LIMIT_SECONDS
-from notion_station.station import WORK_FOLDER
+from notion_station.main import WORK_FOLDER
 
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / "infra/k3s/app"

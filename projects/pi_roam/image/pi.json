@@ -1,0 +1,1 @@
+{"plugins": {"sources": ["/opt/pi-plugins"], "required": ["hexrepo.agent-tasks"]}}

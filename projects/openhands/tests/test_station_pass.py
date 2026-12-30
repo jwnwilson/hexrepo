@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 from station_world import LINK, NOW, PULL, Crash, Service, World
 
+from notion_station.agents import Tool
 from notion_station.calls import ServiceError
 from notion_station.notion import PageGone, Status
 from notion_station.rules import MAX_TASKS_PER_DAY, TIME_LIMIT
@@ -265,3 +266,13 @@ def test_a_missing_explanation_does_not_hold_up_the_next(
 
     service.run()
     assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+def test_works_and_links_where_the_tool_says(world: World, service: Service) -> None:
+    service.tool = Tool("Pi Roam", "https://h/x/p/session", "/home/pi/projects/tasks")
+    world.says = "x" * 5000
+    service.run()
+    service.finish_turn()
+
+    assert world.started == [("/home/pi/projects/tasks/p1", "Task p1")]
+    assert "https://h/x/p/session/" in world.our_comments[0]

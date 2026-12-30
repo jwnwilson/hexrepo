@@ -237,3 +237,16 @@ def test_roam_needs_a_claude_key(
 
     assert main(args) == 1
     assert "Missing in .env.roam: ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+ROAM_NOTION_ENV = {**ROAM_ENV, **{name: NOTION_ENV[name] for name in NOTION}}
+
+
+def test_roam_can_have_notion_too() -> None:
+    files = render_files(ROAM_NOTION_ENV, "roam")
+
+    names = [line.split("=")[0] for line in files["notion.env"].splitlines()]
+    assert names == [*NOTION, "TASK_REPOSITORY", "UI_HOST"]
+    assert [name for name, text in files.items() if "ntn_1" in text] == ["notion.env"]
+    assert "notion.env" not in render_files(ROAM_ENV, "roam")
+    assert set(NOTION) <= set(required_names({"NOTION_TOKEN": "x"}, "roam"))

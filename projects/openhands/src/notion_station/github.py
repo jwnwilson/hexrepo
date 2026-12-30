@@ -15,6 +15,7 @@ import httpx
 
 from notion_station.calls import ServiceError, call
 
+API_URL = "https://api.github.com"
 PAGE_SIZE = 100  # GitHub's maximum
 ACTIONS = "github-actions"
 PASSED = frozenset({"success", "neutral", "skipped"})

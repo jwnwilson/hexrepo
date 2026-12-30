@@ -26,7 +26,7 @@ REQUIRED = (
 # The key each service has of its own. Everything else in REQUIRED is shared.
 SERVICE_KEYS = {"openhands": "LOCAL_BACKEND_API_KEY", "roam": "ANTHROPIC_API_KEY"}
 DEFAULT_SERVICE = "openhands"
-# Optional, but only as a set, and only for OpenHands
+# Optional, but only as a set
 NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID", "NOTION_VIEW_ID")
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
@@ -51,11 +51,12 @@ def find_unsafe(names: Sequence[str], env: Mapping[str, str]) -> tuple[str, ...]
 def required_names(
     env: Mapping[str, str], service: str = DEFAULT_SERVICE
 ) -> tuple[str, ...]:
+    names: tuple[str, ...] = REQUIRED
     if service != DEFAULT_SERVICE:
         shared = (name for name in REQUIRED if name != SERVICE_KEYS[DEFAULT_SERVICE])
-        return (*shared, SERVICE_KEYS[service])
+        names = (*shared, SERVICE_KEYS[service])
     has_notion = len(find_missing(NOTION, env)) < len(NOTION)
-    return (*REQUIRED, *NOTION) if has_notion else REQUIRED
+    return (*names, *NOTION) if has_notion else names
 
 
 def _notion_files(env: Mapping[str, str]) -> dict[str, str]:
@@ -81,7 +82,7 @@ def _env_file(pairs: Iterable[tuple[str, str]]) -> str:
 def _service_files(env: Mapping[str, str], service: str) -> dict[str, str]:
     key = SERVICE_KEYS[service]
     if service != DEFAULT_SERVICE:
-        return {f"{service}.env": _env_file([(key, env[key])])}
+        return {f"{service}.env": _env_file([(key, env[key])]), **_notion_files(env)}
     # OpenHands answers 403 to any public name that isn't listed
     pairs = [(key, env[key]), ("OH_ALLOWED_HOSTS", env["UI_HOST"])]
     return {"canvas.env": _env_file(pairs), **_notion_files(env)}

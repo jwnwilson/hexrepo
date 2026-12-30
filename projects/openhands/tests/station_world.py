@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from notion_station.agents import Agent, Tool
 from notion_station.calls import Full, Refused
 from notion_station.github import Checks, PullRequest
 from notion_station.notion import CLOSED, Status
@@ -14,6 +15,7 @@ from notion_station.station import Station
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 PASS = timedelta(minutes=1)
+TOOL = Tool("OpenHands", "https://agents.example.com/conversations", "/tasks")
 LINK = "https://github.com/me/hexrepo/pull/9"
 PULL = PullRequest(
     9,
@@ -50,6 +52,7 @@ class World:
     check_result: Checks = Checks.PASSED
     merged: list[str] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
+    started: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     fail: dict[str, Exception] = field(default_factory=dict)
     fail_after: dict[str, Exception] = field(default_factory=dict)
@@ -121,16 +124,17 @@ class World:
     def problems(self) -> tuple[str, ...]:
         return self.board_problems
 
-    # OpenHands
+    # OpenHands or Pi Roam
 
     def status(self, conversation_id: str) -> str | None:
         self._before("status")
         self._check(conversation_id)
         return self.sessions.get(conversation_id)
 
-    def start(self, conversation_id: str, folder: str, prompt: str) -> None:
+    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
         self._before("start")
         assert conversation_id not in self.sessions
+        self.started.append((folder, title))
         self._receive(conversation_id, prompt)
         self._after("start")
 
@@ -161,9 +165,6 @@ class World:
     def last_message(self, conversation_id: str) -> str:
         self._before("last_message")
         return self.says
-
-    def profile_id(self) -> str:
-        return "profile"
 
     # GitHub
 
@@ -216,14 +217,16 @@ class Service:
     world: World
     folder: Path
     now: datetime = NOW
+    tool: Tool = TOOL
+    agent: Agent | None = None
 
     def run(self, wait: timedelta = PASS) -> None:
         self.now += wait
         self.world.now = self.now
         services: Any = self.world
+        agent = self.agent or self.world
         store = Store(self.folder)
-        host = "agents.example.com"
-        Station(services, services, services, store, host, self.now).run_pass()
+        Station(services, agent, services, store, self.tool, self.now).run_pass()
 
     def finish_turn(self, status: str = "finished") -> None:
         self.world.end_turn(status)

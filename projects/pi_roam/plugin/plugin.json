@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "hexrepo.agent-tasks",
+	"version": "0.1.0",
+	"title": "Agent tasks",
+	"description": "Runs tasks from a Notion board as sessions."
+}

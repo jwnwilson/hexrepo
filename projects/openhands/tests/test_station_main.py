@@ -5,19 +5,19 @@ from typing import Any
 
 import httpx
 import pytest
-from station_world import NOW, World
+from station_world import NOW, TOOL, World
 
 from notion_station import main as station_main
 from notion_station.calls import ServiceError
-from notion_station.main import check, run_safely
 from notion_station.notion import Status
 from notion_station.prompts import first_message
+from notion_station.service import check, run_safely
 from notion_station.state import Store
 
 
 def run_check(world: World) -> bool:
     services: Any = world
-    return check(services, services, services)
+    return check(services, services, TOOL, lambda: None)
 
 
 class FixedClock(datetime):

@@ -22,7 +22,7 @@ def _message(text: str) -> dict[str, Any]:
     return {"role": "user", "content": [{"type": "text", "text": text}]}
 
 
-class Agent:
+class OpenHandsAgent:
     def __init__(self, client: httpx.Client) -> None:
         self._client = client
 
@@ -43,7 +43,8 @@ class Agent:
             return None
         return str(session["execution_status"])
 
-    def start(self, conversation_id: str, folder: str, prompt: str) -> None:
+    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
+        # OpenHands names its conversations itself, so the title isn't needed
         body = {
             "conversation_id": conversation_id,
             "agent_profile_id": self.profile_id(),

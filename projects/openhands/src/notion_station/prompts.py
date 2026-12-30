@@ -78,8 +78,8 @@ def reply_message(replies: Sequence[str], changed: tuple[str, str] | None) -> st
     return "\n\n".join(parts)
 
 
-def agent_comment(message: str, conversation_url: str) -> str:
+def agent_comment(message: str, conversation_url: str, tool_name: str) -> str:
     if len(message) <= MAX_QUOTE:
         return message
-    rest = f"[Read the rest in OpenHands]({conversation_url})"
+    rest = f"[Read the rest in {tool_name}]({conversation_url})"
     return f"{message[:MAX_QUOTE].rstrip()}…\n\n{rest}"

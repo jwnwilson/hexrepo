@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks the settings, then installs or updates Pi Roam on the K3s cluster.
 set -euo pipefail
+shopt -s extglob
 
 NODE=desktop-worker-01
 NAMESPACE=pi-roam
@@ -13,8 +14,9 @@ secrets=$staging/secrets
 
 PYTHONPATH=../openhands/src uv run --frozen python -m harness.settings . "$secrets" \
   --env-file .env.roam --service roam
-# Pods only read most secrets when they start, so a change to one restarts them
-version=$(cat "$secrets"/* | shasum -a 256 | cut -d ' ' -f 1)
+# Pods only read most secrets when they start, so a change to one restarts them.
+# The Notion settings are read before every pass, so they don't need that.
+version=$(cat "$secrets"/!(notion.env) | shasum -a 256 | cut -d ' ' -f 1)
 kubectl kustomize --load-restrictor LoadRestrictionsNone infra/app |
   sed "s/SET_BY_DEPLOY/$version/" > "$staging/app.yaml"
 
@@ -43,6 +45,11 @@ save_secret login --from-env-file="$secrets/edge.env"
 save_secret login-emails --from-file="$secrets/allowed-emails.txt"
 save_secret github-app --from-env-file="$secrets/github.env"
 save_secret github-app-key --from-file="$secrets/github-app.pem"
+if [[ -f "$secrets/notion.env" ]]; then
+  save_secret roam-notion --from-env-file="$secrets/notion.env"
+else
+  kubectl delete secret roam-notion -n "$NAMESPACE" --ignore-not-found
+fi
 kubectl apply -f - < "$staging/app.yaml"
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"

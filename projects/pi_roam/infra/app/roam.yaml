@@ -111,6 +111,8 @@ spec:
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: github-token, mountPath: /run/harness, readOnly: true}
             - {name: claude-key, mountPath: /etc/roam-key, readOnly: true}
+            # The agent can read these too. See "What to know" in the README
+            - {name: notion, mountPath: /etc/roam-notion, readOnly: true}
 
         # Rootless Docker for the agent. "Privileged" only counts inside the
         # user namespace, and Docker itself runs as the agent's own user.
@@ -192,6 +194,8 @@ spec:
           configMap: {name: docker-ids}
         - name: claude-key
           secret: {secretName: roam, defaultMode: 0440}
+        - name: notion
+          secret: {secretName: roam-notion, defaultMode: 0440, optional: true}
         - name: app-key
           secret: {secretName: github-app-key, defaultMode: 0440}
 

@@ -3,104 +3,53 @@
 A systemd timer runs this every 30 seconds. The agent never sees the Notion token.
 """
 
-import argparse
-import logging
-import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 
-from harness.agent_profile import BASE_URL as OPENHANDS_URL
-from harness.github_token import API_URL as GITHUB_URL
+from harness.agent_profile import BASE_URL
 from harness.github_token import TOKEN_PATH
-from notion_station.calls import ServiceError
-from notion_station.github import PullRequests
-from notion_station.notion import API_URL, API_VERSION, WAITING, Board, Status
-from notion_station.openhands import Agent
-from notion_station.state import StateError, Store
+from notion_station.agents import Tool
+from notion_station.openhands import OpenHandsAgent
+from notion_station.service import (
+    TIMEOUT_SECONDS,
+    check,
+    connect,
+    run_command,
+    setting,
+)
+from notion_station.state import Store
 from notion_station.station import Station
 
-TIMEOUT_SECONDS = 60
-
-logger = logging.getLogger("notion_station")
-
-
-def check(board: Board, agent: Agent, pull_requests: PullRequests) -> bool:
-    """Tests every connection and lists what would start. Changes nothing."""
-    problems = board.problems()
-    for problem in problems:
-        logger.error("Board: %s", problem)
-    if problems:
-        return False
-    agent.profile_id()
-    logger.info("Connected to Notion, OpenHands and %s", pull_requests.repository())
-    tasks = board.tasks()
-    ready = [task for task in tasks if task.status == Status.TO_DO]
-    for task in ready:
-        logger.info("To Do: %s", task.title or "(no title)")
-    if not ready:
-        logger.info("No tasks are To Do")
-    waiting = sum(1 for task in tasks if task.status in WAITING)
-    logger.info("Waiting for you: %s", waiting)
-    return True
-
-
-def run_safely(action: Callable[[], bool]) -> int:
-    try:
-        return 0 if action() else 1
-    except (ServiceError, StateError) as error:
-        logger.error("%s", error)
-    except (KeyError, IndexError, TypeError, ValueError, StopIteration) as error:
-        logger.error("Unexpected response: %s", type(error).__name__)
-    return 1
+WORK_FOLDER = "/home/agent/tasks"
 
 
 def _run(is_check: bool) -> bool:
-    try:
-        notion_token = os.environ["NOTION_TOKEN"]
-        database_id = os.environ["NOTION_DATABASE_ID"]
-        view_id = os.environ["NOTION_VIEW_ID"]
-        repository = os.environ["TASK_REPOSITORY"]
-        ui_host = os.environ["UI_HOST"]
-        openhands_key = os.environ["LOCAL_BACKEND_API_KEY"]
-    except KeyError as error:
-        raise ServiceError(f"{error.args[0]} is not set") from None
-    notion_headers = {
-        "Authorization": f"Bearer {notion_token}",
-        "Notion-Version": API_VERSION,
-    }
-    with (
-        httpx.Client(
-            base_url=API_URL, headers=notion_headers, timeout=TIMEOUT_SECONDS
-        ) as notion,
-        httpx.Client(
-            base_url=OPENHANDS_URL,
-            headers={"X-Session-API-Key": openhands_key},
-            timeout=TIMEOUT_SECONDS,
-        ) as openhands,
-        httpx.Client(base_url=GITHUB_URL, timeout=TIMEOUT_SECONDS) as github,
-    ):
-        board = Board(notion, database_id, view_id)
-        agent = Agent(openhands)
-        pull_requests = PullRequests(github, repository, TOKEN_PATH)
+    with connect(TOKEN_PATH) as (board, pull_requests), _openhands() as client:
+        tool = Tool(
+            name="OpenHands",
+            conversation_url=f"https://{setting('UI_HOST')}/conversations",
+            work_folder=WORK_FOLDER,
+        )
+        agent = OpenHandsAgent(client)
         if is_check:
-            return check(board, agent, pull_requests)
-        store = Store(Path(os.environ["STATE_DIRECTORY"]))
+            return check(board, pull_requests, tool, agent.profile_id)
+        store = Store(Path(setting("STATE_DIRECTORY")))
         now = datetime.now(UTC)
-        Station(board, agent, pull_requests, store, ui_host, now).run_pass()
+        Station(board, agent, pull_requests, store, tool, now).run_pass()
         return True
 
 
+def _openhands() -> httpx.Client:
+    headers = {"X-Session-API-Key": setting("LOCAL_BACKEND_API_KEY")}
+    return httpx.Client(base_url=BASE_URL, headers=headers, timeout=TIMEOUT_SECONDS)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="change nothing")
-    args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.WARNING, format="%(message)s")
-    logger.setLevel(logging.INFO)
-    return run_safely(lambda: _run(args.check))
+    return run_command(_run, __doc__, argv)
 
 
 if __name__ == "__main__":

@@ -54,3 +54,11 @@ def test_build_only_sees_the_files_it_needs() -> None:
     assert lines[0] == "*"
     assert all(line.startswith("!") for line in lines[1:])
     assert not re.search(r"env|pem|tfstate|\*", "".join(lines[1:]))
+
+
+def test_every_plugin_file_is_in_the_image() -> None:
+    # A forgotten one stops Pi Roam from starting
+    folder = IMAGE.parent / "plugin"
+    needed = {path.name for path in folder.glob("*.ts")} | {"plugin.json"}
+    for text in (DOCKERFILE, (IMAGE / "Dockerfile.dockerignore").read_text()):
+        assert needed <= set(re.findall(r"pi_roam/plugin/([\w.]+)", text))
