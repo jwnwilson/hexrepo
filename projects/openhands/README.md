@@ -203,6 +203,21 @@ To turn the App off, use **Customize > Apps**. The next deploy turns it on again
 
 Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. If something is missing, the chat itself still works.
 
+## Weekly skills review
+
+Once a week, each server looks for mistakes that hexrepo's skills could have prevented, using the [improve-skills](../../.agents/skills/improve-skills/SKILL.md) skill. It opens one draft pull request, or reports that nothing was worth changing. It never merges.
+
+| Server | Runs at 06:00, UK time | Reads |
+|---|---|---|
+| Hetzner | Monday | Its own conversations about hexrepo, and the week's review comments |
+| K3s | Thursday | The same, from its own conversations |
+
+The days differ so that the second server sees what the first proposed. Neither can read the chats on your computer: for those, ask Claude there to improve the skills.
+
+- **See, pause or run it:** open **Automations** in OpenHands. A deploy updates it but doesn't turn a paused one back on. If you delete it, the next deploy creates it again.
+- **Cost:** it uses your Claude login, for up to 60 minutes a week on each server. The note about automated use in [step 8](#8-start-tasks-from-notion-optional) applies here too.
+- **Change the day or instructions:** the days are in `infra/host/install.sh` and `scripts/k3s-deploy.sh`, and the instructions in `src/harness/weekly_review.py`. Then deploy.
+
 ## Commands
 
 | Command | What it does |
@@ -262,6 +277,6 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/edge` | HTTPS and login |
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
-| `src/harness` | Settings check, GitHub token job, agent choice and App installer |
+| `src/harness` | Settings check, GitHub token job, agent choice, App installer and weekly skills review |
 | `src/notion_station` | Takes tasks from Notion to a pull request |
 | `scripts` | What the `make` commands run |

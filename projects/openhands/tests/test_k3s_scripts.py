@@ -196,7 +196,9 @@ def test_deploy_installs_the_app_when_openhands_is_ready(cluster: Path) -> None:
     made = calls(cluster)
     assert result.returncode == 0, result.stderr
     ready = made.index("rollout status -n openhands statefulset/canvas")
-    assert ready < made.index("harness.canvas_app")
+    assert (
+        ready < made.index("harness.canvas_app") < made.index("harness.weekly_review")
+    )
 
 
 def test_a_failed_app_install_does_not_fail_the_deploy(cluster: Path) -> None:

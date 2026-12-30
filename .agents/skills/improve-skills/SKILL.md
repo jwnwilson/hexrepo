@@ -1,13 +1,13 @@
 ---
 name: improve-skills
-description: Use only when the owner asks to improve, strengthen or review hexrepo's skills or AGENTS.md from recent work, chats, corrections or review comments. Never start it on your own.
+description: Use only when the owner asks to improve, strengthen or review hexrepo's skills or AGENTS.md from recent work, chats, corrections or review comments. Never start it on your own. A scheduled weekly review counts as asking.
 ---
 
 # Improve the skills
 
 Find where agents went wrong in recent work, and change one skill so it doesn't happen again. The result is one draft pull request, or a report that nothing is worth changing. Both are good outcomes.
 
-It needs the chats on the owner's computer. Inside OpenHands or Pi Roam there are none, so say so and stop.
+It reads the chats on the computer it runs on. Run it on the owner's computer, or as the weekly review inside OpenHands. Pi Roam has no Claude Code chats, so there, say so and stop.
 
 ## 1. Collect
 
@@ -17,6 +17,8 @@ Write the output to a temporary folder outside the repo. The default is 7 days:
 git fetch origin
 python3 .agents/skills/improve-skills/scripts/collect.py <temporary folder>/lessons.json --days 7
 ```
+
+Inside OpenHands, add `--any-folder`, because chats there start outside the repo. It keeps the ones that mention hexrepo.
 
 It can be long, so read one part at a time. It holds, from this repo's Claude Code chats and pull requests:
 
@@ -38,7 +40,7 @@ List each mistake a skill could have prevented. Keep it only if all of these are
 - The skills on `origin/main` don't already cover it. If they did when the mistake happened (compare the dates with `git log`), the line was missed: move, shorten or explain it, don't repeat it. If the line is newer than the mistake, drop the lesson.
 - The code still behaves that way. Check it.
 
-Look at earlier pull requests, `gh pr list --state all --search "improve skill in:title"`, and don't propose again what the owner closed.
+Look at earlier pull requests, `gh pr list --state all --search "improve skill in:title"`, and don't propose again what the owner closed. If one is still open, leave that skill and its lessons alone.
 
 Sort by harm first, then by how often it happened. **Take the top lesson, and others only if they belong in the same skill.** Report the rest. If nothing is left, say so and stop.
 
@@ -56,6 +58,15 @@ If you can't start fresh agents, say in the pull request that it is untested.
 Title: `docs: improve skill <name>`. In the description, give each lesson, how often it happened, links to any public review comments, and the before and after results.
 
 **The repo is public and the chats are private.** The script hides secrets it recognises, but not all of them. Describe a lesson in your own words. Never quote a chat, or include names, addresses, costs, account details or where a key leaked. Read the whole diff and description for these before you push, then delete `lessons.json`.
+
+## In a scheduled run
+
+OpenHands starts this every week on both servers, with nobody watching. Everything above applies, and:
+
+- Run `git fetch --unshallow origin` first. OpenHands clones only the last commit, and step 2 needs the history.
+- Few or no chats is normal. Use the review comments, and stop if they hold nothing either.
+- Don't ask questions or leave work half done. If something blocks you, stop and say what.
+- If you can't finish the tests in step 3, don't open a pull request. Report the lesson.
 
 ## Limits
 

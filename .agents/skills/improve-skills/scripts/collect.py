@@ -56,6 +56,8 @@ HIDDEN = "[hidden]"
 
 # Added to a message by the app, in front of what the owner typed
 ADDED = re.compile(r"<(system-reminder|ide_\w+)>.*?</\1>", re.DOTALL)
+# How a scheduled review opens. See projects/openhands/src/harness/weekly_review.py
+REVIEW = "This is the scheduled weekly skills review."
 NOT_TYPED = (
     "<bash-",
     "<command-",
@@ -178,10 +180,25 @@ def started_in(path: Path) -> Path | None:
     return next((Path(e["cwd"]) for e in read_entries(path) if e.get("cwd")), None)
 
 
-def find_chats(home: Path, roots: list[Path], since: datetime) -> list[Path]:
-    """Recent chats that started in the repo, a folder inside it, or one of its worktrees"""
+def is_review(path: Path) -> bool:
+    return any(REVIEW in owner_text(entry) for entry in read_entries(path))
+
+
+def find_chats(
+    home: Path, roots: list[Path], since: datetime, repo: str | None = None
+) -> list[Path]:
+    """Recent chats that started in the repo, a folder inside it, or one of its worktrees
+
+    With repo, also chats from any folder that mention that name.
+    """
     recent = [p for p in home.glob("*/*.jsonl") if p.stat().st_mtime >= since.timestamp()]
-    ours = [p for p in recent if (folder := started_in(p)) and is_inside(folder, roots)]
+    ours = [
+        p
+        for p in recent
+        if ((folder := started_in(p)) and is_inside(folder, roots))
+        or (repo and repo in p.read_text(errors="replace"))
+    ]
+    ours = [p for p in ours if not is_review(p)]
     return sorted(ours, key=lambda p: p.stat().st_mtime)
 
 
@@ -232,6 +249,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--days", type=int, default=7)
+    parser.add_argument(
+        "--any-folder", action="store_true", help="on a server, where chats start elsewhere"
+    )
     args = parser.parse_args()
 
     since = datetime.now(timezone.utc) - timedelta(days=args.days)
@@ -241,7 +261,10 @@ def main() -> int:
         print("Choose an output file outside the repo, because it is public", file=sys.stderr)
         return 2
 
-    paths = find_chats(CHATS, roots, since)
+    repo = None
+    if args.any_folder:
+        repo = run("gh", "repo", "view", "--json", "name", "-q", ".name").strip()
+    paths = find_chats(CHATS, roots, since, repo)
     seen: set[str] = set()
     chats = [read_chat(path, since, seen) for path in paths]
     chats = [chat for chat in chats if chat["messages"] or chat["failures"]]
