@@ -12,9 +12,7 @@ ROLLOUT_TIMEOUT ?= 300s
 
 DNS_TF := terraform -chdir=infra/tf/aws/dns
 # Terraform can't read an `aws login` session itself
-DNS_LOGIN = TF_VAR_ingress_ip=$$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
-	-o jsonpath='{.status.hostIP}') || exit 1; \
-	[ -n "$$TF_VAR_ingress_ip" ] || { echo "The cluster's tunnel has no address"; exit 1; }; \
+DNS_LOGIN = TF_VAR_ingress_ip=$$(./scripts/tunnel-address.sh) || exit 1; \
 	creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
 	export TF_VAR_ingress_ip; eval "$$creds"
