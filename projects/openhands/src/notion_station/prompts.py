@@ -16,6 +16,10 @@ GONE = (
 )
 CLOSED_BY_HAND = "The pull request was closed without merging."
 CHECK_FAILED = f"You approved this, but a check failed. {REPLY_HERE}"
+WRONG_BRANCH = (
+    "The pull request would merge into a branch other than main, so it won't be "
+    f"merged. {REPLY_HERE}"
+)
 REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
     "it, or set Status to In Review to try again."
@@ -50,6 +54,7 @@ on screen changed, and marking the pull request ready. Read that file yourself, 
 because it may not load by name here.
 - Work on the branch {branch}. If it is already on GitHub, continue from it. If it \
 has an open pull request, update that one.
+- Open the pull request against the default branch.
 - Leave the pull request as a draft while you need an answer from the owner.
 - The repository is public. Never put secrets or personal details in it.
 - Never merge or approve a pull request, and never push to main. Once the owner \

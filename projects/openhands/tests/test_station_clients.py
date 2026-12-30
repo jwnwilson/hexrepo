@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from notion_station.calls import Busy, NotFound, Refused, ServiceError, call
+from notion_station.calls import Busy, Refused, ServiceError, call
 from notion_station.github import Checks, PullRequest, PullRequests
 from notion_station.notion import Board, PageGone, Status
 from notion_station.openhands import Agent
@@ -143,7 +143,16 @@ def test_lists_only_the_open_tasks_in_the_view() -> None:
 
 
 @pytest.mark.parametrize(
-    ("link", "conversation"), [("https://h/conversations/c-1", "c-1"), (None, None)]
+    ("link", "conversation"),
+    [
+        (
+            "https://h/conversations/1f0c2f8e-0000-4000-8000-000000000001",
+            "1f0c2f8e-0000-4000-8000-000000000001",
+        ),
+        ("https://h/conversations/mine", None),
+        ("typo", None),
+        (None, None),
+    ],
 )
 def test_reads_a_task(link: str | None, conversation: str | None) -> None:
     task = board(FakeNotion(page=page("p1", "In Review", link))).task("p1")
@@ -320,12 +329,19 @@ OPEN: dict[str, Any] = {
     "number": 9,
     "html_url": "https://github.com/me/hexrepo/pull/9",
     "head": {"sha": SHA},
+    "base": {"ref": "main", "repo": {"default_branch": "main"}},
     "draft": False,
     "merged_at": None,
     "state": "open",
 }
 PULL = PullRequest(
-    9, OPEN["html_url"], SHA, is_draft=False, is_merged=False, is_open=True
+    9,
+    OPEN["html_url"],
+    SHA,
+    is_draft=False,
+    is_merged=False,
+    is_open=True,
+    is_for_main=True,
 )
 
 
@@ -360,6 +376,14 @@ def test_finds_the_latest_pull_request_for_a_branch(tmp_path: Path) -> None:
 
     assert pull_requests.latest("agent/notion-1") == PULL
     assert pull_requests.latest("agent/notion-2") is None
+
+
+def test_notices_a_pull_request_into_another_branch(tmp_path: Path) -> None:
+    base = {"ref": "other", "repo": {"default_branch": "main"}}
+    pull = github(tmp_path, pulls=[{**OPEN, "base": base}])[0].latest("agent/notion-1")
+
+    assert pull is not None
+    assert not pull.is_for_main
 
 
 def review(state: str, commit: str = SHA, by: str = "OWNER") -> dict[str, str]:
@@ -414,9 +438,31 @@ NO_STATUSES = {"state": "pending", "total_count": 0}
 def test_reads_every_kind_of_check(
     tmp_path: Path, runs: list[Any], status: Any, expected: Checks
 ) -> None:
-    answers = {"check-runs": {"check_runs": runs}, "status": status}
+    answers: dict[str, Any] = {
+        "check-runs": {"check_runs": runs},
+        "check-suites": {"check_suites": [suite("completed")]},
+        "status": status,
+    }
 
     assert github(tmp_path, **answers)[0].checks(PULL) is expected
+
+
+def suite(status: str, app: str = "github-actions") -> dict[str, Any]:
+    return {"app": {"slug": app}, "status": status}
+
+
+def test_waits_for_jobs_github_has_not_created_yet(tmp_path: Path) -> None:
+    """A job that needs another only appears once that one ends."""
+    answers: dict[str, Any] = {
+        "check-runs": {"check_runs": [GOOD]},
+        "status": NO_STATUSES,
+        # Other apps can leave one queued forever
+        "check-suites": {"check_suites": [suite("queued", "cursor")]},
+    }
+    assert github(tmp_path, **answers)[0].checks(PULL) is Checks.PASSED
+
+    answers["check-suites"]["check_suites"].append(suite("in_progress"))
+    assert github(tmp_path, **answers)[0].checks(PULL) is Checks.RUNNING
 
 
 def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
@@ -428,9 +474,10 @@ def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
     assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
 
 
-def test_a_merge_with_conflicts_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("status", [403, 405, 422])
+def test_a_merge_with_conflicts_is_refused(tmp_path: Path, status: int) -> None:
     with pytest.raises(Refused):
-        github(tmp_path, merge=405)[0].merge(PULL)
+        github(tmp_path, merge=status)[0].merge(PULL)
 
 
 def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
@@ -442,10 +489,6 @@ def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
     token.write_text("t")
     with pytest.raises(ServiceError, match="hexrepo"):
         PullRequests(http, "hexrepo", token).latest("b")
-
-
-def test_not_found_is_a_service_error() -> None:
-    assert issubclass(NotFound, ServiceError)
 
 
 def test_looks_past_the_first_page_of_repositories(tmp_path: Path) -> None:

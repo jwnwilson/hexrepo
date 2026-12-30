@@ -9,7 +9,7 @@ MAX_TASKS_PER_DAY = 3
 TIME_LIMIT = timedelta(minutes=90)  # For each turn
 # Two minutes, plus one because Notion rounds edit times down to the minute
 SETTLE_TIME = timedelta(minutes=3)
-# Until then, "finished" may still be about the previous turn
+# Until then, the status may still be about the previous turn
 START_GRACE = timedelta(minutes=1)
 MINUTES = int(TIME_LIMIT.total_seconds() // 60)
 
@@ -85,7 +85,8 @@ def next_step(run: Run, status: str | None, now: datetime) -> Decision:
         return Decision(Step.BLOCK if run.is_reply else Step.LAUNCH, NOT_CONTINUED)
     if not run.is_launched:
         return _next_step_for_unsent_reply(status, is_late)
-    if status == "finished" and now - run.started_at < START_GRACE:
+    has_ended = status == "finished" or status in BLOCKED_REASONS
+    if has_ended and now - run.started_at < START_GRACE:
         return Decision(Step.WAIT)
     if status == "finished":
         return Decision(Step.DELIVER)

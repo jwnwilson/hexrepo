@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from notion_station.calls import Full, Refused
 from notion_station.github import Checks, PullRequest
 from notion_station.notion import CLOSED, Status
 from notion_station.rules import Comment, Task
@@ -14,7 +15,15 @@ from notion_station.station import Station
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 PASS = timedelta(minutes=1)
 LINK = "https://github.com/me/hexrepo/pull/9"
-PULL = PullRequest(9, LINK, "sha-1", is_draft=False, is_merged=False, is_open=True)
+PULL = PullRequest(
+    9,
+    LINK,
+    "sha-1",
+    is_draft=False,
+    is_merged=False,
+    is_open=True,
+    is_for_main=True,
+)
 
 
 class Crash(Exception):
@@ -29,6 +38,10 @@ class World:
     text: str | None = "Change the footer."
     sessions: dict[str, str] = field(default_factory=dict)
     messages: list[str] = field(default_factory=list)
+    received: list[tuple[str, str, datetime]] = field(default_factory=list)
+    now: datetime = NOW
+    is_full: bool = False
+    bad_tasks: set[str] = field(default_factory=set)
     comment_list: list[Comment] = field(default_factory=list)
     links: dict[str, str] = field(default_factory=dict)
     pull: PullRequest | None = None
@@ -78,6 +91,7 @@ class World:
 
     def comments(self, page_id: str) -> tuple[Comment, ...]:
         # Every comment is on p1, which is all these tests need
+        self._check(page_id)
         return tuple(self.comment_list) if page_id == "p1" else ()
 
     def update(
@@ -110,6 +124,7 @@ class World:
 
     def status(self, conversation_id: str) -> str | None:
         self._before("status")
+        self._check(conversation_id)
         return self.sessions.get(conversation_id)
 
     def start(self, conversation_id: str, folder: str, prompt: str) -> None:
@@ -121,11 +136,21 @@ class World:
     def send(self, conversation_id: str, text: str) -> None:
         self._before("send")
         assert self.sessions[conversation_id] != "running"
-        self._receive(conversation_id, text)
+        self._receive(conversation_id, text, runs=not self.is_full)
+        if self.is_full:
+            raise Full("OpenHands answered 429")
         self._after("send")
 
+    def resume(self, conversation_id: str) -> None:
+        if self.is_full:
+            raise Full("OpenHands answered 429")
+        self.sessions[conversation_id] = "running"
+
     def has_message(self, conversation_id: str, text: str, since: datetime) -> bool:
-        return text in self.messages
+        return any(
+            (to, sent) == (conversation_id, text) and at >= since
+            for to, sent, at in self.received
+        )
 
     def stop(self, conversation_id: str) -> None:
         self._before("stop")
@@ -161,9 +186,15 @@ class World:
         self.pull = replace(pull, is_merged=True, is_open=False)
         self._after("merge")
 
-    def _receive(self, conversation_id: str, text: str) -> None:
-        self.sessions[conversation_id] = "running"
+    def _receive(self, conversation_id: str, text: str, runs: bool = True) -> None:
+        if runs:
+            self.sessions[conversation_id] = "running"
         self.messages.append(text)
+        self.received.append((conversation_id, text, self.now))
+
+    def _check(self, name: str) -> None:
+        if name in self.bad_tasks:
+            raise Refused("Answered 422")
 
     def _add_comment(self, text: str, is_ours: bool) -> None:
         self.comment_list.append(Comment(str(len(self.comment_list)), text, is_ours))
@@ -187,6 +218,7 @@ class Service:
 
     def run(self, wait: timedelta = PASS) -> None:
         self.now += wait
+        self.world.now = self.now
         services: Any = self.world
         store = Store(self.folder)
         host = "agents.example.com"

@@ -26,6 +26,8 @@ class Merger:
             return self._done(task)
         if not pull.is_open:
             return self._block(task, prompts.CLOSED_BY_HAND)
+        if not pull.is_for_main:
+            return self._block(task, prompts.WRONG_BRANCH)
         if pull.is_draft or not self.pull_requests.is_approved(pull):
             return Status.IN_REVIEW
         match self.pull_requests.checks(pull):

@@ -1,5 +1,6 @@
 """Starts, checks and stops sessions in OpenHands."""
 
+import logging
 import re
 from datetime import datetime
 from typing import Any
@@ -7,12 +8,14 @@ from typing import Any
 import httpx
 
 from harness.agent_profile import PROFILES
-from notion_station.calls import Full, NotFound, ServiceError, call
+from notion_station.calls import Busy, Full, NotFound, ServiceError, call
 
 # Replies that only the OpenHands chat shows. See infra/agent/CLAUDE.md.
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
 SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 CONVERSATIONS = "/api/conversations"
+
+logger = logging.getLogger(__name__)
 
 
 def _message(text: str) -> dict[str, Any]:
@@ -50,12 +53,19 @@ class Agent:
         self._call("POST", CONVERSATIONS, json=body)
 
     def send(self, conversation_id: str, text: str) -> None:
-        path = f"{CONVERSATIONS}/{conversation_id}"
+        path = f"{CONVERSATIONS}/{conversation_id}/events"
         try:
-            self._call("POST", f"{path}/events", json={**_message(text), "run": True})
+            self._call("POST", path, json={**_message(text), "run": True})
         except Full:
             # OpenHands saved the message, so sending it again would repeat it
-            self._call("POST", f"{path}/run")
+            self.resume(conversation_id)
+
+    def resume(self, conversation_id: str) -> None:
+        """Runs the agent on messages that were saved but not answered."""
+        try:
+            self._call("POST", f"{CONVERSATIONS}/{conversation_id}/run")
+        except Busy:
+            logger.info("Session %s is already running", conversation_id)
 
     def has_message(self, conversation_id: str, text: str, since: datetime) -> bool:
         params = {

@@ -78,7 +78,7 @@ class Station:
         """The owner can also carry on a conversation in OpenHands itself."""
         for task in waiting:
             conversation = task.conversation_id
-            if conversation and self.agent.status(conversation) == "running":
+            if conversation and self._is_running(conversation):
                 run = Run(
                     task.page_id,
                     task.title,
@@ -92,10 +92,21 @@ class Station:
                 return True
         return False
 
+    def _is_running(self, conversation_id: str) -> bool:
+        try:
+            return self.agent.status(conversation_id) == "running"
+        except ServiceError as error:
+            logger.warning("Could not check a conversation. %s", error)
+            return False
+
     def _answer(self, state: State, waiting: Sequence[Task]) -> bool:
         for task in waiting:
             known = state.records.get(task.page_id)
-            comments = self.board.comments(task.page_id)
+            try:
+                comments = self.board.comments(task.page_id)
+            except ServiceError as error:
+                logger.warning("Could not read a task's comments. %s", error)
+                continue
             replies = new_replies(comments, known.seen if known else None)
             if replies:
                 self._reply(state, task, comments, replies)
@@ -176,12 +187,22 @@ class Station:
         link = self._link(run)
         self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
         if run.is_reply:
-            self.agent.send(run.conversation_id, run.message)
+            self._send(run)
         else:
             folder = f"{WORK_FOLDER}/{branch_name(run.page_id).rsplit('-', 1)[1]}"
             self.agent.start(run.conversation_id, folder, run.message)
         self.store.save(state.mark_launched(self.now))
         logger.info("Started a turn in session %s", run.conversation_id)
+
+    def _send(self, run: Run) -> None:
+        if self._was_sent(run):
+            # OpenHands saved it, but was too full to run it
+            self.agent.resume(run.conversation_id)
+        else:
+            self.agent.send(run.conversation_id, run.message)
+
+    def _was_sent(self, run: Run) -> bool:
+        return self.agent.has_message(run.conversation_id, run.message, run.started_at)
 
     def _continue(self, state: State, run: Run) -> None:
         status = self.agent.status(run.conversation_id)
@@ -217,10 +238,10 @@ class Station:
             return True
 
     def _has_arrived(self, run: Run, status: str | None) -> bool:
-        """Whether a turn that was never marked as sent was sent after all."""
-        if status is None or not run.is_reply:
+        """Whether a turn that was never marked as launched is running after all."""
+        if not run.is_reply:
             return status is not None
-        return self.agent.has_message(run.conversation_id, run.message, run.started_at)
+        return status == "running" and self._was_sent(run)
 
     def _deliver(self, run: Run) -> None:
         pull = self.pull_requests.latest(branch_name(run.page_id))

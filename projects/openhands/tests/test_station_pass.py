@@ -63,7 +63,10 @@ def test_hands_over_the_pull_request_then_takes_the_next_task(
     assert world.status_of("p2") == Status.IN_PROGRESS
 
 
-@pytest.mark.parametrize("pull", [None, replace(PULL, is_draft=True)])
+@pytest.mark.parametrize(
+    "pull",
+    [None, replace(PULL, is_draft=True), replace(PULL, is_open=False)],
+)
 def test_asks_for_an_answer_without_a_finished_pull_request(
     world: World, service: Service, pull: None
 ) -> None:

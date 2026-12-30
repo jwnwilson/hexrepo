@@ -119,8 +119,14 @@ def test_finds_replies_the_agent_has_not_had(
     assert new_replies((OWNER_FIRST, OURS, OWNER_LAST), seen) == expected
 
 
-@pytest.mark.parametrize(("seconds", "expected"), [(59, Step.WAIT), (60, Step.DELIVER)])
-def test_an_old_finish_does_not_end_a_new_turn(seconds: int, expected: Step) -> None:
-    now = RUN.started_at + timedelta(seconds=seconds)
+@pytest.mark.parametrize(
+    ("status", "after"),
+    [("finished", Step.DELIVER), ("error", Step.BLOCK), ("paused", Step.BLOCK)],
+)
+def test_the_last_turns_status_does_not_end_a_new_one(status: str, after: Step) -> None:
+    def step_at(seconds: int) -> Step:
+        now = RUN.started_at + timedelta(seconds=seconds)
+        return next_step(RUN, status, now).step
 
-    assert next_step(RUN, "finished", now).step is expected
+    assert step_at(59) is Step.WAIT
+    assert step_at(60) is after

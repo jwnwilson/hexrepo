@@ -1,9 +1,10 @@
 import pytest
-from station_world import PULL, Crash, Service, World
+from station_world import PASS, PULL, Crash, Service, World
 
-from notion_station.calls import Busy
+from notion_station.calls import Busy, Full
 from notion_station.notion import Status
-from notion_station.rules import MAX_TASKS_PER_DAY
+from notion_station.rules import MAX_TASKS_PER_DAY, TIME_LIMIT
+from notion_station.state import Store
 
 
 @pytest.fixture
@@ -100,6 +101,58 @@ def test_a_crash_while_replying_never_loses_or_repeats_it(
     assert len([text for text in world.messages if "Blue" in text]) == 1
     assert world.status_of("p1") == Status.IN_PROGRESS
 
+    world.pull = PULL
+    asked.finish_turn()
+    assert world.status_of("p1") == Status.IN_REVIEW
+
+
+def test_a_reply_saved_while_openhands_is_full_runs_later(
+    world: World, asked: Service
+) -> None:
+    world.owner_says("Blue")
+    world.is_full = True
+    for _ in range(3):
+        with pytest.raises(Full):
+            asked.run()
+    assert len(world.our_comments) == 1
+
+    world.is_full = False
+    asked.run()
+
+    assert "running" in world.sessions.values()
+    assert len([text for text in world.messages if "Blue" in text]) == 1
+
+
+@pytest.mark.parametrize("problem", ["full", "deleted"])
+def test_says_when_a_reply_could_not_be_sent(
+    world: World, asked: Service, problem: str
+) -> None:
+    world.owner_says("Blue")
+    world.is_full = True
+    with pytest.raises(Full):
+        asked.run()
+
+    if problem == "deleted":
+        world.sessions = {}
+    asked.run(TIME_LIMIT if problem == "full" else PASS)
+
+    assert world.status_of("p1") == Status.BLOCKED
+    assert "send it again" in world.our_comments[-1]
+
+
+@pytest.mark.parametrize("bad", ["conversation", "comments"])
+def test_one_bad_task_does_not_hold_up_the_rest(
+    world: World, service: Service, bad: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.add("p0", Status.BLOCKED, conversation_id="bad")
+    world.tasks_by_id = dict(sorted(world.tasks_by_id.items()))
+    world.bad_tasks = {"bad" if bad == "conversation" else "p0"}
+
+    service.run()
+
+    assert "422" in caplog.text
+    assert world.status_of("p1") == Status.IN_PROGRESS
+
 
 def test_a_reply_waits_for_a_busy_conversation(world: World, asked: Service) -> None:
     world.owner_says("Blue")
@@ -130,8 +183,6 @@ def test_changed_task_text_goes_with_the_reply(world: World, asked: Service) -> 
 
 
 def test_an_edit_alone_does_not_start_the_agent(world: World, asked: Service) -> None:
-    asked.switch(is_on=False)
-    asked.switch(is_on=True)
     world.set_status("p2", Status.DONE)
     world.text = "Change the header."
 
@@ -147,6 +198,7 @@ def test_follows_a_conversation_the_owner_continued_in_openhands(
     world.end_turn("running")
     asked.run()
     assert world.status_of("p1") == Status.IN_PROGRESS
+    assert len(Store(asked.folder).load().starts) == 1
 
     world.pull = PULL
     asked.finish_turn()

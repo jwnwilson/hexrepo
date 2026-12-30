@@ -16,6 +16,7 @@ import httpx
 from notion_station.calls import ServiceError, call
 
 PAGE_SIZE = 100  # GitHub's maximum
+ACTIONS = "github-actions"
 PASSED = frozenset({"success", "neutral", "skipped"})
 
 
@@ -27,6 +28,7 @@ class PullRequest:
     is_draft: bool
     is_merged: bool
     is_open: bool
+    is_for_main: bool
 
 
 class Checks(Enum):
@@ -85,6 +87,7 @@ class PullRequests:
         if not found:
             return None
         pull = found[0]
+        base = pull["base"]
         return PullRequest(
             number=pull["number"],
             url=pull["html_url"],
@@ -92,6 +95,7 @@ class PullRequests:
             is_draft=pull["draft"],
             is_merged=pull["merged_at"] is not None,
             is_open=pull["state"] == "open",
+            is_for_main=base["ref"] == base["repo"]["default_branch"],
         )
 
     def is_approved(self, pull: PullRequest) -> bool:
@@ -110,6 +114,13 @@ class PullRequests:
     def checks(self, pull: PullRequest) -> Checks:
         """GitHub's own rules don't ask for these to pass."""
         commit = f"{self._path}/commits/{pull.head}"
+        # Read before the runs. A job that needs another only appears once that one
+        # ends, but its suite stays open. Other apps can leave a suite open forever.
+        is_waiting = any(
+            suite["status"] != "completed"
+            for suite in self._all(f"{commit}/check-suites", "check_suites")
+            if suite["app"]["slug"] == ACTIONS
+        )
         runs = tuple(self._all(f"{commit}/check-runs", "check_runs"))
         status = self._call("GET", f"{commit}/status")
         state = status["state"] if status["total_count"] else "success"
@@ -119,7 +130,7 @@ class PullRequests:
         ):
             return Checks.FAILED
         # Without any, they may not have appeared yet
-        if not runs or len(done) < len(runs) or state != "success":
+        if is_waiting or not runs or len(done) < len(runs) or state != "success":
             return Checks.RUNNING
         return Checks.PASSED
 

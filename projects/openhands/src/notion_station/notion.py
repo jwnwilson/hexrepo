@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
 from typing import Any
+from uuid import UUID
 
 import httpx
 
@@ -40,17 +41,26 @@ def _plain(rich_text: Any) -> str:
     return "".join(part["plain_text"] for part in rich_text).strip()
 
 
+def _conversation_id(link: str | None) -> str | None:
+    """None if there is no link, or the owner changed it to something else."""
+    conversation_id = (link or "").rstrip("/").rsplit("/", 1)[-1]
+    try:
+        UUID(conversation_id)
+    except ValueError:
+        return None
+    return conversation_id
+
+
 def _task(page: Any) -> Task:
     columns = page["properties"]
     title = next(column for column in columns.values() if column["type"] == "title")
     status = columns[STATUS]["status"]
-    link = columns[CONVERSATION]["url"]
     return Task(
         page_id=page["id"],
         title=_plain(title["title"]),
         status=status["name"] if status else "",
         edited_at=datetime.fromisoformat(page["last_edited_time"]),
-        conversation_id=link.rstrip("/").rsplit("/", 1)[1] if link else None,
+        conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
     )
 
 

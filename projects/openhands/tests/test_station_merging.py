@@ -81,6 +81,36 @@ def test_a_refused_merge_says_how_to_go_on(world: World, reviewed: Service) -> N
     assert "In Review" in world.our_comments[0]
 
 
+def test_tries_again_when_github_is_down(world: World, reviewed: Service) -> None:
+    world.fail = {"merge": ServiceError("GitHub answered 502")}
+    reviewed.run()
+    assert world.status_of("p1") == Status.IN_REVIEW
+    world.fail = {}
+
+    reviewed.run()
+
+    assert world.status_of("p1") == Status.DONE
+
+
+def test_never_merges_into_another_branch(world: World, reviewed: Service) -> None:
+    world.pull = replace(PULL, is_for_main=False)
+
+    reviewed.run()
+
+    assert world.merged == []
+    assert world.status_of("p1") == Status.BLOCKED
+    assert "main" in world.our_comments[0]
+
+
+def test_a_failing_comment_is_not_repeated(world: World, reviewed: Service) -> None:
+    world.check_result = Checks.FAILED
+    world.fail = {"comment": ServiceError("Notion answered 500")}
+
+    reviewed.run()
+
+    assert world.status_of("p1") == Status.BLOCKED
+
+
 @pytest.mark.parametrize(
     ("is_merged", "expected"), [(True, Status.DONE), (False, Status.BLOCKED)]
 )
