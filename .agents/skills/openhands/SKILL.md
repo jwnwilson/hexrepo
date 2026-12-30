@@ -1,0 +1,89 @@
+---
+name: openhands
+description: Use when working in projects/openhands or projects/pi_roam, or on the self-hosted OpenHands (Agent Canvas) or Pi Roam servers - deploying, verifying, upgrading, extending the chat, access and login, Auth0 or GitHub App settings, Notion tasks, or symptoms such as canvas-0 stuck at Init, a 403 after login, or an agent that stops answering or can't push.
+---
+
+# OpenHands
+
+[OpenHands](https://github.com/OpenHands/OpenHands) runs coding agents in a browser. Its [README](../../../projects/openhands/README.md) has the full setup, every command and more troubleshooting.
+
+- **Working on Pi Roam?** Read [pi-roam.md](references/pi-roam.md) as well as this page.
+- **Touching the cluster?** Use the `k3s` skill too. Its rules apply.
+- **Running inside OpenHands?** You can't deploy or reach the cluster. Open a pull request for the owner to deploy.
+
+## Two separate installs
+
+They share only the Auth0 application and the GitHub App.
+
+| | Hetzner server | Home cluster |
+|---|---|---|
+| Address | `agents.jwnwilson.co.uk` | `agents-k3s.jwnwilson.co.uk` |
+| Defined in | `infra/tf`, `infra/host`, `infra/edge` | `infra/k3s/tf`, `infra/k3s/app` |
+| Settings | `.env.host` | `.env.k3s` |
+| Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
+
+Shared code: `src/harness` (settings, GitHub token, agent choice), `src/notion_station` (Notion tasks), `apps/chat-extras` (chat images and replies).
+
+On the cluster, all in the `openhands` namespace:
+
+```
+Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0 (OpenHands) -> Claude Code
+```
+
+| Container in `canvas-0` | Purpose |
+|---|---|
+| `guard` | Runs first. Holds the pod back until the network block works |
+| `canvas` | OpenHands, and the agent itself |
+| `docker` | Rootless Docker for the agent's builds and tests |
+| `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
+
+## Keep these protections
+
+The agent runs code it wrote itself, so these limit what a mistake or a malicious instruction can do. If one is in the way, explain the problem to the owner. Don't weaken it to make something work.
+
+- `hostUsers: false` stays on the `canvas` pod. The `docker` container is privileged, which is only safe with it.
+- No container in that pod runs as root, or gets a Kubernetes service account token.
+- The GitHub App's key and the login secrets are never mounted in `canvas` or `docker`.
+- The network policies block the home network, other pods and the Kubernetes API.
+- `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
+- Images are pinned by version and digest.
+- The agent can't approve or merge its own pull requests.
+
+`tests/test_k3s_manifests.py` checks most of these. If one fails, fix the manifest, not the test.
+
+## Change it
+
+1. **Check whether both installs need the change.** They are configured in different files.
+2. Run these from `projects/openhands`. They need no accounts and don't touch a server:
+   ```bash
+   make lint
+   make test
+   kubectl kustomize --load-restrictor LoadRestrictionsNone infra/k3s/app
+   ```
+3. If you changed `src/harness`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
+4. After the merge, and with the owner's approval, deploy from an updated `main`, then verify. A deploy restarts OpenHands and interrupts running conversations.
+5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
+
+**Extend OpenHands, don't fork it.** Use an OpenHands App like `apps/chat-extras`, so a new release stays a version change.
+
+**Upgrade OpenHands:** run `make check-canvas VERSION=...`, then change the version in both `infra/host/install.sh` and `infra/k3s/app/kustomization.yaml` (with the digest of the multi-platform index). Check that the path in the Makefile's `K3S_CLAUDE` still exists in the new image. After the deploy, check one conversation by hand.
+
+**Settings are secrets.** `make secret NAME=...` saves the clipboard to `.env.host` without showing it. For the home cluster, use `ENV_FILE=.env.k3s make secret NAME=...`, or you overwrite the Hetzner value. Never print the `.env` files or `github-app.pem`, or take screenshots of pages that show keys.
+
+**Only the owner runs these**, because they need a sign-in, start billing or delete data: `make up`, `make apply`, `make k3s-apply`, `make claude-login`, `make k3s-claude-login`, `make destroy`, `make k3s-destroy`.
+
+## When something goes wrong
+
+Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make logs` for Hetzner.
+
+| Problem | Likely cause |
+|---|---|
+| `canvas-0` stays at `Init:0/1` | `guard` waits until GitHub answers and the home network doesn't. Check `kubectl get networkpolicy -n openhands`, then the internet and DNS. It retries by itself |
+| `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
+| 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
+| The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
+| The agent can't push | Look for `Kept the previous token` in the logs |
+| Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
+| A Notion task stays at Ready | Run `make notion-check`. Tasks may be paused, or the daily limit reached |
+| The browser warns about the certificate | `kubectl get certificate,order -n openhands`. Don't force a retry: see the `k3s` skill |
+| The address doesn't load | The tunnel, home broadband or DNS. Check whether other addresses on the cluster load |
