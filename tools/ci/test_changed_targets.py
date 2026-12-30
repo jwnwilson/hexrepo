@@ -22,6 +22,7 @@ REPO = {
     "projects/openhands/infra/tf/main.tf": "",
     "infra/tf/aws/shared/main.tf": "",
     "infra/tf/aws/users/main.tf": "",
+    "projects/job_finder_9000/infra/tf/aws/environment/main.tf": "",
     "infra/tf/aws/modules/s3/main.tf": "",
 }
 
@@ -58,7 +59,18 @@ class FindTargetsTest(unittest.TestCase):
         targets = self.targets("infra/docker/lambda.Dockerfile")
 
         self.assertEqual(targets["test_projects"], ["projects/monitor"])
-        self.assertEqual(targets["deploy_projects"], ["projects/monitor"])
+        self.assertEqual(targets["deploy_projects"], [])
+
+    def test_tests_disabled_projects_but_never_deploys_them(self) -> None:
+        targets = self.targets(
+            "projects/fastapi_admin/src/main.py",
+            "projects/monitor/src/main.py",
+        )
+
+        self.assertEqual(
+            targets["test_projects"], ["projects/monitor", "projects/fastapi_admin"]
+        )
+        self.assertEqual(targets["deploy_projects"], [])
 
     def test_does_not_confuse_projects_whose_names_start_the_same(self) -> None:
         targets = self.targets("projects/monitor_two/src/main.py")
@@ -96,13 +108,17 @@ class FindTargetsTest(unittest.TestCase):
 
         self.assertEqual(
             targets["terraform_roots"],
-            ["infra/tf/aws/shared", "projects/monitor/infra/tf/aws/shared"],
+            [
+                "infra/tf/aws/shared",
+                "infra/tf/aws/users",
+                "projects/monitor/infra/tf/aws/shared",
+            ],
         )
 
     def test_a_change_to_the_terraform_check_validates_every_root(self) -> None:
         targets = self.targets(".github/workflows/terraform.yaml")
 
-        self.assertEqual(len(targets["terraform_roots"]), 2)
+        self.assertEqual(len(targets["terraform_roots"]), 3)
         self.assertEqual(targets["test_projects"], [])
 
 

@@ -13,6 +13,8 @@ from pathlib import Path
 
 # job_finder_9000 is left out: it isn't deployed, and its own tests fail
 PROJECTS = ("projects/monitor", "projects/fastapi_admin", "projects/aipet_be")
+# The owner disabled monitor and fastapi_admin, so CI tests them but never deploys them
+DEPLOYED_PROJECTS = ("projects/aipet_be",)
 # libs/cache and libs/search have never been in CI
 TESTED_LIBS = ("libs/api", "libs/cloud", "libs/db", "libs/log", "libs/task")
 
@@ -27,12 +29,9 @@ SHARED_BY_TESTS = (
 TERRAFORM_MODULES = "infra/tf/aws/modules/"
 TERRAFORM_CHECK = (".github/workflows/terraform.yaml", "tools/ci/")
 TERRAFORM_SUFFIXES = (".tf", ".hcl", ".tfvars")
-# CI applies neither of these, and both were already invalid when this was added.
+# CI doesn't apply this, and it was already invalid when this was added.
 # Remove a folder from this list once it is fixed.
-INVALID_TERRAFORM_ROOTS = (
-    "infra/tf/aws/users",
-    "projects/job_finder_9000/infra/tf/aws/environment",
-)
+INVALID_TERRAFORM_ROOTS = ("projects/job_finder_9000/infra/tf/aws/environment",)
 
 LIB_REFERENCE = re.compile(r"\.\./libs/([\w-]+)")
 SIBLING_LIB_REFERENCE = re.compile(r'"\.\./([\w-]+)"')
@@ -99,7 +98,7 @@ def find_targets(root: Path, changed: list[str]) -> dict[str, list[str]]:
         "test_projects": list(PROJECTS)
         if test_everything
         else affected(root, PROJECTS, changed),
-        "deploy_projects": affected(root, PROJECTS, changed),
+        "deploy_projects": affected(root, DEPLOYED_PROJECTS, changed),
         "test_libs": list(TESTED_LIBS)
         if test_everything
         else affected(root, TESTED_LIBS, changed),

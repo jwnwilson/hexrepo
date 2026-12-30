@@ -15,7 +15,8 @@ provider "aws" {
 }
 
 module "iam_user1" {
-  source = "terraform-aws-modules/iam/aws/modules/iam-user"
+  source  = "terraform-aws-modules/iam/aws//modules/iam-user"
+  version = "~> 5.0"
 
   name = "hexrepo"
 
@@ -27,7 +28,8 @@ module "iam_user1" {
 # IAM group for users with custom access
 #####################################################################################
 module "iam_group_with_hexrepo_policies" {
-  source = "terraform-aws-modules/iam/aws/modules/iam-group-with-policies"
+  source  = "terraform-aws-modules/iam/aws//modules/iam-group-with-policies"
+  version = "~> 5.0"
 
   name = "hexrepo"
   path = "/hexrepo/"

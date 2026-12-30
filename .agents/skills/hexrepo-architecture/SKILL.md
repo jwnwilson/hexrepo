@@ -79,6 +79,7 @@ Answer **no** to setting up infrastructure: it runs `terraform apply`.
 
 A new backend project also needs:
 - `PROJECTS` in `tools/ci/changed_targets.py`, and the count in `test_changed_targets.py`
+- `DEPLOYED_PROJECTS` in the same file, only if CI should deploy it. `monitor` and `fastapi_admin` are left out because the owner disabled them
 - both `paths` lists in `.github/workflows/be_projects.yaml`
 - its name in the `paths` of `.gitleaks.toml`, for the development signing secrets in `docker.env` and `local.env`
 - `JWT_SECRET` and `SESSION_SECRET` removed from `env/default.env` and `env/dev.env`. The template puts them there, and deployed apps must never use them
