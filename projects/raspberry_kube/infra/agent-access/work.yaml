@@ -1,14 +1,9 @@
-# The one namespace that OpenHands' agent may change. Everything else in this file
-# limits it, so the agent can't edit any of those limits.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: agent-work
-  labels:
-    # Refuses privileged pods, and pods that use the node's own files or network
-    pod-security.kubernetes.io/enforce: baseline
----
+# What OpenHands' agent may do in the one namespace it can change. The files in
+# limits/ limit it there, so the agent can't edit any of those.
+#
 # Never add these:
+# - persistentvolumeclaims: their size isn't enforced, so one could fill a node's
+#   disk, and a claim can take another app's unused volume
 # - networkpolicies, resourcequotas, limitranges, roles, rolebindings and
 #   serviceaccounts: they are the limits
 # - ingresses: one could take over part of another app's address, and its logins
@@ -20,7 +15,7 @@ metadata:
   namespace: agent-work
 rules:
   - apiGroups: [""]
-    resources: [pods, services, configmaps, secrets, persistentvolumeclaims]
+    resources: [pods, services, configmaps, secrets]
     verbs: &change [get, list, watch, create, update, patch, delete, deletecollection]
   - apiGroups: [apps]
     resources:
@@ -52,115 +47,3 @@ roleRef:
   name: agent-work
 subjects:
   - {kind: ServiceAccount, name: agent, namespace: openhands}
----
-# The pods reach each other and the internet, but not the home network, other apps
-# or the Kubernetes API
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: agent-work
-  namespace: agent-work
-spec:
-  podSelector: {}
-  policyTypes: [Ingress, Egress]
-  ingress:
-    - from:
-        - podSelector: {}
-  egress:
-    - to:
-        - podSelector: {}
-    - to:
-        - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: kube-system}
-          podSelector:
-            matchLabels: {k8s-app: kube-dns}
-      ports:
-        - {port: 53, protocol: UDP}
-        - {port: 53, protocol: TCP}
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except:
-              - 10.0.0.0/8
-              - 100.64.0.0/10
-              - 169.254.0.0/16
-              - 172.16.0.0/12
-              - 192.168.0.0/16
----
-# Leaves room for the other apps on the cluster
-apiVersion: v1
-kind: ResourceQuota
-metadata:
-  name: agent-work
-  namespace: agent-work
-spec:
-  hard:
-    pods: "20"
-    requests.cpu: "2"
-    limits.cpu: "6"
-    requests.memory: 4Gi
-    limits.memory: 8Gi
-    limits.ephemeral-storage: 40Gi
-    persistentvolumeclaims: "5"
-    requests.storage: 50Gi
----
-# For containers that don't say what they need. The quota refuses them otherwise
-apiVersion: v1
-kind: LimitRange
-metadata:
-  name: agent-work
-  namespace: agent-work
-spec:
-  limits:
-    - type: Container
-      defaultRequest: {cpu: 50m, memory: 128Mi}
-      default: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
----
-# What the settings above can't refuse
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: agent-work
-spec:
-  failurePolicy: Fail
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: [v1]
-        operations: [CREATE, UPDATE]
-        resources: [pods, services]
-  variables:
-    - name: isPod
-      expression: object.kind == 'Pod'
-  validations:
-    - expression: >-
-        variables.isPod || (object.spec.type == 'ClusterIP'
-        && size(object.spec.?externalIPs.orValue([])) == 0)
-      message: >-
-        Services here must be of type ClusterIP, with no externalIPs. The others open
-        a port to the home network, start a paid tunnel or take over an address.
-    - expression: >-
-        !variables.isPod || object.spec.?priorityClassName.orValue('') == ''
-      message: Pods here can't have a priority class. It could push other apps out.
-    # Kubernetes sets nodeName later, as an update
-    - expression: >-
-        !variables.isPod || request.operation != 'CREATE'
-        || object.spec.?nodeName.orValue('') == ''
-      message: Pods here can't choose a node by name. Use a nodeSelector.
-    - expression: >-
-        !variables.isPod || object.spec.?tolerations.orValue([]).all(t,
-        t.?key.orValue('') == 'arch' || t.?key.orValue('').startsWith('node.kubernetes.io/'))
-      message: >-
-        Pods here can only tolerate the "arch" taint. The others keep them off the
-        control plane and the inference node.
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: agent-work
-spec:
-  policyName: agent-work
-  validationActions: [Deny]
-  matchResources:
-    namespaceSelector:
-      matchLabels: {kubernetes.io/metadata.name: agent-work}

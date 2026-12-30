@@ -143,7 +143,9 @@ echo "$*" >> "$here/calls"
 case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
   "get endpointslices"*) echo "${API_ADDRESS-203.0.113.7}" ;;
-  "create -f - -o jsonpath"*) cat > /dev/null; echo "${AGENT_ALLOWED-false}" ;;
+  "create -f - -o jsonpath"*) 
+    # One answer for each question
+    sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
   *"pi-roam login --link"*)
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;

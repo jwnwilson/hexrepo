@@ -9,8 +9,11 @@ K3s on machines at the owner's home, managed with Rancher. The `kubectl` context
 
 **Inside OpenHands or Pi Roam on this cluster, `kubectl` can read, but only OpenHands can change anything, and only in the `agent-work` namespace.** It works without setup, and sees nodes and the namespaces in [agent-access](../../../projects/raspberry_kube/infra/agent-access/namespaces.yaml). Secrets, `pi-roam` and Rancher's namespaces are refused on purpose. Don't look for other credentials or a way round a refusal. To change something elsewhere, change the files, open a pull request, and say in it what the owner must run. If everything is refused, the owner has switched the access off.
 
-**To try something in `agent-work`** (OpenHands only), you don't need to ask first. Always pass `-n agent-work`. Limits you will meet, set in [work.yaml](../../../projects/raspberry_kube/infra/agent-access/work.yaml):
+**To try something in `agent-work`** (OpenHands only), you don't need to ask first. Always pass `-n agent-work`. Start from [example.yaml](../../../projects/raspberry_kube/infra/agent-access/example.yaml), because `kubectl run` and `kubectl create deployment` are refused. Limits you will meet, set in [limits](../../../projects/raspberry_kube/infra/agent-access/limits):
 
+- Every pod needs the example's `guard` as its first init container, unchanged, and every container must drop `NET_RAW`.
+- There are no volume claims. Use `emptyDir`, and expect to lose what is in it.
+- You can't delete a pod with `--force`. Use `--grace-period=1`.
 - Services must be `ClusterIP`, and there are no ingresses. To open an app, run `kubectl port-forward -n agent-work service/<name> 8101:<port>` and use `http://localhost:8101`. To show it to the owner, add `--address 0.0.0.0` and use a free port from 8101 to 8103: `SANDBOX_URLS` has their addresses.
 - Pods reach each other and the internet, but no other app on the cluster. All of them together get 8 GB of memory.
 - Images need arm64, unless the pod has the toleration and node selector for the x86 node. Private images from ECR don't work.

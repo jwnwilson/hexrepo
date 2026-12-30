@@ -1,0 +1,8 @@
+# Limits what runs in agent-work. `make agent-access-on` applies this before it gives
+# the agent any access, and `make agent-access-off` leaves it in place.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - pods.yaml

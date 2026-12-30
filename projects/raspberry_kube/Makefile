@@ -38,12 +38,7 @@ temporal-status:
 
 ## Let the agents read the cluster, and OpenHands' agent run things in agent-work. Asks first
 agent-access-on:
-	@# The comparison needs the namespace. Empty, it allows nothing
-	@kubectl get namespace agent-work > /dev/null 2>&1 || \
-		kubectl create namespace agent-work --save-config
-	@kubectl diff -k infra/agent-access; [ $$? -le 1 ]
-	@read -p "Type yes to apply this: " answer; [ "$$answer" = yes ]
-	kubectl apply -k infra/agent-access
+	@./scripts/agent-access-on.sh
 
 ## Take all of that away, at once. What runs in agent-work keeps running
 agent-access-off:
