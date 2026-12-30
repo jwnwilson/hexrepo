@@ -47,6 +47,10 @@ for (const [text, html] of [
   ['<table header-row="true">\n<tr>\n<td>Case</td>\n</tr>\n<tr color="red">\n<td><code>x</code></td>\n</tr>\n</table>', '<div tabindex="0"><table><thead><tr><th>Case</th></tr></thead><tbody><tr><td><code>x</code></td></tr></tbody></table></div>'],
   ['<mention url="user://1">Sam</mention>, <mention url="https://www.notion.so/a">Plan</mention>', '<p>Sam, <a href="https://www.notion.so/a">Plan</a></p>'],
   ['<file source="javascript:alert(1)">Notes</file>', "<p>Notes</p>"],
+  ["<table>\n<tr>\n<td>Use `` `</td>` ``</td>\n<td />\n<td><code></tr></code></td>\n<td>open\n</tr>\n</table>", '<div tabindex="0"><table><tbody><tr><td>Use <code>`&lt;/td&gt;`</code></td><td></td><td><code>&lt;/tr&gt;</code></td><td>open</td></tr></tbody></table></div>'],
+  ["<callout>\nuse \\</callout> here\n</callout>", "<div><div><p>use &lt;/callout&gt; here</p></div></div>"],
+  ["<toggle>\n<p />\n\nx\n</toggle>", "<details><summary></summary><div><p>x</p></div></details>"],
+  ['<mention url="user://1">__init__ &amp; co</mention>', "<p>__init__ &amp; co</p>"],
   ["```\n<callout>\n```", '<pre tabindex="0"><code>&lt;callout&gt;</code></pre>'],
   ["Use <address> and <code>, or \\<br>", "<p>Use &lt;address&gt; and &lt;code&gt;, or &lt;br&gt;</p>"],
 ]) {
@@ -60,11 +64,13 @@ test("draws Notion's dates", async () => {
   assert.match(prose.textContent, /15.* to .*16.* 09:30/);
 });
 
-test("tags that never end don't hold up the page", async () => {
-  const from = performance.now();
-  for (const tag of ["<callout>", "<code>", "<span>", '<b x="']) await drawn(tag.repeat(8_000));
-  assert.ok(performance.now() - from < 5_000);
-});
+for (const text of ["<callout>".repeat(8_000), "<code>".repeat(8_000), '<b x="'.repeat(8_000), "<b>".repeat(30_000) + "</b>", "<callout>\n".repeat(10_000) + "</callout>"]) {
+  test(`odd tags don't hold up the page: ${text.slice(0, 12)}`, async () => {
+    const from = performance.now();
+    await drawn(text);
+    assert.ok(performance.now() - from < 2_000);
+  });
+}
 
 test("shows a picture, or its name if it can't", async () => {
   const prose = await drawn("![A plan](https://example.com/a.png)");

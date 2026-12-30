@@ -2784,10 +2784,13 @@ var ATTRIBUTES = String.raw`(?:\s(?:"[^"]*"|[^"<>])*)?`;
 var opening = (names) => new RegExp(String.raw`^<(${names.join("|")})(${ATTRIBUTES})>`);
 var IS_INLINE = opening(INLINE);
 var IS_BLOCK = opening(BLOCK);
-var NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*<(?:${BLOCK.join("|")})[\s/>]`);
-var LITERAL = String.raw`(\x60{3,})[\s\S]*?\1|\x60[^\x60\n]*\x60|<code>[\s\S]*?</code>`;
-var CELL = new RegExp(String.raw`<(td|th)${ATTRIBUTES}>([\s\S]*?)</\1>`, "g");
-var ROW = new RegExp(String.raw`<tr${ATTRIBUTES}>([\s\S]*?)</tr>`, "g");
+var NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*(?:\n|(<(?:${BLOCK.join("|")})[\s/>]))`);
+var MAX_DEPTH = 50;
+var ESCAPED = String.raw`\\[\s\S]`;
+var FENCED = String.raw`(\x60{3,})[\s\S]*?\1`;
+var TICKED = String.raw`(?<!\x60)(\x60{1,2})(?!\x60)[^\n]*?[^\x60\n]\2(?!\x60)`;
+var LITERAL = `${ESCAPED}|${FENCED}|${TICKED}|<code>[\\s\\S]*?</code>`;
+var IS_EMPTY_LINE = /^<p\s*\/>$/;
 var attributesOf = (text) => Object.fromEntries([...text.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
 function tagAt(source, pattern) {
   const [start, name, inside = ""] = pattern.exec(source) ?? [];
@@ -2797,14 +2800,26 @@ function tagAt(source, pattern) {
   const end = endOf(source, start.length, name);
   return end && { ...tag, body: source.slice(start.length, end.from), raw: source.slice(0, end.to) };
 }
+function partsOf(source, names) {
+  const next = new RegExp(`<(${names})(${ATTRIBUTES})>`, "g");
+  const parts = [];
+  for (let found = next.exec(source); found; found = next.exec(source)) {
+    const from = next.lastIndex;
+    const isEmpty = found[2].endsWith("/");
+    const end = isEmpty ? { from, to: from } : endOf(source, from, found[1]) ?? { from: source.length, to: source.length };
+    parts.push(source.slice(from, end.from));
+    next.lastIndex = end.to;
+  }
+  return parts;
+}
 function endOf(source, from, name) {
-  if (!source.includes(`</${name}>`, from)) return void 0;
   const next = new RegExp(name === "code" ? "(</code>)" : `${LITERAL}|(</${name}>)|<${name}${ATTRIBUTES}>`, "g");
   next.lastIndex = from;
   let depth = 1;
   for (let found = next.exec(source); found; found = next.exec(source)) {
     if (found.at(-1)) depth -= 1;
     else if (found[0].startsWith(`<${name}`) && name !== "code" && !found[0].endsWith("/>")) depth += 1;
+    if (depth > MAX_DEPTH) return void 0;
     if (depth === 0) return { from: found.index, to: next.lastIndex };
   }
   return void 0;
@@ -2815,14 +2830,18 @@ var inline = {
   tokenizer(source) {
     const tag = tagAt(source, IS_INLINE);
     if (!tag) return void 0;
-    const isText = ["code", "equation"].includes(tag.name);
-    return { type: "notion", ...tag, tokens: isText ? [] : this.lexer.inlineTokens(tag.body) };
+    if (["code", "equation"].includes(tag.name)) return { type: "notion", ...tag, tokens: [] };
+    const tokens = tag.name === "mention" ? [{ type: "text", raw: tag.body, text: tag.body }] : this.lexer.inlineTokens(tag.body);
+    return { type: "notion", ...tag, tokens: tag.body ? tokens : [] };
   }
 };
 var block = {
   name: "notionBlock",
   level: "block",
-  start: (source) => NEXT_BLOCK.exec(source)?.index,
+  start: (source) => {
+    const found = NEXT_BLOCK.exec(source);
+    return found?.[1] ? found.index : void 0;
+  },
   tokenizer(source) {
     const margin = /^[ \t]*/.exec(source)[0];
     const tag = tagAt(source.slice(margin.length), IS_BLOCK);
@@ -2833,14 +2852,14 @@ var block = {
     const [title, ...rest] = tag.name === "toggle" ? tag.body.trim().split(/\n[ \t]*\n/) : [null, tag.body];
     return {
       ...token,
-      ...title !== null && { title: this.lexer.inlineTokens(title) },
+      ...title !== null && { title: this.lexer.inlineTokens(IS_EMPTY_LINE.test(title) ? "" : title) },
       tokens: this.lexer.blockTokens(rest.join("\n\n").trim(), [])
     };
   }
 };
 function tableOf({ body, attributes }, lexer) {
-  const rows = [...body.matchAll(ROW)].map(
-    ([, cells]) => [...cells.matchAll(CELL)].map(([, , text]) => ({ tokens: lexer.inlineTokens(text.trim()) }))
+  const rows = partsOf(body, "tr").map(
+    (row) => partsOf(row, "td|th").map((cell) => ({ tokens: lexer.inlineTokens(cell.trim()) }))
   );
   const hasHeader = attributes["header-row"] === "true";
   return { header: hasHeader ? rows[0] ?? [] : [], rows: hasHeader ? rows.slice(1) : rows };
