@@ -30,6 +30,8 @@ check() { # name, pattern
 check "message box" 'interactive-chat-box'
 # Its name is built from who sent the message
 check "agent messages" '\$\{[A-Za-z_$]+\}-message'
+check "settings link in the sidebar" 'backend-selector-settings-link'
+check "settings link in the narrow sidebar" 'collapsed-settings-link'
 check "Replies tab" 'registerConversationPanel'
 check "task board page" 'registerPage'
 check "following a conversation" 'watch needs a listener'
