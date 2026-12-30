@@ -45,6 +45,7 @@ CHANGED = "This task changed in Notion. Your text is still here."
 GONE = "This task was deleted, or is no longer in the {tool} view."
 REFUSED = "Notion refused this text. Edit it in Notion instead."
 UNAVAILABLE = "Notion can't be reached. Try again."
+NOT_SET_UP = "Notion isn't set up on this server."
 
 logger = logging.getLogger(__name__)
 

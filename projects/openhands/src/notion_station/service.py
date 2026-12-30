@@ -27,18 +27,21 @@ def setting(name: str) -> str:
     raise ServiceError(f"{name} is not set")
 
 
-@contextmanager
-def connect(token_path: Path) -> Iterator[tuple[Board, PullRequests]]:
+def notion_client(token: str, timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
     headers = {
-        "Authorization": f"Bearer {setting('NOTION_TOKEN')}",
+        "Authorization": f"Bearer {token}",
         "Notion-Version": notion.API_VERSION,
     }
+    return httpx.Client(base_url=notion.API_URL, headers=headers, timeout=timeout)
+
+
+@contextmanager
+def connect(token_path: Path) -> Iterator[tuple[Board, PullRequests]]:
+    token = setting("NOTION_TOKEN")
     database_id, view_id = setting("NOTION_DATABASE_ID"), setting("NOTION_VIEW_ID")
     repository = setting("TASK_REPOSITORY")
     with (
-        httpx.Client(
-            base_url=notion.API_URL, headers=headers, timeout=TIMEOUT_SECONDS
-        ) as board,
+        notion_client(token) as board,
         httpx.Client(base_url=github.API_URL, timeout=TIMEOUT_SECONDS) as pulls,
     ):
         yield (

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TextIO
 
 from notion_station.agents import Tool
-from notion_station.board import handle, problem
+from notion_station.board import NOT_SET_UP, handle, problem
 from notion_station.calls import NotFound, ServiceError
 from notion_station.service import check, connect, run_command, setting
 from notion_station.state import Store
@@ -27,7 +27,6 @@ TOKEN_PATH = Path("/run/harness/github-token")
 WORK_FOLDER = "/home/pi/projects/tasks"
 
 # The same words are in projects/pi_roam/image/notion-tasks
-NOT_SET_UP = "Notion isn't set up on this server."
 
 logger = logging.getLogger(__name__)
 
