@@ -103,6 +103,17 @@ Set a task to **Ready** and the server starts the agent on it. When a pull reque
    | Pull request | URL | |
    | Conversation | URL | |
 
+   What each status means, and who sets it:
+
+   | Status | Set by | Means |
+   |---|---|---|
+   | Draft | You | Not finished yet. The server ignores it |
+   | Ready | You | Start it. The server takes the first Ready task when nothing else is running |
+   | Building | Server | The agent is working on it. The task gets the conversation's link |
+   | Ready for you | Server | The agent opened a pull request. The task gets its link and the agent's last message |
+   | Blocked | Server | The agent couldn't finish, or the task couldn't be read. A comment says why |
+   | Done | You | You've dealt with the pull request. The server ignores it |
+
 2. Make **Draft** the default status, so a new task never starts by itself.
 3. Create an internal connection in the [Notion developer portal](https://www.notion.so/profile/integrations). Allow it to read and update content, and to read and insert comments. It needs no user information.
 4. Give the connection access to **Agent tasks** and nothing else.
