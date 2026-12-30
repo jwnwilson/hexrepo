@@ -27,6 +27,8 @@ REQUIRED = (
 NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID")
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
+# Whole addresses only, so a typo can't let in a whole domain
+EMAIL_ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 PRIVATE_FILE = 0o600
 PRIVATE_DIR = 0o700
 
@@ -58,6 +60,10 @@ def _notion_files(env: Mapping[str, str]) -> dict[str, str]:
         ("UI_HOST", env["UI_HOST"]),
     ]
     return {"notion.env": _env_file(pairs)}
+
+
+def split_emails(value: str) -> tuple[str, ...]:
+    return tuple(value.split(","))
 
 
 def _env_file(pairs: Iterable[tuple[str, str]]) -> str:
@@ -101,7 +107,9 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
                 "GITHUB_REPOSITORIES",
             )
         ),
-        "allowed-emails.txt": f"{env['ALLOWED_EMAIL']}\n",
+        "allowed-emails.txt": "".join(
+            f"{email}\n" for email in split_emails(env["ALLOWED_EMAIL"])
+        ),
         **_notion_files(env),
     }
 
@@ -115,6 +123,11 @@ def check(
     if unsafe := find_unsafe(required, env):
         raise SettingsError(
             f"Remove spaces, quotes, $, # or \\ in: {', '.join(unsafe)}"
+        )
+    if not all(map(EMAIL_ADDRESS.fullmatch, split_emails(env["ALLOWED_EMAIL"]))):
+        raise SettingsError(
+            f"ALLOWED_EMAIL in {env_file} must be full email addresses, "
+            "separated by commas without spaces"
         )
     if not app_key.is_file():
         raise SettingsError(f"Missing the GitHub App's private key: {APP_KEY_FILE}")

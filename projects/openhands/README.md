@@ -141,6 +141,23 @@ Git ignores these, so keep copies somewhere private, such as a password manager:
 | `infra/tf/terraform.tfstate` | Terraform's record of what it created. Without it, delete the server, firewall, SSH key and DNS record by hand before rebuilding |
 | `~/.ssh/id_ed25519` | Access to the server |
 
+## Give other people access
+
+Each install has its own list, so someone can have access to one and not the other.
+
+1. Add their Google address to `ALLOWED_EMAIL` in `.env.host`, or `.env.k3s` for the cluster. Use commas without spaces: `you@example.com,them@example.com`.
+2. Run `make deploy`, or `make k3s-deploy`. This restarts OpenHands and interrupts running conversations.
+
+To remove someone, delete their address and deploy again. They lose access straight away, even if they are logged in. They could have copied the Claude login or left something running through the agent, so if you no longer trust them, replace the login and rebuild too.
+
+**OpenHands has no separate users here.** Everyone on the list can:
+
+- read, change and delete every conversation
+- run commands as the agent, and read its GitHub token and Claude login
+- push branches and open pull requests on `GITHUB_REPOSITORIES`, but not merge to `main`
+
+A Claude plan is for its owner only, so use an Anthropic API key with a spending limit before you add anyone.
+
 ## Run it on K3s
 
 The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), at `https://agents-k3s.jwnwilson.co.uk`. It has its own conversations, key and Claude sign-in. Nothing is shared with the Hetzner server except the Auth0 application and the GitHub App.
@@ -200,7 +217,7 @@ To change `UI_HOST`, update the callback URL in Auth0 and run `make apply` first
 - The agent gets a GitHub token that lasts an hour and only covers `GITHUB_REPOSITORIES`. A root job renews it every 30 minutes.
 - The Notion token is in `/etc/harness` too. The service that uses it has its own user, and the agent can't read its files.
 - The server has no AWS credentials. Terraform uses your own AWS login, on your computer, to manage one DNS record.
-- The Auth0 login is the only thing between the internet and OpenHands, so turn on two-step verification for the Google account in `ALLOWED_EMAIL`.
+- The Auth0 login is the only thing between the internet and OpenHands, so turn on two-step verification for every Google account in `ALLOWED_EMAIL`.
 
 The agent does have internet access, and can read its own GitHub token and Claude login.
 
