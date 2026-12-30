@@ -9,7 +9,7 @@ ROLLOUT_TIMEOUT ?= 300s
 	tunnel-check tunnel-server tunnel-deploy tunnel-status \
 	traefik-deploy traefik-check traefik-status \
 	agent-access-on agent-access-off agent-access-verify \
-	dns-test dns-plan dns-apply
+	secret edge-plan edge-apply dns-plan dns-apply tf-test
 
 DNS_TF := terraform -chdir=infra/tf/aws/dns
 # Terraform can't read an `aws login` session itself
@@ -17,6 +17,17 @@ DNS_LOGIN = TF_VAR_ingress_ip=$$(./scripts/tunnel-address.sh) || exit 1; \
 	creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
 	export TF_VAR_ingress_ip; eval "$$creds"
+EDGE_TF := terraform -chdir=infra/tf/edge
+SSH_KEY ?= $(HOME)/.ssh/id_ed25519.pub
+# Passed by environment, so the token never appears in a command line
+EDGE_LOGIN = DIGITALOCEAN_TOKEN=$$(ENV_FILE=../raspberry_kube/.env.edge ../openhands/scripts/setting.sh DIGITALOCEAN_TOKEN) || exit 1; \
+	key=$$(ssh-keygen -E md5 -lf "$(SSH_KEY)") || exit 1; \
+	TF_VAR_ssh_key_fingerprint=$$(echo "$$key" | cut -d ' ' -f 2 | cut -d : -f 2-); \
+	creds=$$(aws configure export-credentials --format env) \
+	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
+	export DIGITALOCEAN_TOKEN TF_VAR_ssh_key_fingerprint; eval "$$creds"
+# The server Terraform made, unless you give another with IP=<address>
+SERVER = ip="$(IP)"; [ -n "$$ip" ] || ip=$$(./scripts/edge-address.sh) || exit 1
 
 ## Scale Temporal back up: DB first, then server/UI, then workers
 temporal-up:
@@ -40,18 +51,29 @@ temporal-status:
 tunnel-check:
 	./scripts/check-frp.sh
 
-## Install or update the tunnel on its server: make tunnel-server IP=<address>
-tunnel-server:
-	@[ -n "$(IP)" ] || { echo "Give the server's address: make $@ IP=<address>"; exit 1; }
-	ssh root@$(IP) 'rm -rf /root/frp-install'
-	scp -qr infra/frp/server root@$(IP):/root/frp-install
-	ssh root@$(IP) /root/frp-install/install.sh
+## Save the clipboard as a secret: make secret NAME=DIGITALOCEAN_TOKEN
+secret:
+	@[ -e .env.edge ] || (umask 077 && cp .env.edge.example .env.edge)
+	@ENV_FILE=../raspberry_kube/.env.edge ../openhands/scripts/save-setting.sh $(NAME)
 
-## Install or update the tunnel on the cluster: make tunnel-deploy IP=<address>
+## Show what edge-apply would change
+edge-plan:
+	@$(EDGE_LOGIN); $(EDGE_TF) init -input=false > /dev/null && $(EDGE_TF) plan
+
+## Create or change the tunnel's server and firewall. A new server costs money. Asks first
+edge-apply:
+	@$(EDGE_LOGIN); $(EDGE_TF) init -input=false > /dev/null && $(EDGE_TF) apply
+
+## Install or update the tunnel on its server. Add IP=<address> for one Terraform didn't make
+tunnel-server:
+	@$(SERVER); ssh root@$$ip 'rm -rf /root/frp-install' \
+	&& scp -qr infra/frp/server root@$$ip:/root/frp-install \
+	&& ssh root@$$ip /root/frp-install/install.sh
+
+## Install or update the tunnel on the cluster. Add IP=<address> for a server Terraform didn't make
 ## Add INGRESS=traefik or INGRESS=ingress-nginx to change who answers visitors
 tunnel-deploy:
-	@[ -n "$(IP)" ] || { echo "Give the server's address: make $@ IP=<address>"; exit 1; }
-	./scripts/deploy-frp.sh $(IP)
+	@$(SERVER); ./scripts/deploy-frp.sh $$ip
 
 ## Show the tunnel's client and its last messages
 tunnel-status:
@@ -84,15 +106,17 @@ agent-access-off:
 agent-access-verify:
 	@./scripts/agent-access-verify.sh
 
-## Test the DNS files. Needs no accounts
-dns-test:
+## Test the Terraform files. Needs no accounts
+tf-test:
 	$(DNS_TF) init -backend=false -input=false > /dev/null
 	$(DNS_TF) test
+	$(EDGE_TF) init -backend=false -input=false > /dev/null
+	$(EDGE_TF) test
 
 ## Show what dns-apply would change
 dns-plan:
 	@$(DNS_LOGIN); $(DNS_TF) init -reconfigure -input=false > /dev/null && $(DNS_TF) plan
 
-## Point *.k3s.jwnwilson.co.uk to the cluster's tunnel. Shows the changes and asks first
+## Point *.k3s.jwnwilson.co.uk and rancher.jwnwilson.co.uk to the cluster's tunnel. Shows the changes and asks first
 dns-apply:
 	@$(DNS_LOGIN); $(DNS_TF) init -reconfigure -input=false > /dev/null && $(DNS_TF) apply

@@ -2,7 +2,7 @@ terraform {
   required_version = ">= 1.9"
 
   # Separate from infra/tf, so removing one server can't affect the other.
-  # State stays in this folder and git ignores it. It holds no secrets.
+  # backend.tf has the state's place, because Pi Roam links to this file.
   required_providers {
     aws = {
       source  = "hashicorp/aws"

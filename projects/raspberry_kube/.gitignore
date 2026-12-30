@@ -1,0 +1,5 @@
+.env.edge*
+!.env.edge.example
+infra/**/*.tfstate*
+# The repo ignores lock files, but a rebuild should use the same providers
+!infra/tf/**/.terraform.lock.hcl
