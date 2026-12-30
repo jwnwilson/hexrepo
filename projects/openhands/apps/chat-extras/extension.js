@@ -58,3 +58,179 @@ export function conversationIdFrom(pathname) {
   const found = /^(?!.*\/shared\/).*\/conversations\/([0-9a-f-]+)(?:\/|$)/i.exec(pathname);
   return found ? found[1] : null;
 }
+
+const NAME = "chat-extras";
+const CHAT_BOX = '[data-testid="interactive-chat-box"]';
+const SEND_FAILED = "Couldn't send. Try again.";
+const STYLES = `
+[data-chat-extras="replies"] { display: flex; flex-wrap: wrap; gap: 8px; }
+${CHAT_BOX} > [data-chat-extras="replies"] { padding: 0 0 8px; }
+[data-chat-extras="panel"] { padding: 16px; color: var(--oh-muted, #a3b0c4); font-size: 14px; }
+[data-chat-extras="replies"] button {
+  max-width: 100%; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--oh-border, #3a4152); background: var(--oh-surface-raised, #2c313f);
+  color: var(--oh-foreground, #eef2f7); font: inherit; font-size: 14px; text-align: left;
+  overflow-wrap: anywhere;
+}
+[data-chat-extras="replies"] button:hover { background: var(--oh-interactive-hover, #363c4c); }
+[data-chat-extras="replies"] button:focus-visible { outline: 2px solid var(--oh-focus, #8ab4f8); }
+[data-chat-extras="replies"] button:disabled { cursor: not-allowed; opacity: 0.6; }
+[data-chat-extras="replies"] [role="alert"] {
+  flex-basis: 100%; margin: 0; color: var(--oh-danger, #ff8080); font-size: 14px;
+}`;
+
+const report = (message, error) => console.error(`${NAME}: ${message}`, error);
+
+function element(tag, properties = {}, ...children) {
+  const created = Object.assign(document.createElement(tag), properties);
+  created.append(...children);
+  return created;
+}
+
+/** Follows one conversation, and knows which replies to offer in it. */
+function followReplies(host, id, onChange) {
+  let state = { suggestions: [], status: null, isSending: false, error: null };
+  let isStopped = false;
+  const update = (changes) => {
+    state = { ...state, ...changes };
+    if (!isStopped) onChange();
+  };
+
+  const onItem = (item) => {
+    if (item.type === "status") {
+      update({ status: item.status });
+    } else if (item.type === "message") {
+      const suggestions = item.role === "agent" ? parseSuggestions(item.text) : [];
+      update({ suggestions, error: null });
+    }
+  };
+
+  const send = async (text) => {
+    if (state.isSending) return;
+    update({ isSending: true, error: null });
+    const offered = state.suggestions;
+    try {
+      await host.conversation.send(id, text);
+      // The answer may already be here, with replies of its own
+      const isAnswered = state.suggestions !== offered;
+      update({ isSending: false, ...(isAnswered ? {} : { suggestions: [] }) });
+    } catch (error) {
+      report("could not send a reply", error);
+      update({ isSending: false, error: SEND_FAILED });
+    }
+  };
+
+  let stopWatching = () => {};
+  try {
+    stopWatching = host.conversation.watch(id, onItem);
+  } catch (error) {
+    report("could not follow the conversation", error);
+  }
+  return {
+    id,
+    offered: () => (state.status === "idle" ? state : { ...state, suggestions: [] }),
+    send,
+    stop() {
+      isStopped = true;
+      stopWatching();
+    },
+  };
+}
+
+/** The buttons, or null when there is nothing to offer. */
+function drawReplies(replies) {
+  const { suggestions, isSending, error } = replies.offered();
+  if (suggestions.length === 0) return null;
+  const buttons = suggestions.map((text) =>
+    element("button", {
+      type: "button",
+      textContent: text,
+      disabled: isSending,
+      onclick: () => replies.send(text),
+    }),
+  );
+  const row = element("div", {}, ...buttons);
+  row.dataset.chatExtras = "replies";
+  if (error) {
+    const alert = element("p", { textContent: error });
+    alert.setAttribute("role", "alert");
+    row.append(alert);
+  }
+  return row;
+}
+
+export function activate(host) {
+  if (host.apiVersion !== "1") throw new Error(`${NAME} needs host API 1`);
+
+  const panels = new Set();
+  let replies = null;
+  let row = null;
+  let frame = null;
+
+  const drawPanel = ({ container, conversationId }) => {
+    const drawn = replies?.id === conversationId ? drawReplies(replies) : null;
+    const panel = element("div", {}, drawn ?? "No suggested replies.");
+    panel.dataset.chatExtras = "panel";
+    container.replaceChildren(panel);
+  };
+
+  const placeRow = () => {
+    const chatBox = document.querySelector(CHAT_BOX);
+    if (row && chatBox && row.parentElement !== chatBox) chatBox.prepend(row);
+  };
+
+  const draw = () => {
+    row?.remove();
+    row = replies ? drawReplies(replies) : null;
+    placeRow();
+    panels.forEach(drawPanel);
+  };
+
+  const sync = () => {
+    const id = conversationIdFrom(location.pathname);
+    if (id !== (replies?.id ?? null)) {
+      replies?.stop();
+      replies = null;
+      // Draws only once it is assigned: the history arrives while it starts
+      if (id) replies = followReplies(host, id, () => replies && draw());
+      draw();
+    }
+    placeRow();
+  };
+
+  const observer = new MutationObserver(() => {
+    frame ??= requestAnimationFrame(() => {
+      frame = null;
+      sync();
+    });
+  });
+
+  const styles = element("style", { textContent: STYLES });
+  styles.dataset.chatExtras = "styles";
+  document.head.append(styles);
+
+  const removePanel = host.registerConversationPanel?.({
+    id: "replies",
+    title: "Replies",
+    mount(panel) {
+      panels.add(panel);
+      drawPanel(panel);
+      return () => {
+        panels.delete(panel);
+        panel.container.replaceChildren();
+      };
+    },
+  });
+
+  sync();
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  return () => {
+    observer.disconnect();
+    if (frame !== null) cancelAnimationFrame(frame);
+    replies?.stop();
+    row?.remove();
+    styles.remove();
+    removePanel?.();
+  };
+}
