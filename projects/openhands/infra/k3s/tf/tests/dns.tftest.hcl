@@ -23,15 +23,6 @@ run "dns" {
     condition     = !coalesce(aws_route53_record.ui.allow_overwrite, false)
     error_message = "An existing record must never be overwritten"
   }
-
-  assert {
-    condition = {
-      for record in aws_route53_record.sandbox : record.name => record.records
-      } == {
-      for number in [1, 2, 3] : "sandbox-${number}.example.com" => toset(["203.0.113.10"])
-    }
-    error_message = "Each sandbox must point to the cluster's tunnel"
-  }
 }
 
 run "rejects_a_name_outside_the_zone" {

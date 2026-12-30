@@ -1,0 +1,1 @@
+../../../../openhands/infra/k3s/tf/tests/dns.tftest.hcl
