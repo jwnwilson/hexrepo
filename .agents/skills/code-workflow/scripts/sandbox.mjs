@@ -176,10 +176,13 @@ async function start(branch, { dir, api }) {
     await stop(record);
     fail(`${base} answers without a login, so the sandbox was stopped. Tell the owner.`);
   }
-  if (![302, 401, 403].includes(answer?.status)) {
+  // The cluster's network rules normally stop the agent from reaching its own
+  // address. "make k3s-verify" in projects/openhands checks the login from outside.
+  if (answer && ![302, 401, 403].includes(answer.status)) {
     await stop(record);
-    fail(`${base} doesn't lead to the login (${answer?.status ?? "no answer"}). Say so under **Not checked**.`);
+    fail(`${base} doesn't lead to the login (${answer.status}). Say so under **Not checked**.`);
   }
+  console.error(`Running on port ${port}. ${answer ? "The address asks for a login." : "The address can't be opened from in here, which is normal."}`);
   console.log(`${base}/?sandbox=${encodeURIComponent(branch)}`);
 }
 
