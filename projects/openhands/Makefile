@@ -187,8 +187,8 @@ k3s-notion-resume: k3s-notion-check
 		echo "Couldn't check for a Hetzner server, so nothing changed."; exit 1; }; \
 	if echo "$$outputs" | grep -q server_ip; then \
 		$(SSH) 'sudo rm -f $(NOTION_SWITCH)' && echo "Paused on the Hetzner server."; \
-	elif [ -f infra/tf/terraform.tfstate ]; then echo "Found no Hetzner server to pause."; \
-	else echo "This folder has no record of the Hetzner server (infra/tf/terraform.tfstate), so nothing changed."; exit 1; fi
+	elif [ -f infra/tf/terraform.tfstate ] || [ "$(HETZNER)" = none ]; then echo "Found no Hetzner server to pause."; \
+	else echo "This folder has no record of the Hetzner server (infra/tf/terraform.tfstate), so nothing changed. If you never had one, add HETZNER=none."; exit 1; fi
 	@kubectl $(IN_NOTION) -- touch $(NOTION_SWITCH)
 	@echo "On. The cluster checks Notion every 30 seconds."
 

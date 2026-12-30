@@ -209,7 +209,7 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 1. Follow [step 8](#8-start-tasks-from-notion-optional) until it says `make deploy`.
 2. Run `make k3s-setup`. It copies the Notion settings to `.env.k3s`.
 3. Run `make k3s-deploy`, then `make k3s-notion-check`.
-4. Run `make k3s-notion-resume`. It pauses the Hetzner server first, because only one may take tasks.
+4. Run `make k3s-notion-resume`. It pauses the Hetzner server first, because only one may take tasks. If you never had one, add `HETZNER=none`.
 
 To replace a setting later, use `ENV_FILE=.env.k3s make secret NAME=NOTION_TOKEN`, then deploy.
 
