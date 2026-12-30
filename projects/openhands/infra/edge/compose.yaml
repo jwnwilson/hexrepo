@@ -1,4 +1,5 @@
-# Public entry point: Traefik (HTTPS) -> oauth2-proxy (Auth0 login) -> OpenHands.
+# Public entry point: Traefik (HTTPS) -> oauth2-proxy (Auth0 login) -> OpenHands
+#                                     -> board-login (same login)  -> task board
 # Runs under root's Docker, which the agent cannot use.
 name: edge
 
@@ -26,11 +27,11 @@ services:
       - ./routes.yaml:/etc/traefik/routes.yaml:ro
       - certificates:/certificates
 
-  oauth2-proxy:
+  oauth2-proxy: &login
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
     network_mode: host
     restart: unless-stopped
-    environment:
+    environment: &login-settings
       OAUTH2_PROXY_HTTP_ADDRESS: 127.0.0.1:4180
       OAUTH2_PROXY_UPSTREAMS: http://127.0.0.1:8000
       OAUTH2_PROXY_REVERSE_PROXY: "true"
@@ -54,6 +55,22 @@ services:
       OAUTH2_PROXY_UPSTREAM_TIMEOUT: 10m
     volumes:
       - ${ALLOWED_EMAILS_FILE:-/etc/harness/allowed-emails.txt}:/etc/oauth2-proxy/allowed-emails.txt:ro
+
+  # Accepts the sign-in from oauth2-proxy. A second one, because each can only have
+  # one upstream when that is a socket, and the board must not have a port.
+  board-login:
+    <<: *login
+    # The user board-login, who owns the socket. install.sh creates it
+    user: "65532"
+    environment:
+      <<: *login-settings
+      OAUTH2_PROXY_HTTP_ADDRESS: 127.0.0.1:4181
+      OAUTH2_PROXY_UPSTREAMS: unix:///run/task-board/board.sock
+      OAUTH2_PROXY_API_ROUTES: ^/board-api/
+    volumes:
+      - ${ALLOWED_EMAILS_FILE:-/etc/harness/allowed-emails.txt}:/etc/oauth2-proxy/allowed-emails.txt:ro
+      # The folder, because a new socket replaces the file
+      - /run/task-board:/run/task-board
 
 volumes:
   certificates:

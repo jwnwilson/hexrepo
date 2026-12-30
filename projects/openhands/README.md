@@ -280,12 +280,13 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 
 ## Task board
 
-**Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. It runs only on the home cluster, and needs [the Notion settings](#8-start-tasks-from-notion-optional).
+**Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
 
 - **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task, choose its status and tap **Change status**. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
 - **Edit a task or reply to the agent:** click it. Your reply also appears as a comment in Notion.
 - Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
 - **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
+- **"This server is paused"** means that this server won't start your tasks. The other one may. Only one takes tasks at a time.
 - It can't approve or merge a pull request. Use the link in the task.
 - It uses OpenHands' own login, so a misbehaving agent could use it to change tasks or reply as you.
 
@@ -355,15 +356,16 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |
+| **Agent tasks** never appeared on Hetzner | Follow [step 8](#8-start-tasks-from-notion-optional). The deploy leaves it out until the Notion settings are saved |
 | **Agent tasks** is missing from the menu | Turn on the App in **Customize > Apps**, or deploy again |
-| The task board can't be reached | Run `make k3s-status` and look for the `board` pod |
+| The task board can't be reached | Run `make k3s-status` and look for the `board` pod. On Hetzner, run `make status` and `make logs`, and look for `task-board` |
 
 ## Where things are
 
 | Path | Purpose |
 |---|---|
 | `apps/chat-extras` | Images, suggested replies and the **Changes** tab |
-| `apps/task-board` | The task board's page. On the cluster only |
+| `apps/task-board` | The task board's page |
 | `infra/agent` | What Claude is told about replying in OpenHands |
 | `infra/tf` | Server, firewall and DNS record |
 | `infra/host` | Accounts, packages and services on the server |
@@ -372,5 +374,5 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job, agent choice, Apps installer and weekly skills review |
 | `src/notion_station` | Takes tasks from Notion to a merged pull request. [Pi Roam](../pi_roam/README.md) uses it too |
-| `src/task_board` | Answers the task board's page. Runs only on the cluster, in a pod of its own, because it holds the Notion token. |
+| `src/task_board` | Answers the task board's page. Runs apart from OpenHands, because it holds the Notion token: in a pod on the cluster, and as `task-board.service` on Hetzner |
 | `scripts` | What the `make` commands run |

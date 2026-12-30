@@ -230,3 +230,27 @@ def test_a_broken_request_is_not_an_outage(folder: Path) -> None:
     answer = ask(folder, do="read", id=id_of(1)[:-1])
 
     assert answer["error"] == "invalid"
+
+
+def test_settings_can_come_from_systemd(
+    tmp_path: Path, tokens: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in SETTINGS.items():
+        monkeypatch.setenv(name, value)
+
+    assert "ok" in ask(tmp_path, do="list")
+    assert tokens == ["secret-1"]
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"),
+    [
+        ({"LISTEN_FDS": "1"}, {"fd": 3}),
+        ({}, {"host": "0.0.0.0", "port": 8010}),
+    ],
+    ids=["hetzner", "cluster"],
+)
+def test_opens_no_port_when_systemd_gives_it_a_socket(
+    environment: dict[str, str], expected: dict[str, Any]
+) -> None:
+    assert main.listener(environment) == expected

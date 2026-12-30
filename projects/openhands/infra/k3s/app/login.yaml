@@ -8,7 +8,7 @@ spec:
     - {port: 4180, targetPort: http}
 ---
 # Runs on a Raspberry Pi, away from the agent. Settings match infra/edge,
-# except for the task board, which only the cluster has.
+# where the task board has a login of its own.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

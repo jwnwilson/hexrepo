@@ -25,6 +25,7 @@ needs_login() { [[ $(status_of "$1") =~ ^(302|401|403)$ ]]; }
 is_closed() { ! nc -z -G 3 -w 3 "$server_ip" "$1"; }
 # Negated on the server, so a lost connection fails the check
 agent_cannot() { on_server "! sudo -u agent $1"; }
+ask_board='curl -fsS -m 20 -o /dev/null --unix-socket /run/task-board/board.sock http://board/board-api/health'
 only_expected_ports() {
   local open
   open=$(nmap -Pn -p- --min-rate 2000 --open -oG - "$server_ip" | grep -oE '[0-9]+/open' | sort -u | tr '\n' ' ')
@@ -39,10 +40,10 @@ for _ in {1..12}; do
 done
 
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
-for path in / /api/settings /api/automation/v1 /vscode/ /sockets; do
+for path in / /api/settings /api/automation/v1 /vscode/ /sockets /board-api/ask; do
   check "$path needs login" needs_login "$path"
 done
-for port in 80 3001 4180 8000 18000 18001; do
+for port in 80 3001 4180 4181 8000 18000 18001; do
   check "port $port is closed" is_closed "$port"
 done
 if command -v nmap > /dev/null; then
@@ -59,6 +60,12 @@ check "agent has its own Docker" on_server sudo -u agent DOCKER_HOST=unix:///run
 check "agent cannot read the server's secrets" agent_cannot "ls /etc/harness"
 check "agent cannot read the Notion service's records" agent_cannot "ls /var/lib/private"
 check "Notion service has not failed" on_server "! systemctl is-failed --quiet notion-station"
+if on_server sudo test -f /etc/harness/notion.env; then
+  check "task board is running" on_server "sudo $ask_board"
+else
+  echo "skip  task board (Notion is not set up)"
+fi
+check "agent cannot reach the task board" agent_cannot "$ask_board"
 check "agent cannot use root's Docker" agent_cannot "docker -H unix:///var/run/docker.sock ps"
 check "agent cannot become root" agent_cannot "sudo -n true"
 

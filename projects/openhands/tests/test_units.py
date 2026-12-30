@@ -99,6 +99,69 @@ def test_notion_service_does_nothing_until_it_is_set_up(
     assert station["Unit"]["ConditionPathExists"] == "/etc/harness/notion.env"
 
 
+def test_the_board_shares_only_the_notion_services_user() -> None:
+    """Only that user can see whether the service is switched on."""
+    service = load_unit("task-board.service")["Service"]
+
+    assert service["DynamicUser"] == "yes"
+    # systemd gives a service without a User the name of its unit
+    assert service["User"] == service["StateDirectory"] == "notion-station"
+    assert service["StateDirectoryMode"] == "0700"
+    assert "SupplementaryGroups" not in service
+    # Never the agent's key or the login's secrets
+    assert service["EnvironmentFile"] == "/etc/harness/notion.env"
+
+
+@pytest.mark.parametrize("unit", ["task-board.socket", "task-board.service"])
+def test_there_is_no_board_without_notion(unit: str) -> None:
+    assert load_unit(unit)["Unit"]["ConditionPathExists"] == "/etc/harness/notion.env"
+
+
+def test_the_board_starts_at_boot() -> None:
+    assert load_unit("task-board.socket")["Install"]["WantedBy"] == "sockets.target"
+
+
+@pytest.mark.parametrize("has_notion", [True, False])
+def test_a_deploy_restarts_the_board_with_the_new_settings(
+    tmp_path: Path, has_notion: bool
+) -> None:
+    install = (HOST_DIR / "install.sh").read_text()
+    if has_notion:
+        (tmp_path / "notion.env").touch()
+    functions = re.findall(
+        r"^(?:start_task_board|install_apps)\(\) \{.*?^\}",
+        install.replace("/etc/harness/notion.env", str(tmp_path / "notion.env")),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert len(functions) == 2
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "id() { true; }",
+            'systemctl() { echo "systemctl $*"; }',
+            'systemd-run() { echo "apps ${*: -2}"; }',
+            *functions,
+            "start_task_board",
+            "install_apps",
+        ]
+    )
+
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    # Together, or a request in between starts the service again, and then systemd
+    # refuses to start the socket
+    assert lines[:2] == [
+        "systemctl stop task-board.socket task-board.service",
+        "systemctl enable --now task-board.socket",
+    ]
+    apps = "chat-extras task-board" if has_notion else "harness.canvas_app chat-extras"
+    assert lines[-1] == f"apps {apps}"
+
+
 def test_notion_is_checked_every_30_seconds() -> None:
     timer = load_unit("notion-station.timer")
 
@@ -129,10 +192,11 @@ def test_a_failed_app_install_does_not_stop_the_server_install() -> None:
     deploy = (HOST_DIR.parents[1] / "scripts/deploy.sh").read_text()
 
     assert "cp -R apps infra src" in deploy
-    assert re.search(r"-m harness\.canvas_app \|\|\n +echo .*not installed", install)
+    assert re.search(r"-m harness\.canvas_app .*\|\|\n +echo .*not installed", install)
+    assert re.search(r"  start_task_board \|\|\n +echo .*did not start", install)
     # Restarting OpenHands comes first, because the App is sent to it
     restart = install.index("systemctl restart agent-canvas.service")
-    assert restart < install.index("harness.canvas_app")
+    assert restart < install.rindex("install_apps")
 
 
 def test_the_two_installs_review_the_skills_on_different_days() -> None:

@@ -1,0 +1,13 @@
+[Unit]
+Description=Where the login passes on requests for the task board
+ConditionPathExists=/etc/harness/notion.env
+
+[Socket]
+ListenStream=/run/task-board/board.sock
+# Not a port, because the agent runs on this machine and could open one. Only the
+# container board-login in infra/edge/compose.yaml runs as this user.
+SocketUser=board-login
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

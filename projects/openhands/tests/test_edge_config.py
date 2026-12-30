@@ -5,10 +5,13 @@ from typing import Any
 
 import pytest
 import yaml
+from test_units import HOST_DIR, load_unit
 
 EDGE_DIR = Path(__file__).resolve().parents[1] / "infra" / "edge"
 LOGIN_URL = "http://127.0.0.1:4180"
 CANVAS_URL = "http://127.0.0.1:8000"
+BOARD_LOGIN_URL = "http://127.0.0.1:4181"
+BOARD_SOCKET = Path("/run/task-board/board.sock")
 
 
 @pytest.fixture(scope="module")
@@ -25,6 +28,11 @@ def traefik(services: dict[str, Any]) -> list[str]:
 @pytest.fixture(scope="module")
 def login(services: dict[str, Any]) -> dict[str, str]:
     return dict(services["oauth2-proxy"]["environment"])
+
+
+@pytest.fixture(scope="module")
+def board_login(services: dict[str, Any]) -> dict[str, str]:
+    return dict(services["board-login"]["environment"])
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +60,46 @@ def test_every_route_goes_through_login(routes: dict[str, Any]) -> None:
         for server in service["loadBalancer"]["servers"]
     }
 
-    assert backends == {LOGIN_URL}
+    assert backends == {LOGIN_URL, BOARD_LOGIN_URL}
+
+
+def test_only_the_boards_own_paths_go_to_its_login(routes: dict[str, Any]) -> None:
+    rules = {r["service"]: r["rule"] for r in routes["routers"].values()}
+    host = 'Host(`{{ env "UI_HOST" }}`)'
+
+    assert rules == {
+        "login": host,
+        "board-login": f"{host} && PathPrefix(`/board-api/`)",
+    }
+
+
+def test_the_board_has_the_same_login_as_openhands(
+    login: dict[str, str], board_login: dict[str, str]
+) -> None:
+    """One sign-in opens both, and neither lets in anyone the other wouldn't."""
+    own = {
+        "OAUTH2_PROXY_HTTP_ADDRESS": "127.0.0.1:4181",
+        "OAUTH2_PROXY_UPSTREAMS": f"unix://{BOARD_SOCKET}",
+        "OAUTH2_PROXY_API_ROUTES": "^/board-api/",
+    }
+
+    assert board_login == {**login, **own}
+
+
+def test_only_the_boards_login_can_open_its_socket(services: dict[str, Any]) -> None:
+    """The agent runs on this machine too, so an open port would let it in."""
+    socket = load_unit("task-board.socket")["Socket"]
+    folder = str(BOARD_SOCKET.parent)
+    mounts = {name: str(service["volumes"]) for name, service in services.items()}
+
+    assert socket["ListenStream"] == str(BOARD_SOCKET)
+    assert socket["SocketMode"] == "0600"
+    # So that the socket's owner and the container's user can't drift apart
+    install = (HOST_DIR / "install.sh").read_text()
+    user = services["board-login"]["user"]
+    assert f"\nBOARD_LOGIN_UID={user}\n" in install
+    assert f'--uid "$BOARD_LOGIN_UID" {socket["SocketUser"]}\n' in install
+    assert [name for name in mounts if folder in mounts[name]] == ["board-login"]
 
 
 def test_login_forwards_only_to_canvas(login: dict[str, str]) -> None:

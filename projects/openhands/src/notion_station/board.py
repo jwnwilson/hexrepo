@@ -39,7 +39,7 @@ REPLY_HINTS: dict[str, str] = {
     Status.TO_DO: "The agent gets this when it starts.",
 }
 NO_REPLY = "Set the status to To Do to start the agent."
-PAUSED = "Paused. No task will start."
+PAUSED = "This server is paused. It won't start any tasks."
 
 CHANGED = "This task changed in Notion. Your text is still here."
 NOT_MOVED = "This task changed in Notion, so it wasn't moved. Try again."
