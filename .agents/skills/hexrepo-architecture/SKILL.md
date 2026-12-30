@@ -103,7 +103,7 @@ A new backend project also needs:
 ```bash
 cd projects/fastapi_admin
 docker compose -p mytask up -d db      # aipet_be also needs redis
-until docker compose -p mytask exec -T db pg_isready -q -h 127.0.0.1; do sleep 1; done
+docker compose -p mytask exec -T db timeout 60 sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
 uv sync --all-extras --all-groups
 uv run pytest                          # aipet_be: IS_TESTING=true uv run pytest
 make lint                              # fixes files as well as checking them
