@@ -31,6 +31,41 @@ test("draws what people write in tasks", async () => {
   assert.equal(prose.querySelector("pre").textContent, "a < b");
 });
 
+/** In the format of Notion's own reference. */
+const outline = (node) => node.innerHTML.replaceAll(/ (?:class|target|rel)="[^"]*"/g, "");
+
+for (const [text, html] of [
+  ["Run <code>make a_b < *c*</code> now", "<p>Run <code>make a_b &lt; *c*</code> now</p>"],
+  ["One<br />two<br>three", "<p>One<br>two<br>three</p>"],
+  ['<span color="red">Red <u>and **bold**</u></span>', "<p>Red <u>and <strong>bold</strong></u></p>"],
+  ["<b> a </b><i>b</i><s>c</s>", "<p><strong> a </strong><em>b</em><del>c</del></p>"],
+  ["Before\n<h2 color=\"blue\">Plan</h2>\n<p />\nAfter", "<p>Before</p><h4>Plan</h4><p>After</p>"],
+  ['<callout icon="💡" color="blue_bg">\nA **tip**\n\n- one\n</callout>', "<div><span>💡</span><div><p>A <strong>tip</strong></p><ul><li>one</li></ul></div></div>"],
+  ['<toggle heading="h2">\nMore\n\n<toggle>\nDeep\n\n`</toggle>`\n</toggle>\n</toggle>', "<details><summary>More</summary><div><details><summary>Deep</summary><div><p><code>&lt;/toggle&gt;</code></p></div></details></div></details>"],
+  ['<ol type="a">\n<li color="red">\nx\n</li>\n</ol>', '<ol type="a"><li><p>x</p></li></ol>'],
+  ['<columns><column ratio="50">\nA\n</column><column>\nB\n</column></columns>', "<div><div><p>A</p></div><div><p>B</p></div></div>"],
+  ['<table header-row="true">\n<tr>\n<td>Case</td>\n</tr>\n<tr color="red">\n<td><code>x</code></td>\n</tr>\n</table>', '<div tabindex="0"><table><thead><tr><th>Case</th></tr></thead><tbody><tr><td><code>x</code></td></tr></tbody></table></div>'],
+  ['<mention url="user://1">Sam</mention>, <mention url="https://www.notion.so/a">Plan</mention>', '<p>Sam, <a href="https://www.notion.so/a">Plan</a></p>'],
+  ['<file source="javascript:alert(1)">Notes</file>', "<p>Notes</p>"],
+  ["```\n<callout>\n```", '<pre tabindex="0"><code>&lt;callout&gt;</code></pre>'],
+  ["Use <address> and <code>, or \\<br>", "<p>Use &lt;address&gt; and &lt;code&gt;, or &lt;br&gt;</p>"],
+]) {
+  test(`draws Notion's ${JSON.stringify(text).slice(0, 60)}`, async () => {
+    assert.equal(outline(await drawn(text)), html);
+  });
+}
+
+test("draws Notion's dates", async () => {
+  const prose = await drawn('<date start="2027-01-15" end="2027-01-16" end-time="09:30" />');
+  assert.match(prose.textContent, /15.* to .*16.* 09:30/);
+});
+
+test("tags that never end don't hold up the page", async () => {
+  const from = performance.now();
+  for (const tag of ["<callout>", "<code>", "<span>", '<b x="']) await drawn(tag.repeat(8_000));
+  assert.ok(performance.now() - from < 5_000);
+});
+
 test("shows a picture, or its name if it can't", async () => {
   const prose = await drawn("![A plan](https://example.com/a.png)");
   const image = prose.querySelector("a > img");
@@ -49,6 +84,10 @@ for (const text of [
   "![x](javascript:alert(1))",
   "![x](http://home.example/pixel.png)",
   "<javascript:alert(1)>",
+  '<image source="javascript:alert(1)">x</image>',
+  '<span onclick="alert(1)">x</span>',
+  '<mention url="javascript:alert(1)">x</mention>',
+  '<callout icon="<img src=x onerror=alert(1)>">x</callout>',
   '[x](https://example.com/"onmouseover="alert(1))',
 ]) {
   test(`never runs or loads ${text}`, async () => {
@@ -69,6 +108,8 @@ for (const host of ["openhands.test", "a.openhands.test"]) {
 
     assert.equal(prose.querySelector("img"), null);
     assert.equal(prose.querySelector("a").textContent, "x");
+    const tag = await drawn(`<image source="https://${host}/oauth2/sign_out">x</image>`);
+    assert.equal(tag.querySelector("img"), null);
   });
 }
 

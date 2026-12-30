@@ -1,11 +1,18 @@
 // Markdown as elements. It comes from Notion and from agents, so nothing in it may
 // become HTML: the parser only names the parts, and every element is made here.
 
-import { Lexer } from "marked";
+import { Marked } from "marked";
 
+import { drawNotion } from "./draw-notion.js";
 import { element, newTab } from "./dom.js";
+import { NOTION_TAGS } from "./notion-tags.js";
 
-const OPTIONS = { gfm: true, breaks: true }; // Notion ends a paragraph with one new line
+const parser = new Marked({
+  gfm: true,
+  breaks: true, // Notion ends a paragraph with one new line
+  extensions: NOTION_TAGS,
+  tokenizer: { html: () => undefined }, // Or a line with a tag would hide the markdown in it
+});
 const IS_WEB = /^https?:\/\//i;
 const IS_SAFE_IMAGE = /^https:\/\//i;
 const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": "\u00a0" };
@@ -19,7 +26,7 @@ export function drawMarkdown(text) {
 /** The parser gives up on very deep nesting. Then the text shows as it was typed. */
 function drawOrShow(text) {
   try {
-    return drawAll(new Lexer(OPTIONS).lex(text));
+    return drawAll(parser.lexer(text));
   } catch (error) {
     console.warn("Can't draw this markdown", error);
     return [element("p", { textContent: text })];
@@ -48,6 +55,7 @@ const KINDS = {
   table: drawTable,
   link: drawLink,
   image: drawImage,
+  notion: (token) => drawNotion(token, { all: drawAll, image: drawImage, table: drawTable }),
   text: ({ text, tokens }) => (tokens ? drawAll(tokens) : [decode(text)]),
 };
 
@@ -68,7 +76,7 @@ function drawTable({ header, rows }) {
   const table = element(
     "table",
     {},
-    element("thead", {}, row("th")(header)),
+    ...(header.length > 0 ? [element("thead", {}, row("th")(header))] : []),
     element("tbody", {}, ...rows.map(row("td"))),
   );
   return [element("div", { className: "wide", tabIndex: 0 }, table)];

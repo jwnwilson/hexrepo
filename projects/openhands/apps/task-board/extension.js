@@ -2696,9 +2696,167 @@ var Mi = $.parseInline;
 var Hi = j.parse;
 var Di = q.lex;
 
-// src/markdown.js
-var OPTIONS = { gfm: true, breaks: true };
+// src/draw-notion.js
 var IS_WEB = /^https?:\/\//i;
+var IS_EMOJI = /\p{Extended_Pictographic}/u;
+var AS = { b: "strong", i: "em", s: "del", u: "u", ul: "ul", ol: "ol", quote: "blockquote" };
+function drawNotion({ name, attributes, body, tokens, title, header, rows }, draw2) {
+  const inside = () => draw2.all(tokens);
+  switch (name) {
+    case "code":
+    case "equation":
+      return [element("code", { textContent: body })];
+    case "br":
+      return [element("br")];
+    case "b":
+    case "i":
+    case "s":
+    case "u":
+    case "ul":
+    case "quote":
+      return [element(AS[name], {}, ...inside())];
+    case "ol":
+      return [element("ol", { type: { a: "a", i: "i" }[attributes.type] ?? "1" }, ...inside())];
+    case "li":
+      return [element("li", {}, ...inside())];
+    case "todo":
+      return [element("div", { className: "todo" }, checkbox(attributes.checked === "true"), element("div", {}, ...inside()))];
+    case "span":
+      return inside();
+    case "p":
+      return tokens.length > 0 ? [element("p", {}, ...inside())] : [];
+    case "h1":
+    case "h2":
+    case "h3":
+    case "h4":
+      return [element(`h${Number(name[1]) + 2}`, {}, ...inside())];
+    case "callout":
+      return [drawCallout(attributes.icon, inside())];
+    case "toggle":
+      return [element("details", {}, element("summary", {}, ...draw2.all(title)), element("div", { className: "nested" }, ...inside()))];
+    case "columns":
+      return [element("div", { className: "side-by-side" }, ...inside())];
+    case "table":
+      return draw2.table({ header, rows });
+    case "image":
+      return draw2.image({ href: attributes.source ?? "", text: body });
+    case "date":
+      return [dateOf(attributes)];
+    case "table-of-contents":
+      return [];
+    case "custom-block":
+    case "unknown":
+      return [quiet("(Only shown in Notion)")];
+    default:
+      return "source" in attributes || "url" in attributes ? drawReference(name, attributes, inside()) : drawBox(inside());
+  }
+}
+var checkbox = (checked) => element("input", { type: "checkbox", checked, disabled: true });
+var drawBox = (nodes) => [element("div", { className: "nested" }, ...nodes)];
+function drawCallout(icon = "", nodes) {
+  const picture = IS_EMOJI.test(icon) ? [element("span", { textContent: icon })] : [];
+  return element("div", { className: "callout" }, ...picture, element("div", { className: "nested" }, ...nodes));
+}
+function drawReference(name, { source, url }, nodes) {
+  if (name.startsWith("synced-block") || name.startsWith("meeting-notes")) return drawBox(nodes);
+  const address2 = [url, source].find((one) => IS_WEB.test(one ?? ""));
+  const words = nodes.length > 0 ? nodes : [address2 ?? `(${name.replaceAll(/[-_]/g, " ")})`];
+  return address2 ? [newTab(address2, "", ...words)] : words;
+}
+function dateOf({ start = "", end, "start-time": startTime, "end-time": endTime }) {
+  const from = [dayOf(start), startTime].filter(Boolean).join(" ");
+  const to = [end && end !== start ? dayOf(end) : "", endTime].filter(Boolean).join(" ");
+  return to ? `${from} to ${to}` : from;
+}
+function dayOf(text) {
+  const day = /* @__PURE__ */ new Date(`${text}T00:00:00Z`);
+  return Number.isNaN(day.getTime()) ? text : day.toLocaleDateString([], { dateStyle: "long", timeZone: "UTC" });
+}
+
+// src/notion-tags.js
+var BOXES = ["callout", "toggle", "quote", "ul", "ol", "li", "todo", "columns", "column", "tabs", "tab", "mail", "synced-block", "synced-block-reference", "meeting-notes", "meeting-notes-section-notes", "meeting-notes-section-summary", "meeting-notes-section-transcript"];
+var LINES = ["p", "h1", "h2", "h3", "h4"];
+var REFERENCES = ["file", "pdf", "audio", "video", "bookmark", "embed", "page", "folder", "database", "external_object_instance", "mention", "link-preview", "unknown"];
+var MARKS = ["b", "i", "s", "u", "span"];
+var INLINE = [...MARKS, ...REFERENCES, "code", "br", "date", "image", "equation", "table-of-contents", "custom-block"];
+var BLOCK = [...BOXES, ...LINES, "table"];
+var ATTRIBUTES = String.raw`(?:\s(?:"[^"]*"|[^"<>])*)?`;
+var opening = (names) => new RegExp(String.raw`^<(${names.join("|")})(${ATTRIBUTES})>`);
+var IS_INLINE = opening(INLINE);
+var IS_BLOCK = opening(BLOCK);
+var NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*<(?:${BLOCK.join("|")})[\s/>]`);
+var LITERAL = String.raw`(\x60{3,})[\s\S]*?\1|\x60[^\x60\n]*\x60|<code>[\s\S]*?</code>`;
+var CELL = new RegExp(String.raw`<(td|th)${ATTRIBUTES}>([\s\S]*?)</\1>`, "g");
+var ROW = new RegExp(String.raw`<tr${ATTRIBUTES}>([\s\S]*?)</tr>`, "g");
+var attributesOf = (text) => Object.fromEntries([...text.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+function tagAt(source, pattern) {
+  const [start, name, inside = ""] = pattern.exec(source) ?? [];
+  if (!start) return void 0;
+  const tag = { name, attributes: attributesOf(inside), body: "", raw: start };
+  if (inside.endsWith("/") || name === "br") return tag;
+  const end = endOf(source, start.length, name);
+  return end && { ...tag, body: source.slice(start.length, end.from), raw: source.slice(0, end.to) };
+}
+function endOf(source, from, name) {
+  if (!source.includes(`</${name}>`, from)) return void 0;
+  const next = new RegExp(name === "code" ? "(</code>)" : `${LITERAL}|(</${name}>)|<${name}${ATTRIBUTES}>`, "g");
+  next.lastIndex = from;
+  let depth = 1;
+  for (let found = next.exec(source); found; found = next.exec(source)) {
+    if (found.at(-1)) depth -= 1;
+    else if (found[0].startsWith(`<${name}`) && name !== "code" && !found[0].endsWith("/>")) depth += 1;
+    if (depth === 0) return { from: found.index, to: next.lastIndex };
+  }
+  return void 0;
+}
+var inline = {
+  name: "notionInline",
+  level: "inline",
+  tokenizer(source) {
+    const tag = tagAt(source, IS_INLINE);
+    if (!tag) return void 0;
+    const isText = ["code", "equation"].includes(tag.name);
+    return { type: "notion", ...tag, tokens: isText ? [] : this.lexer.inlineTokens(tag.body) };
+  }
+};
+var block = {
+  name: "notionBlock",
+  level: "block",
+  start: (source) => NEXT_BLOCK.exec(source)?.index,
+  tokenizer(source) {
+    const margin = /^[ \t]*/.exec(source)[0];
+    const tag = tagAt(source.slice(margin.length), IS_BLOCK);
+    if (!tag) return void 0;
+    const token = { type: "notion", ...tag, raw: margin + tag.raw };
+    if (tag.name === "table") return { ...token, ...tableOf(tag, this.lexer) };
+    if (LINES.includes(tag.name)) return { ...token, tokens: this.lexer.inlineTokens(tag.body.trim()) };
+    const [title, ...rest] = tag.name === "toggle" ? tag.body.trim().split(/\n[ \t]*\n/) : [null, tag.body];
+    return {
+      ...token,
+      ...title !== null && { title: this.lexer.inlineTokens(title) },
+      tokens: this.lexer.blockTokens(rest.join("\n\n").trim(), [])
+    };
+  }
+};
+function tableOf({ body, attributes }, lexer) {
+  const rows = [...body.matchAll(ROW)].map(
+    ([, cells]) => [...cells.matchAll(CELL)].map(([, , text]) => ({ tokens: lexer.inlineTokens(text.trim()) }))
+  );
+  const hasHeader = attributes["header-row"] === "true";
+  return { header: hasHeader ? rows[0] ?? [] : [], rows: hasHeader ? rows.slice(1) : rows };
+}
+var NOTION_TAGS = [inline, block];
+
+// src/markdown.js
+var parser = new De({
+  gfm: true,
+  breaks: true,
+  // Notion ends a paragraph with one new line
+  extensions: NOTION_TAGS,
+  tokenizer: { html: () => void 0 }
+  // Or a line with a tag would hide the markdown in it
+});
+var IS_WEB2 = /^https?:\/\//i;
 var IS_SAFE_IMAGE = /^https:\/\//i;
 var ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
 var decode = (text) => text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (found) => ENTITIES[found]);
@@ -2707,7 +2865,7 @@ function drawMarkdown(text) {
 }
 function drawOrShow(text) {
   try {
-    return drawAll(new q(OPTIONS).lex(text));
+    return drawAll(parser.lexer(text));
   } catch (error) {
     console.warn("Can't draw this markdown", error);
     return [element("p", { textContent: text })];
@@ -2734,6 +2892,7 @@ var KINDS = {
   table: drawTable,
   link: drawLink,
   image: drawImage,
+  notion: (token) => drawNotion(token, { all: drawAll, image: drawImage, table: drawTable }),
   text: ({ text, tokens }) => tokens ? drawAll(tokens) : [decode(text)]
 };
 function draw(token) {
@@ -2749,13 +2908,13 @@ function drawTable({ header, rows }) {
   const table = element(
     "table",
     {},
-    element("thead", {}, row("th")(header)),
+    ...header.length > 0 ? [element("thead", {}, row("th")(header))] : [],
     element("tbody", {}, ...rows.map(row("td")))
   );
   return [element("div", { className: "wide", tabIndex: 0 }, table)];
 }
 function drawLink({ href, tokens }) {
-  if (!IS_WEB.test(href)) return drawAll(tokens);
+  if (!IS_WEB2.test(href)) return drawAll(tokens);
   return [newTab(href, "", ...drawAll(tokens))];
 }
 function isOurs(href) {
@@ -3236,7 +3395,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board :is(p, div, dl):empty { display: none; }
 .task-board a { color: var(--strong); text-underline-offset: 3px; text-decoration: underline; text-decoration-color: var(--edge); }
 .task-board a:hover { text-decoration-color: currentColor; }
-.task-board :is(a, input, textarea, button, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
+.task-board :is(a, input, textarea, button, summary, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
 .task-board .quiet { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
 .task-board .trouble { padding: 0.75rem 1rem; border-radius: 8px; background: color-mix(in srgb, var(--oh-danger, #e76a5e) 16%, transparent); overflow-wrap: anywhere; }
 
@@ -3407,6 +3566,18 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board .written hr { width: 100%; margin: 0.25rem 0; border: 0; border-top: 1px solid var(--line); }
 .task-board .written a:has(img) { justify-self: start; display: inline-block; }
 .task-board .written img { display: block; max-width: 100%; max-height: 26rem; border: 1px solid var(--line); border-radius: 8px; }
+/* Notion's own blocks */
+.task-board .written .nested { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.75rem; }
+.task-board .written :is(li, .nested) > :is(ul, ol) { margin-block: 0.25rem; }
+.task-board .written .callout { display: flex; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: 8px; background: var(--hover); }
+.task-board .written .callout > .nested { flex: 1; }
+.task-board .mine .written code, .task-board .written .callout code { background: var(--ground); }
+.task-board .written .todo { display: flex; gap: 0.25rem; }
+.task-board .written .todo input { flex: none; margin-top: 0.25rem; }
+.task-board .written summary { width: fit-content; color: var(--strong); font-weight: 500; cursor: pointer; }
+.task-board .written summary::marker { color: var(--muted); }
+.task-board .written details > .nested { margin-top: 0.5rem; padding-left: 1.125rem; }
+.task-board .written .side-by-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0.75rem 1.5rem; }
 .task-board .wide { overflow-x: auto; }
 .task-board .written table { border-collapse: collapse; font-size: 0.875rem; }
 .task-board .written :is(th, td) { padding: 0.375rem 1rem 0.375rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
