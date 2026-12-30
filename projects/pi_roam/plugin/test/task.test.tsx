@@ -145,6 +145,7 @@ it("shows both versions when the task changed", async () => {
 
 	const conflict = await page.screen.findByRole("region", { name: "The new version:" });
 	assert.match(conflict.textContent, /Their words/);
+	assert.equal(page.screen.getAllByRole("alert").length, 1);
 	assert.equal((await box(page, "Description")).value, "It is too tall. Mine");
 	assert.equal((await button(page, "Save")).disabled, true);
 
@@ -230,4 +231,59 @@ it("does not let an older refresh undo a change", async () => {
 	server.answers.read = () => held<unknown>().promise;
 	await pause(20);
 	assert.equal(status.value, "Soon");
+});
+
+it("sends the same words again as a new reply once I retype them", async () => {
+	const page = await componentPage({ as: "owner" });
+	const server = standIn({ read: () => ({ ok: TASK }), reply: () => LOST });
+	show(page, server, EVERY_MS);
+	await page.user.type(await box(page, "Reply"), "Yes");
+	await page.user.click(await button(page, "Send"));
+	await waitFor(() => assert.equal(server.askedFor("reply").length, 1));
+
+	// It did arrive, and the agent asked something else
+	server.answers.read = () => task({ messages: [...TASK.messages, message("m3", "Agent", "And this?")] });
+	await page.screen.findByText("And this?");
+	await page.user.clear(await box(page, "Reply"));
+	await page.user.type(await box(page, "Reply"), "Yes");
+	await page.user.click(await button(page, "Send"));
+	await waitFor(() => assert.equal(server.askedFor("reply").length, 2));
+	assert.deepEqual(server.askedFor("reply")[1], { id: "a", text: "Yes", after: "m3" });
+});
+
+it("still knows what it is sending after I leave and come back", async () => {
+	const page = await componentPage({ as: "owner" });
+	const answer = held<unknown>();
+	const server = standIn({ list: () => ({ ok: BOARD }), read: () => ({ ok: TASK }), reply: () => answer.promise });
+	show(page, server);
+	await page.user.type(await box(page, "Reply"), "One");
+	await page.user.click(await button(page, "Send"));
+	show(page, server, LONG_MS, null);
+	await page.screen.findByRole("region", { name: "Ideas" });
+	show(page, server);
+
+	assert.equal((await button(page, "Send")).disabled, true);
+	assert.equal((await box(page, "Reply")).readOnly, true);
+	server.answers.read = () => task({ messages: [...TASK.messages, message("m2", "You", "It arrived")] });
+	answer.resolve(server.answers.read(undefined as never));
+	await page.screen.findByText("It arrived");
+	assert.equal((await box(page, "Reply")).value, "");
+	assert.equal(server.askedFor("reply").length, 1);
+});
+
+it("does not call my own half-saved words someone else's", async () => {
+	const page = await componentPage({ as: "owner" });
+	const server = standIn({ read: () => ({ ok: TASK }), save: () => LOST });
+	show(page, server, EVERY_MS);
+	await page.user.type(await box(page, "Title"), "!");
+	await page.user.type(await box(page, "Description"), " Mine");
+	await page.user.click(await button(page, "Save"));
+	await page.screen.findByRole("alert");
+
+	// Notion took the description, but not the title
+	server.answers.read = () => task({ text: "It is too tall. Mine", version: "v2", status: "Soon" });
+	const status = await page.screen.findByRole<HTMLSelectElement>("combobox", { name: "Status" });
+	await waitFor(() => assert.equal(status.value, "Soon"));
+	assert.equal(page.screen.queryByRole("region", { name: "The new version:" }), null);
+	assert.equal((await button(page, "Save")).disabled, false);
 });

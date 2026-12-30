@@ -30,7 +30,7 @@ COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
     ("Backlog", (Status.BACKLOG,), Status.BACKLOG),
     ("Done", (Status.DONE,), Status.DONE),
 )
-SOON = "The agent carries on within a minute."
+SOON = "The agent carries on within a minute, unless it's busy or tasks are paused."
 REPLY_HINTS: dict[str, str] = {
     Status.BLOCKED: SOON,
     Status.IN_REVIEW: SOON,

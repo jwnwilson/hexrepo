@@ -1,11 +1,20 @@
 // One task: its words, its messages, and a reply to the agent.
 import { Button, Field, Heading, Input, Link, Text, TextArea } from "@earendil-works/elanor-react";
 import { homePath, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import styles from "./board.module.css";
 import { type Calls, Trouble } from "./board-app.tsx";
 import { type Answer, BoardApp, type Message, type TaskDetail } from "./contract.ts";
-import { changesOf, type Draft, Drafts, isOutdated, isUntouched, withoutEdit, withoutReply } from "./drafts.ts";
+import {
+	changesOf,
+	type Draft,
+	Drafts,
+	isOutdated,
+	isUntouched,
+	Sendings,
+	withoutEdit,
+	withoutReply,
+} from "./drafts.ts";
 import { messages } from "./messages.ts";
 import { usePolled } from "./polling.ts";
 
@@ -15,22 +24,24 @@ type SetDraft = (change: (draft: Draft) => Draft) => void;
 export function TaskView({ id, calls, everyMs }: TaskViewProps) {
 	const { t } = useMessages(messages);
 	const polled = usePolled(() => calls.read(id), everyMs);
-	const { value: task, at, problem } = polled;
+	const { value: task, at, problem, refresh } = polled;
 	const [draft, setDraft] = usePageSlot(Drafts, id);
-	const [isBusy, setBusy] = useState(false);
-	const [refusal, setRefusal] = useState("");
+	const [{ isBusy, refusal }, setSending] = usePageSlot(Sendings, id);
+	const [wasBusy] = useState(isBusy);
+	useEffect(() => {
+		// The view that sent it has closed, so this one doesn't get the answer
+		if (wasBusy && !isBusy) void refresh();
+	}, [wasBusy, isBusy, refresh]);
 
 	/** Shows the task as it is after a change, or why there was none. */
 	const run = async (ask: () => Promise<Answer<"task">>) => {
-		setBusy(true);
-		setRefusal("");
+		setSending({ isBusy: true, refusal: "" });
 		const answer = await polled.change(ask);
-		if ("ok" in answer) polled.show(answer.ok);
-		else {
-			if (answer.task !== undefined) polled.show(answer.task);
-			setRefusal(answer.message);
-		}
-		setBusy(false);
+		const now = "ok" in answer ? answer.ok : answer.task;
+		if (now !== undefined) polled.show(now);
+		// Words that clash get an explanation of their own
+		const isClash = now !== undefined && changesOf(draft, now) !== null && isOutdated(draft, now);
+		setSending({ isBusy: false, refusal: "ok" in answer || isClash ? "" : answer.message });
 		return answer;
 	};
 
@@ -84,7 +95,7 @@ function Words({ task, draft, setDraft, isBusy, calls, run }: PartProps) {
 		let answer = await send(version);
 		// The service may only have moved the task on
 		const newer = "error" in answer ? answer.task : undefined;
-		if (newer !== undefined && !isOutdated({ base }, newer)) answer = await send(newer.version);
+		if (newer !== undefined && !isOutdated({ ...draft, base }, newer)) answer = await send(newer.version);
 		if ("ok" in answer) setDraft(withoutEdit);
 	};
 
@@ -194,7 +205,7 @@ function ReplyBox({ task, draft, setDraft, isBusy, calls, run }: PartProps) {
 	const text = draft.reply ?? "";
 
 	const send = async () => {
-		// The same place for every try, so that the rules can tell whether an earlier one arrived
+		// The same place for every try with the same words, so that the rules can tell whether an earlier one arrived
 		const after = draft.after === undefined ? (task.messages.at(-1)?.id ?? null) : draft.after;
 		setDraft((last) => ({ ...last, after }));
 		const answer = await run(() => calls.reply({ id: task.id, text, after }));
@@ -209,7 +220,7 @@ function ReplyBox({ task, draft, setDraft, isBusy, calls, run }: PartProps) {
 					value={text}
 					disabled={!isOpen}
 					readOnly={isBusy}
-					onValueChange={(reply) => setDraft((last) => ({ ...last, reply }))}
+					onValueChange={(reply) => setDraft((last) => ({ ...withoutReply(last), reply }))}
 				/>
 			</Field.Root>
 			<Text className={styles.quiet}>{hint}</Text>
