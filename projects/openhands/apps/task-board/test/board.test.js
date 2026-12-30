@@ -207,6 +207,26 @@ test("a move that worked stays, even if the refresh after it fails", async () =>
   assert.deepEqual(columns()[0], ["Needs you", []]);
 });
 
+test("doesn't move a task with unsaved changes", async () => {
+  await world.open("t1");
+  world.type("Description", "Pick B");
+  await world.open();
+  drag("dragstart", column("Needs you").querySelector("a"));
+  drag("drop", column("To Do"));
+  await settle();
+
+  // To Do would start an agent on the old text
+  assert.deepEqual(world.of("move"), []);
+  assert.match(world.find('[role="alert"]').textContent, /unsaved changes\. Open it and save them first\./);
+});
+
+test("says that it is loading", async () => {
+  world.answers.list = later().promise;
+  await world.open();
+
+  assert.match(world.text(), /Loading tasks…/);
+});
+
 test("moves one card at a time", async () => {
   await world.open();
   world.answers.move = later().promise;

@@ -118,7 +118,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
    | Conversation | URL |
 
 2. Make **To Do** the default status.
-3. Add a view called **For agents**, with the filter **Status is not Backlog**. The server only sees tasks in this view.
+3. Add a view called **For agents**, without a filter on Status. The server and the [task board](#task-board) only see tasks in this view. No agent starts a task in **Backlog**.
 4. Create an internal connection in the [Notion developer portal](https://www.notion.so/profile/integrations). Allow it to read and update content, and to read and insert comments. It needs no user information.
 5. Give the connection access to **Agent tasks** and nothing else.
 6. Copy its token, then run `make secret NAME=NOTION_TOKEN`.
@@ -285,6 +285,7 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task, choose its status and tap **Change status**. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
 - **Edit a task or reply to the agent:** click it. Your reply also appears as a comment in Notion.
 - Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
+- **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
 - It can't approve or merge a pull request. Use the link in the task.
 - It uses OpenHands' own login, so a misbehaving agent could use it to change tasks or reply as you.
 

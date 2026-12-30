@@ -9,6 +9,7 @@ const MAX_TITLE = 200; // As in board.py
 const MAX_REPLY = 1900;
 const NOT_REACHED = "The task board can't be reached. Try again.";
 const SIGNED_OUT = "signedOut";
+const UNSAVED = "This task has unsaved changes. Open it and save them first.";
 const EMPTY = {};
 
 // The request to the server
@@ -55,8 +56,8 @@ function keepFresh(load, draw, loaded) {
   const loadOnce = async () => {
     const before = changes;
     const answer = await load();
-    // From before a change, so it could undo it on the page
-    if (before !== changes) return;
+    // From before a change, or for a page that was left, so it could undo something newer
+    if (isStopped || before !== changes) return;
     if ("ok" in answer) show(answer.ok);
     else set({ ...shown, trouble: answer });
   };
@@ -158,7 +159,7 @@ function drawTrouble(trouble, at) {
 
 // The board
 
-function openBoard(root, navigate) {
+function openBoard(root, memory, navigate) {
   let dragged = null;
   let moving = null;
   let refusal = null;
@@ -198,8 +199,11 @@ function openBoard(root, navigate) {
   };
   const drop = (column) => {
     const card = dragged;
+    // Or To Do would start an agent on the old text
+    const isUnsaved = Boolean(memory.get(card.id)?.draft.base);
+    if (isUnsaved) refusal = problem("unsaved", UNSAVED);
     drag(null);
-    move(card, column);
+    if (!isUnsaved) move(card, column);
   };
   const drawColumns = drawer(columns, (list, now) =>
     columnsNow(list, now).map((column) => drawColumn(column, { navigate, accepts, drag, drop })),
@@ -226,6 +230,7 @@ function openBoard(root, navigate) {
       refusal = unlessSignedOut(refusal);
     },
   );
+  fresh.draw();
   return fresh.stop;
 }
 
@@ -364,6 +369,7 @@ function openTask(root, id, memory, navigate) {
     if (task) fresh.show(task);
     else fresh.draw();
   };
+  fresh.draw();
   return () => {
     fresh.stop();
     // The next page sets its own
@@ -517,7 +523,11 @@ function replyOf({ kept, setDraft, send }) {
   const hint = element("p", { className: "quiet" });
   const button = element("button", { type: "button", className: "primary", textContent: "Send" });
 
-  box.addEventListener("input", () => setDraft({ ...withoutReply(kept.draft), reply: box.value }));
+  box.addEventListener("input", () => {
+    const { reply = "", after } = kept.draft;
+    const isSame = box.value.trim() === reply.trim();
+    setDraft({ ...withoutReply(kept.draft), reply: box.value, ...(isSame && { after }) });
+  });
   button.addEventListener("click", () => {
     // The same for every try with the same words, so that the server can tell
     // whether an earlier one arrived
@@ -588,7 +598,7 @@ export function activate(host) {
     document.head.append(styles);
     container.append(root);
     const id = path.replaceAll("/", "");
-    const stop = id ? openTask(root, id, memory, navigate) : openBoard(root, navigate);
+    const stop = id ? openTask(root, id, memory, navigate) : openBoard(root, memory, navigate);
     return () => {
       stop();
       styles.remove();

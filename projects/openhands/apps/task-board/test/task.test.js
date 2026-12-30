@@ -309,3 +309,41 @@ test("gives up on a request that never ends", async () => {
 
   assert.ok(world.sentTo.signal instanceof AbortSignal);
 });
+
+test("a late read of a page I left doesn't touch what I typed since", async () => {
+  const old = later();
+  world.answers.read = old.promise;
+  await pass(15_000);
+  world.answers.read = { ok: { ...TASK, title: "B", version: "v2" } };
+  await world.open("");
+  await world.open("t1");
+  world.type("Title", TASK.title);
+  old.answer({ ok: TASK });
+  await settle();
+  await world.open("");
+  await world.open("t1");
+
+  assert.equal(world.field("Title").value, TASK.title);
+  assert.equal(world.button("Save").disabled, false);
+});
+
+test("says that it is loading", async () => {
+  world.answers.read = later().promise;
+  await world.open("t2");
+
+  assert.match(world.text(), /Loading the task…/);
+});
+
+test("a second try with only another space says the same as the first", async () => {
+  world.type("Reply", "Use B");
+  world.answers.reply = DOWN;
+  await world.click("Send");
+  world.answers.read = { ok: { ...TASK, messages: [...TASK.messages, reply("Use B")] } };
+  await pass(15_000);
+  world.type("Reply", "Use B ");
+  await world.click("Send");
+  world.type("Reply", "Use C");
+  await world.click("Send");
+
+  assert.deepEqual(world.of("reply").map(({ after }) => after), ["c1", "c1", "c2"]);
+});
