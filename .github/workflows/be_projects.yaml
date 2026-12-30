@@ -4,6 +4,9 @@
 name: Backend Projects Test & Deploy
 
 on:
+  # Deploys main even if nothing changed, for example to use a new secret.
+  # Still waits for approval. On any other branch it only runs the tests.
+  workflow_dispatch:
   push:
     branches: [ main ]
     paths:

@@ -148,6 +148,27 @@ class CommandTest(unittest.TestCase):
         outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
         self.assertEqual(json.loads(outputs["test_projects"]), ["projects/monitor"])
 
+    def test_a_manual_deploy_selects_only_the_deployed_projects(self) -> None:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--deployed"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        selected = {name: json.loads(found) for name, found in outputs.items()}
+        self.assertEqual(
+            selected,
+            {
+                "test_projects": ["projects/aipet_be"],
+                "deploy_projects": ["projects/aipet_be"],
+                "test_libs": [],
+                "changed_libs": [],
+                "terraform_roots": [],
+            },
+        )
+
     def test_fails_when_the_commits_cannot_be_compared(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run(

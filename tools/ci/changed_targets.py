@@ -1,6 +1,7 @@
 """Lists what CI must test, deploy and validate for a change.
 
 Usage, from the root of the repo: python3 tools/ci/changed_targets.py HEAD^1 HEAD
+For a manual deploy, which doesn't need a change: changed_targets.py --deployed
 Prints one `name=<JSON list>` line per list, ready for $GITHUB_OUTPUT.
 Uses only the standard library, so CI needn't install anything to run it.
 """
@@ -107,6 +108,17 @@ def find_targets(root: Path, changed: list[str]) -> dict[str, list[str]]:
     }
 
 
+def deployed_targets() -> dict[str, list[str]]:
+    """Every project CI deploys, whether or not it changed."""
+    return {
+        "test_projects": list(DEPLOYED_PROJECTS),
+        "deploy_projects": list(DEPLOYED_PROJECTS),
+        "test_libs": [],
+        "changed_libs": [],
+        "terraform_roots": [],
+    }
+
+
 def changed_files(base: str, head: str) -> list[str]:
     # Without --no-renames, moving a file out of a folder would hide the change
     command = ["git", "diff", "--name-only", "--no-renames", "-z", base, head]
@@ -115,9 +127,13 @@ def changed_files(base: str, head: str) -> list[str]:
 
 
 def main() -> None:
-    if len(sys.argv) != 3:
-        sys.exit("Usage: changed_targets.py <base commit> <head commit>")
-    targets = find_targets(Path.cwd(), changed_files(sys.argv[1], sys.argv[2]))
+    arguments = sys.argv[1:]
+    if arguments == ["--deployed"]:
+        targets = deployed_targets()
+    elif len(arguments) == 2:
+        targets = find_targets(Path.cwd(), changed_files(*arguments))
+    else:
+        sys.exit("Usage: changed_targets.py <base commit> <head commit> | --deployed")
     for name, folders in targets.items():
         print(f"{name}={json.dumps(folders)}")
 
