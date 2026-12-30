@@ -91,6 +91,24 @@ def _decode(content: str) -> State:
     )
 
 
+def write_whole(path: Path, content: str, mode: int = 0o600) -> None:
+    """Replaces the file in one step, so a crash never leaves half of it."""
+    temporary: Path | None = None
+    try:
+        descriptor, name = tempfile.mkstemp(dir=path.parent)
+        temporary = Path(name)
+        with os.fdopen(descriptor, "w") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary.chmod(mode)
+        temporary.replace(path)
+    except OSError as error:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+        raise StateError(f"Cannot save {path}: {type(error).__name__}") from None
+
+
 class Store:
     def __init__(self, folder: Path) -> None:
         self._file = folder / "state.json"
@@ -110,19 +128,4 @@ class Store:
             ) from None
 
     def save(self, state: State) -> None:
-        """Replace the file in one step, so a crash never leaves half of it."""
-        temporary: Path | None = None
-        try:
-            descriptor, name = tempfile.mkstemp(dir=self._file.parent)
-            temporary = Path(name)
-            with os.fdopen(descriptor, "w") as file:
-                file.write(_encode(state))
-                file.flush()
-                os.fsync(file.fileno())
-            temporary.replace(self._file)
-        except OSError as error:
-            if temporary:
-                temporary.unlink(missing_ok=True)
-            raise StateError(
-                f"Cannot save {self._file}: {type(error).__name__}"
-            ) from None
+        write_whole(self._file, _encode(state))

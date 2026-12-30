@@ -192,8 +192,18 @@ def test_openhands_enforces_its_key(canvas: Manifest) -> None:
     }
 
 
-def test_page_never_contains_the_key(manifests: list[Manifest]) -> None:
-    assert "AGENT_CANVAS_ALLOW_LAN_SESSION_KEY" not in str(manifests)
+def test_page_with_the_key_is_kept_from_the_agents_containers(
+    canvas: Manifest,
+) -> None:
+    """New browsers get the key from the page, so nothing else may load it."""
+    allowed = {"name": "AGENT_CANVAS_ALLOW_LAN_SESSION_KEY", "value": "true"}
+    assert allowed in container(canvas, "canvas")["env"]
+
+    docker = container(canvas, "docker")
+    pod_address = {"fieldRef": {"fieldPath": "status.podIP"}}
+    assert {"name": "POD_IP", "valueFrom": pod_address} in docker["env"]
+    # Ahead of the real one in the image's PATH
+    assert mounts(docker)["/usr/local/sbin/dockerd"] == "docker-start"
 
 
 def test_everything_is_blocked_unless_allowed(manifests: list[Manifest]) -> None:
@@ -375,7 +385,11 @@ def test_the_board_gets_only_the_notion_settings_and_the_switch(
 ) -> None:
     (item,) = containers(board)
     outside = {v["name"]: v for v in board["volumes"] if "configMap" not in v}
-    state = next(m for m in item["volumeMounts"] if m["name"] == "state")
+    folders = {
+        m["subPath"]: m.get("readOnly", False)
+        for m in item["volumeMounts"]
+        if m["name"] == "state"
+    }
 
     assert "envFrom" not in item
     assert not any("valueFrom" in e for e in item["env"])
@@ -387,10 +401,33 @@ def test_the_board_gets_only_the_notion_settings_and_the_switch(
         },
         "state": {
             "name": "state",
-            "persistentVolumeClaim": {"claimName": "state-canvas-0", "readOnly": True},
+            "persistentVolumeClaim": {"claimName": "state-canvas-0"},
         },
     }
-    assert (state["subPath"], state["readOnly"]) == ("notion-station", True)
+    # It may only write down which view the owner chose, not switch the service on
+    assert folders == {"notion-station": True, "notion-view": False}
+
+
+def test_the_notion_service_reads_the_view_chosen_on_the_board(
+    canvas: Manifest, board: Manifest
+) -> None:
+    station, (item,) = container(canvas, "notion-station"), containers(board)
+
+    def view_folder(each: Manifest) -> Manifest:
+        (mount,) = [
+            m for m in each["volumeMounts"] if m.get("subPath") == "notion-view"
+        ]
+        env = {e["name"]: e.get("value") for e in each["env"]}
+        assert mount["mountPath"] == env["VIEW_DIRECTORY"]
+        found: Manifest = mount
+        return found
+
+    assert view_folder(station)["readOnly"] is True
+    assert "readOnly" not in view_folder(item)
+    # The file is for the owner and the group
+    groups = {c["securityContext"]["runAsGroup"] for c in (station, item)}
+    assert len(groups) == 1
+    assert "notion-view" not in str(container(canvas, "canvas"))
 
 
 def test_services_can_read_the_secrets_they_get(

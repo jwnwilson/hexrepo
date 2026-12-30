@@ -5,6 +5,7 @@ import { type Answer, TaskBoard } from "./contract.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { answerQuestion, sessionFor } from "./sessions.ts";
+import { isThisMachine, serveSignIn } from "./sign-in.ts";
 import { serveStore } from "./store.ts";
 
 const PASS_EVERY_MS = 30_000;
@@ -12,11 +13,13 @@ const COMMAND = ["notion-tasks", "pass"];
 const BOARD_COMMAND = ["notion-tasks", "board"];
 const BOARD_LIMIT_MS = 30_000;
 const SETTINGS = "/etc/roam-notion/NOTION_TOKEN";
+const OWNER_FILE = "/etc/roam-key/OWNER_EMAIL";
 
 const log = (line: string) => console.log(`${new Date().toISOString()} Agent tasks: ${line}`);
 
 export default defineFacet((host) => {
 	serveStore(host);
+	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
 	const ask = boardRunner(BOARD_COMMAND, { limitMs: BOARD_LIMIT_MS, log });
 	host.serve(
 		TaskBoard,

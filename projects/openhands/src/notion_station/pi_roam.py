@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import TextIO
 
 from notion_station.agents import Tool
-from notion_station.board import NOT_SET_UP, handle, problem
+from notion_station.board import NOT_SET_UP, VIEW_UNKNOWN, handle, problem
 from notion_station.calls import NotFound, ServiceError
-from notion_station.service import check, connect, run_command, setting
-from notion_station.state import Store
+from notion_station.service import check, connect, run_command, setting, view_choice
+from notion_station.state import StateError, Store
 from notion_station.station import Station
 
 NAME = "Pi Roam"
@@ -111,10 +111,14 @@ def _answer_board() -> int:
         with connect(TOKEN_PATH) as (board, _):
             store = Store(Path(setting("STATE_DIRECTORY")))
             now = datetime.now(UTC)
-            answer = handle(request, board, store.is_switched_on, now, NAME)
+            save_view = view_choice(setting("NOTION_VIEW_ID")).save
+            answer = handle(request, board, store.is_switched_on, now, NAME, save_view)
     except ServiceError as error:
         logger.error("%s", error)
         answer = problem("unavailable", NOT_SET_UP)
+    except StateError as error:
+        logger.error("%s", error)
+        answer = problem("unavailable", VIEW_UNKNOWN)
     print(json.dumps(answer), flush=True)
     return 0
 

@@ -11,7 +11,18 @@ from uuid import UUID
 
 import httpx
 
+from notion_station.attributes import (
+    ARCHIVED,
+    CONVERSATION,
+    PULL_REQUEST,
+    STATUS,
+    Attribute,
+    attributes,
+    tag_columns,
+    tags,
+)
 from notion_station.calls import BadRequest, NotFound, ServiceError, call
+from notion_station.markdown import plain, safe_link, to_markdown
 from notion_station.prompts import split_comment
 from notion_station.rules import Comment, Task
 
@@ -21,11 +32,13 @@ API_VERSION = "2026-12-01"
 # may count double
 MAX_TEXT = 1900
 OWNER_NAME = "Owner (board)"  # On what the owner writes in our own task board
-STATUS = "Status"
-PULL_REQUEST = "Pull request"
-CONVERSATION = "Conversation"
 MAX_DONE = 10  # The latest ones are enough for a task board
-COLUMN_TYPES = {STATUS: "status", PULL_REQUEST: "url", CONVERSATION: "url"}
+MAX_ARCHIVED = 50
+COLUMN_TYPES = {
+    STATUS: "status",
+    PULL_REQUEST: "url",
+    CONVERSATION: "url",
+}
 
 
 class Status(StrEnum):
@@ -39,6 +52,10 @@ class Status(StrEnum):
 
 CLOSED = (Status.BACKLOG, Status.DONE)
 WAITING = (Status.BLOCKED, Status.IN_REVIEW)  # For the owner
+
+
+class ViewGone(ServiceError):
+    """The view was deleted, or the connection may not open it."""
 
 
 class PageGone(ServiceError):
@@ -55,6 +72,16 @@ class Page:
     edited_at: datetime
     pull_request: str | None
     conversation: str | None
+    link: str | None
+    is_archived: bool | None  # None if the board has no column for it
+    tags: tuple[str, ...]
+    attributes: tuple[Attribute, ...]
+
+
+@dataclass(frozen=True)
+class View:
+    name: str
+    link: str | None
 
 
 @dataclass(frozen=True)
@@ -69,10 +96,7 @@ class Message:
     is_ours: bool
     written_at: datetime
     parts: tuple[Part, ...]
-
-
-def _plain(rich_text: Any) -> str:
-    return "".join(part["plain_text"] for part in rich_text).strip()
+    markdown: str
 
 
 def _conversation_id(link: str | None) -> str | None:
@@ -87,7 +111,7 @@ def _conversation_id(link: str | None) -> str | None:
 
 def _title(columns: Any) -> str:
     title = next(column for column in columns.values() if column["type"] == "title")
-    return _plain(title["title"])
+    return plain(title["title"])
 
 
 def _status(columns: Any) -> str:
@@ -95,8 +119,19 @@ def _status(columns: Any) -> str:
     return status["name"] if status else ""
 
 
-def _safe_link(link: str | None) -> str | None:
-    return link if link and link.startswith("https://") else None
+def _has_archive(columns: Any) -> bool:
+    return bool(columns.get(ARCHIVED, {}).get("type") == "checkbox")
+
+
+def _archive_rules(columns: Any, *, is_archived: bool) -> list[Any]:
+    """Notion refuses a rule about a column that doesn't exist."""
+    if not _has_archive(columns):
+        return []
+    return [{"property": ARCHIVED, "checkbox": {"equals": is_archived}}]
+
+
+def _status_rule(rule: str, status: Status) -> Any:
+    return {"property": STATUS, "status": {rule: status}}
 
 
 def _page(page: Any) -> Page:
@@ -106,8 +141,12 @@ def _page(page: Any) -> Page:
         title=_title(columns),
         status=_status(columns),
         edited_at=datetime.fromisoformat(page["last_edited_time"]),
-        pull_request=_safe_link(columns[PULL_REQUEST]["url"]),
-        conversation=_safe_link(columns[CONVERSATION]["url"]),
+        pull_request=safe_link(columns[PULL_REQUEST]["url"]),
+        conversation=safe_link(columns[CONVERSATION]["url"]),
+        link=safe_link(page.get("url")),
+        is_archived=columns[ARCHIVED]["checkbox"] if _has_archive(columns) else None,
+        tags=tags(columns),
+        attributes=attributes(columns),
     )
 
 
@@ -126,8 +165,16 @@ def _is_deleted(page: Any) -> bool:
     return bool(page.get("in_trash") or page.get("is_archived"))
 
 
+def _asked(columns: Any) -> tuple[str, ...]:
+    """The columns that a card needs."""
+    archived = (ARCHIVED,) if _has_archive(columns) else ()
+    fixed = (STATUS, PULL_REQUEST, CONVERSATION)
+    return (*fixed, *archived, *tag_columns(columns))
+
+
 class Board:
     def __init__(self, client: httpx.Client, database_id: str, view_id: str) -> None:
+        self.view_id = view_id
         self._client = client
         self._database_id = database_id
         self._view = f"/v1/views/{view_id}"
@@ -148,8 +195,15 @@ class Board:
     def _our_id(self) -> str:
         return str(self._call("GET", "/v1/users/me")["id"])
 
+    def _columns(self) -> Any:
+        """Each time, because the owner can add or rename one."""
+        return self._call("GET", self._source)["properties"]
+
     def _in_view(self) -> Iterator[str]:
-        found = self._call("POST", f"{self._view}/queries", json={})
+        try:
+            found = self._call("POST", f"{self._view}/queries", json={})
+        except NotFound:
+            raise ViewGone(f"Notion has no view {self.view_id}") from None
         path = f"{self._view}/queries/{found['id']}"
         while True:
             yield from (row["id"] for row in found["results"])
@@ -177,33 +231,62 @@ class Board:
             cursor = {"start_cursor": found["next_cursor"]}
 
     def _open_pages(self) -> Iterator[Any]:
-        rules = {
-            "and": [
-                {"property": STATUS, "status": {"does_not_equal": status}}
-                for status in CLOSED
-            ]
-        }
-        return self._query(rules, "created_time", STATUS, CONVERSATION)
+        rules = [_status_rule("does_not_equal", status) for status in CLOSED]
+        rules += _archive_rules(self._columns(), is_archived=False)
+        return self._query({"and": rules}, "created_time", STATUS, CONVERSATION)
 
     def tasks(self) -> tuple[Task, ...]:
-        """Open tasks in the view, oldest first. A view only gives page IDs."""
+        """Open tasks in the view, oldest first, without the archived ones. A view
+        only gives page IDs."""
         in_view = frozenset(self._in_view())
         return tuple(
             _task(page) for page in self._open_pages() if page["id"] in in_view
         )
 
     def pages(self) -> tuple[Page, ...]:
-        """Every task in the view, but only the Done ones edited last."""
+        """The tasks in the view, but only the Done ones edited last, and none that
+        are archived."""
         in_view = frozenset(self._in_view())
-        columns = (STATUS, PULL_REQUEST, CONVERSATION)
-        done = {"property": STATUS, "status": {"equals": Status.DONE}}
-        rest = {"property": STATUS, "status": {"does_not_equal": Status.DONE}}
-        latest = self._query(done, "last_edited_time", *columns)
+        columns = self._columns()
+        kept = _archive_rules(columns, is_archived=False)
+        done = {"and": [_status_rule("equals", Status.DONE), *kept]}
+        rest = {"and": [_status_rule("does_not_equal", Status.DONE), *kept]}
+        asked = _asked(columns)
+        latest = self._query(done, "last_edited_time", *asked)
         found = (
-            *self._query(rest, "created_time", *columns),
+            *self._query(rest, "created_time", *asked),
             *islice((page for page in latest if page["id"] in in_view), MAX_DONE),
         )
         return tuple(_page(page) for page in found if page["id"] in in_view)
+
+    def archived(self) -> tuple[Page, ...]:
+        """The latest ones in the view."""
+        columns = self._columns()
+        rules = _archive_rules(columns, is_archived=True)
+        if not rules:
+            return ()
+        in_view = frozenset(self._in_view())
+        found = self._query({"and": rules}, "last_edited_time", *_asked(columns))
+        mine = (_page(page) for page in found if page["id"] in in_view)
+        return tuple(islice(mine, MAX_ARCHIVED))
+
+    @property
+    def view(self) -> View:
+        """Each time, because the owner can rename it."""
+        view = self._call("GET", self._view)
+        return View(view.get("name") or "Untitled", safe_link(view.get("url")))
+
+    def offers(self, view_id: str) -> bool:
+        """Whether tasks can come from this view instead."""
+        other = Board(self._client, self._database_id, view_id)
+        try:
+            view = self._call("GET", other._view)
+            if view["data_source_id"] != self._source_id:
+                return False
+            next(other._in_view(), None)  # A chart, for example, can't list tasks
+        except (NotFound, ViewGone, BadRequest):
+            return False
+        return True
 
     def task(self, page_id: str) -> Task:
         return _task(self._get(page_id))
@@ -234,9 +317,10 @@ class Board:
                 is_ours=self._comment(comment).is_ours,
                 written_at=datetime.fromisoformat(comment["created_time"]),
                 parts=tuple(
-                    Part(part["plain_text"], _safe_link(part.get("href")))
+                    Part(part["plain_text"], safe_link(part.get("href")))
                     for part in comment["rich_text"]
                 ),
+                markdown=to_markdown(comment["rich_text"]),
             )
             for comment in self._comments(page_id)
         )
@@ -257,7 +341,7 @@ class Board:
             name.get("type") == "custom" and name.get("resolved_name") == OWNER_NAME
         )
         is_ours = comment["created_by"]["id"] == self._our_id and not is_from_board
-        return Comment(comment["id"], _plain(comment["rich_text"]), is_ours)
+        return Comment(comment["id"], plain(comment["rich_text"]), is_ours)
 
     def read(self, page_id: str) -> str | None:
         """The whole task, or None if Notion only gave part of it."""
@@ -294,6 +378,9 @@ class Board:
         }
         if properties:
             self._change(page_id, properties)
+
+    def set_archived(self, page_id: str, is_archived: bool) -> None:
+        self._change(page_id, {ARCHIVED: {"checkbox": is_archived}})
 
     def replace_text(self, page_id: str, text: str) -> None:
         body = {"type": "replace_content", "replace_content": {"new_str": text}}
@@ -332,7 +419,7 @@ class Board:
         self._call("POST", "/v1/comments", json=body)
 
     def problems(self) -> tuple[str, ...]:
-        columns = self._call("GET", self._source)["properties"]
+        columns = self._columns()
         wrong = tuple(
             f"Add a column called {name!r} with the type {kind}"
             for name, kind in COLUMN_TYPES.items()
@@ -351,7 +438,7 @@ class Board:
         try:
             view = self._call("GET", self._view)
         except NotFound:
-            return ("Notion has no view with the ID in NOTION_VIEW_ID",)
+            return (f"Notion has no view with the ID {self.view_id}",)
         if view["data_source_id"] != self._source_id:
-            return ("NOTION_VIEW_ID is a view of a different database",)
+            return (f"The view {self.view_id} is of a different database",)
         return ()

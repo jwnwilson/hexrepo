@@ -22,7 +22,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
 
-Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page).
+Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page, built from its `src` with `npm run build`). If you add a field to an answer in `board.py`, add it to `projects/pi_roam/plugin/contract.ts` too.
 
 On the cluster, all in the `openhands` namespace:
 
@@ -51,6 +51,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - The network policies block the home network and other pods. The one exception is the Kubernetes API's own port.
 - The sandboxes' login (`sandbox.yaml`) reaches only ports 8101 to 8103, never OpenHands, and has its own cookie secret.
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
+- OpenHands' page holds that key, so only the login may load it. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
 - Images are pinned by version and digest.
 - The agent can't approve or merge its own pull requests. The Notion service merges one only after the owner approved that exact commit on GitHub.
 

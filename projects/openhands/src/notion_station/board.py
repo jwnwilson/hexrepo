@@ -13,21 +13,33 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from notion_station.attributes import Attribute
 from notion_station.calls import BadRequest, ServiceError
-from notion_station.notion import MAX_TEXT, Board, Message, Page, PageGone, Status
+from notion_station.notion import (
+    MAX_TEXT,
+    Board,
+    Message,
+    Page,
+    PageGone,
+    Status,
+    ViewGone,
+)
+from notion_station.state import StateError
+from notion_station.view import view_id_in
 
 MAX_TITLE = 200
 MAX_PAGE_TEXT = 50_000
 MAX_VERSION = 100
+MAX_LINK = 2_000
 MAY_SET = (Status.BACKLOG, Status.TO_DO, Status.IN_REVIEW, Status.DONE)
 
 NEEDS_YOU = "Needs you"
 # Each column's name, its statuses, and what dropping a card there sets
 COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
-    (NEEDS_YOU, (Status.BLOCKED, Status.IN_REVIEW), None),
-    ("In Progress", (Status.IN_PROGRESS,), None),
-    ("To Do", (Status.TO_DO,), Status.TO_DO),
     ("Backlog", (Status.BACKLOG,), Status.BACKLOG),
+    ("To Do", (Status.TO_DO,), Status.TO_DO),
+    ("In Progress", (Status.IN_PROGRESS,), None),
+    (NEEDS_YOU, (Status.BLOCKED, Status.IN_REVIEW), None),
     ("Done", (Status.DONE,), Status.DONE),
 )
 SIGNED_FILE = "X-Amz-"  # In the address of a file that Notion stores
@@ -39,6 +51,21 @@ REPLY_HINTS: dict[str, str] = {
     Status.TO_DO: "The agent gets this when it starts.",
 }
 NO_REPLY = "Set the status to To Do to start the agent."
+STATUS_HINTS: dict[str, str] = {
+    Status.BACKLOG: "No agent starts on it",
+    Status.TO_DO: "An agent starts on it",
+    Status.DONE: "Closes the task",
+}
+RESTORE_TO_REPLY = "Restore the task to reply."
+RESTORE_FIRST = "Restore the task before you change its status."
+AGENT_WORKING = "An agent is working on this, so it can't be archived yet."
+NO_ARCHIVE = "To archive tasks, add a checkbox column called Archived in Notion."
+NOT_A_VIEW = (
+    "This isn't a link to a Notion view. Open the view in Notion and copy its address."
+)
+NOT_OUR_VIEW = (
+    "This view can't be used. It must list tasks from the same Notion database."
+)
 PAUSED = "This server is paused. It won't start any tasks."
 
 CHANGED = "This task changed in Notion. Your text is still here."
@@ -47,6 +74,11 @@ GONE = "This task was deleted, or is no longer in the {tool} view."
 REFUSED = "Notion refused this text. Edit it in Notion instead."
 UNAVAILABLE = "Notion can't be reached. Try again."
 NOT_SET_UP = "Notion isn't set up on this server."
+VIEW_UNKNOWN = "The server can't tell which Notion view to use. Choose one again."
+VIEW_GONE = (
+    "Notion can't open this view. It may have been deleted, or no longer be shared "
+    "with the connection. Choose another one."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +95,12 @@ class TextRefused(Exception):
 
 @dataclass(frozen=True)
 class Opened:
-    """A task with its text, or None if the board can't edit that."""
+    """A task with its text, or None if the board can't edit that. Then it may still
+    be able to show it."""
 
     page: Page
     text: str | None
+    read_only_text: str | None = None
 
     @property
     def version(self) -> str:
@@ -86,10 +120,11 @@ def handle(
     is_on: Callable[[], bool],
     now: datetime,
     tool_name: str,
+    save_view: Callable[[str], None],
 ) -> Json:
     """Answers one request of the board's page. Never raises."""
     try:
-        return {"ok": _answer(request, board, is_on, now)}
+        return {"ok": _answer(request, board, is_on, now, save_view)}
     except Invalid as error:
         return problem("invalid", str(error))
     except PageGone:
@@ -98,7 +133,10 @@ def handle(
         return problem("refused", REFUSED)
     except Changed as error:
         return {**problem("changed", str(error)), "task": error.task}
-    except ServiceError as error:
+    except ViewGone as error:
+        logger.error("The task board failed. %s", error)
+        return problem("unavailable", VIEW_GONE)
+    except (ServiceError, StateError) as error:
         logger.warning("The task board failed. %s", error)
     except (KeyError, IndexError, TypeError, ValueError, StopIteration) as error:
         logger.warning("Unexpected response: %s", type(error).__name__)
@@ -110,7 +148,11 @@ def problem(code: str, message: str) -> Json:
 
 
 def _answer(
-    request: object, board: Board, is_on: Callable[[], bool], now: datetime
+    request: object,
+    board: Board,
+    is_on: Callable[[], bool],
+    now: datetime,
+    save_view: Callable[[str], None],
 ) -> Json:
     if not isinstance(request, dict):
         raise Invalid("The request is not an object.")
@@ -125,6 +167,12 @@ def _answer(
             return _move(board, request)
         case "reply":
             return _reply(board, request)
+        case "archived":
+            return {"cards": [_card(page, now) for page in board.archived()]}
+        case "archive":
+            return _archive(board, request)
+        case "view":
+            return _change_view(board, request, save_view)
     raise Invalid("The board doesn't know this request.")
 
 
@@ -156,7 +204,7 @@ def _new_status(request: dict[str, Any], name: str) -> Status:
     raise Invalid("Only the service sets this status.")
 
 
-# The five requests
+# The requests
 
 
 def _list(board: Board, is_on: bool, now: datetime) -> Json:
@@ -165,6 +213,7 @@ def _list(board: Board, is_on: bool, now: datetime) -> Json:
     return {
         "isOn": is_on,
         "notice": "" if is_on else PAUSED,
+        "view": {"name": board.view.name, "url": board.view.link},
         "columns": [
             {
                 "title": name,
@@ -205,6 +254,8 @@ def _card(page: Page, now: datetime) -> Json:
         "title": page.title or "(no title)",
         "status": page.status,
         "note": _note(page, now),
+        "tags": list(page.tags),
+        "canArchive": _archive_hint(page) == "",
     }
 
 
@@ -223,33 +274,60 @@ def _note(page: Page, now: datetime) -> str:
     return page.status or "No status"
 
 
-def _read(board: Board, page_id: str) -> str | None:
-    """The text, unless it holds a file that Notion stores. The file's address changes
-    each time, and would soon stop working if the board wrote it back."""
-    text = board.read(page_id)
-    return None if text is None or SIGNED_FILE in text else text
+def _archive_hint(page: Page) -> str:
+    """Why it can't be archived, or nothing if it can."""
+    if page.is_archived is None:
+        return NO_ARCHIVE
+    return AGENT_WORKING if page.status == Status.IN_PROGRESS else ""
+
+
+def _opened(board: Board, page: Page) -> Opened:
+    """The text can't be edited if it holds a file that Notion stores. The file's
+    address changes each time, and would soon stop working if the board wrote it
+    back."""
+    text = board.read(page.page_id)
+    if text is None or SIGNED_FILE in text:
+        return Opened(page, None, text)
+    return Opened(page, text)
 
 
 def _open(board: Board, page_id: str) -> Opened:
-    page = board.page(page_id)
-    return Opened(page, _read(board, page_id))
+    return _opened(board, board.page(page_id))
 
 
 def _show(board: Board, opened: Opened) -> Json:
     page = opened.page
-    hint = REPLY_HINTS.get(page.status)
+    hint = None if page.is_archived else REPLY_HINTS.get(page.status)
+    closed = RESTORE_TO_REPLY if page.is_archived else NO_REPLY
     others = [status for status in MAY_SET if status != page.status]
     return {
         "id": page.page_id,
         "title": page.title,
         "status": page.status,
         "statuses": [page.status, *others],
+        "statusHints": STATUS_HINTS,
         "text": opened.text,
+        "readOnlyText": opened.read_only_text,
         "version": opened.version,
         "pullRequest": page.pull_request,
         "conversation": page.conversation,
+        "notionUrl": page.link,
+        "attributes": [_attribute(each) for each in page.attributes],
+        "isArchived": bool(page.is_archived),
+        "canArchive": _archive_hint(page) == "",
+        "archiveHint": _archive_hint(page),
         "messages": [_message(message) for message in board.messages(page.page_id)],
-        "reply": {"isOpen": hint is not None, "hint": hint or NO_REPLY},
+        "reply": {"isOpen": hint is not None, "hint": hint or closed},
+    }
+
+
+def _attribute(attribute: Attribute) -> Json:
+    return {
+        "name": attribute.name,
+        "values": [
+            {"text": value.text, "link": value.link, "isTag": value.is_tag}
+            for value in attribute.values
+        ],
     }
 
 
@@ -258,6 +336,7 @@ def _message(message: Message) -> Json:
         "id": message.id,
         "author": "Agent" if message.is_ours else "You",
         "writtenAt": message.written_at.isoformat(),
+        "text": message.markdown,
         "parts": [{"text": part.text, "link": part.link} for part in message.parts],
     }
 
@@ -272,27 +351,29 @@ def _save(board: Board, request: dict[str, Any]) -> Json:
     old = _open(board, page_id)
     if old.version != version:
         raise Changed(_show(board, old))
-    new_text = old.text
+    if is_moving and old.page.is_archived:
+        raise Invalid(RESTORE_FIRST)
+    new = old
     # Only if needed, because Notion may lose formatting. And first, so that To Do
     # never starts an agent on the old text
     if text is not None and text != old.text:
-        new_text = _replace_text(board, old, text)
+        new = _replace_text(board, old, text)
     board.edit(page_id, title=title, status=status)
     # Not from the view again, because the task may just have left it
     page = replace(
         old.page, title=title or old.page.title, status=status or old.page.status
     )
-    return _show(board, Opened(page, new_text))
+    return _show(board, replace(new, page=page))
 
 
-def _replace_text(board: Board, old: Opened, text: str) -> str | None:
+def _replace_text(board: Board, old: Opened, text: str) -> Opened:
     if old.text is None:
         raise Invalid("This text can't be edited here. Edit it in Notion.")
     try:
         board.replace_text(old.page.page_id, text)
     except BadRequest:
         raise TextRefused from None
-    return _read(board, old.page.page_id)  # Notion may write it differently
+    return _opened(board, old.page)  # Notion may write it differently
 
 
 def _move(board: Board, request: dict[str, Any]) -> Json:
@@ -300,7 +381,9 @@ def _move(board: Board, request: dict[str, Any]) -> Json:
     expected = _words(request, "from", 0, MAX_TITLE)
     page = board.page(page_id)
     if page.status != expected:
-        raise Changed(_show(board, Opened(page, _read(board, page_id))), NOT_MOVED)
+        raise Changed(_show(board, _opened(board, page)), NOT_MOVED)
+    if page.is_archived:
+        raise Invalid(RESTORE_FIRST)
     board.edit(page_id, status=status)
     return {}
 
@@ -312,11 +395,40 @@ def _reply(board: Board, request: dict[str, Any]) -> Json:
     if after is not None and not isinstance(after, str):
         raise Invalid("The last message's ID is not valid.")
     opened = _open(board, page_id)
+    if opened.page.is_archived:
+        raise Invalid(RESTORE_TO_REPLY)
     if opened.page.status not in REPLY_HINTS:
         raise Invalid(NO_REPLY)
     if not _has_arrived(board.messages(page_id), text, after):
         board.reply_as_owner(page_id, text)
     return _show(board, opened)
+
+
+def _archive(board: Board, request: dict[str, Any]) -> Json:
+    page_id, is_archived = _page_id(request), request.get("isArchived")
+    if not isinstance(is_archived, bool):
+        raise Invalid("Say whether to archive or restore the task.")
+    page = board.page(page_id)
+    if page.is_archived is None:
+        raise Invalid(NO_ARCHIVE)
+    if is_archived and (hint := _archive_hint(page)):
+        raise Invalid(hint)
+    if page.is_archived != is_archived:
+        board.set_archived(page_id, is_archived)
+    return {}
+
+
+def _change_view(
+    board: Board, request: dict[str, Any], save_view: Callable[[str], None]
+) -> Json:
+    view_id = view_id_in(_words(request, "link", 1, MAX_LINK))
+    if view_id is None:
+        raise Invalid(NOT_A_VIEW)
+    # Agents take tasks from it, so never from another database
+    if not board.offers(view_id):
+        raise Invalid(NOT_OUR_VIEW)
+    save_view(view_id)
+    return {}
 
 
 def _has_arrived(messages: tuple[Message, ...], text: str, after: str | None) -> bool:
