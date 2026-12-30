@@ -59,7 +59,18 @@ class FindTargetsTest(unittest.TestCase):
         targets = self.targets("infra/docker/lambda.Dockerfile")
 
         self.assertEqual(targets["test_projects"], ["projects/monitor"])
-        self.assertEqual(targets["deploy_projects"], ["projects/monitor"])
+        self.assertEqual(targets["deploy_projects"], [])
+
+    def test_tests_disabled_projects_but_never_deploys_them(self) -> None:
+        targets = self.targets(
+            "projects/fastapi_admin/src/main.py",
+            "projects/monitor/src/main.py",
+        )
+
+        self.assertEqual(
+            targets["test_projects"], ["projects/monitor", "projects/fastapi_admin"]
+        )
+        self.assertEqual(targets["deploy_projects"], [])
 
     def test_does_not_confuse_projects_whose_names_start_the_same(self) -> None:
         targets = self.targets("projects/monitor_two/src/main.py")

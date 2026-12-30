@@ -61,7 +61,7 @@ If `kubectl` asks for credentials, the Rancher token has expired. The owner has 
 
 - Every workflow except the secret scan runs only when files it covers change. For backend projects, libraries and Terraform, `tools/ci/changed_targets.py` then picks which ones to test.
 - Jobs that use AWS or other secrets need the `production` environment, which waits for the owner's approval. Limit them to `main`, so a pull request never waits.
-- To add a backend project, add it to `PROJECTS` in `tools/ci/changed_targets.py` and to `paths` in `be_projects.yaml`.
+- To add a backend project, add it to `PROJECTS` in `tools/ci/changed_targets.py` and to `paths` in `be_projects.yaml`. CI deploys it only if it is also in `DEPLOYED_PROJECTS`. `monitor` and `fastapi_admin` are left out because the owner disabled them.
 
 ## OpenHands
 

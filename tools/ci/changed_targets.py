@@ -13,6 +13,8 @@ from pathlib import Path
 
 # job_finder_9000 is left out: it isn't deployed, and its own tests fail
 PROJECTS = ("projects/monitor", "projects/fastapi_admin", "projects/aipet_be")
+# The owner disabled monitor and fastapi_admin, so CI tests them but never deploys them
+DEPLOYED_PROJECTS = ("projects/aipet_be",)
 # libs/cache and libs/search have never been in CI
 TESTED_LIBS = ("libs/api", "libs/cloud", "libs/db", "libs/log", "libs/task")
 
@@ -96,7 +98,7 @@ def find_targets(root: Path, changed: list[str]) -> dict[str, list[str]]:
         "test_projects": list(PROJECTS)
         if test_everything
         else affected(root, PROJECTS, changed),
-        "deploy_projects": affected(root, PROJECTS, changed),
+        "deploy_projects": affected(root, DEPLOYED_PROJECTS, changed),
         "test_libs": list(TESTED_LIBS)
         if test_everything
         else affected(root, TESTED_LIBS, changed),
