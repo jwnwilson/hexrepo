@@ -1,5 +1,6 @@
 """The agent must stay contained, and only the login may reach Pi Roam."""
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -318,3 +319,12 @@ def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
         m["metadata"].get("namespace") for m in manifests if m["kind"] != "Namespace"
     }
     assert namespaces == {"pi-roam"}
+
+
+def test_dns_leaves_openhands_records_alone() -> None:
+    """Its Terraform is linked from OpenHands, whose sandboxes have records too."""
+    code = "".join(path.read_text() for path in (PROJECT / "infra/tf").glob("*.tf"))
+
+    assert re.findall(r'^resource "(\S+)" "(\S+)"', code, re.MULTILINE) == [
+        ("aws_route53_record", "ui")
+    ]
