@@ -10,7 +10,7 @@ from notion_station import prompts
 from notion_station.calls import NotFound, ServiceError
 from notion_station.github import PullRequests
 from notion_station.merging import Merger
-from notion_station.notion import CLOSED, Board, PageGone, Status
+from notion_station.notion import CLOSED, WAITING, Board, PageGone, Status
 from notion_station.openhands import Agent
 from notion_station.rules import (
     Comment,
@@ -42,10 +42,14 @@ class Station:
     def run_pass(self) -> None:
         state = self.store.load()
         tasks = self.board.tasks()
-        state, waiting = self._settle_reviews(state, tasks)
+        waiting = tuple(task for task in tasks if task.status in WAITING)
+        is_on = self.store.is_switched_on()
+        # A paused server leaves merging to the one that is on
+        if is_on:
+            state, waiting = self._settle_reviews(state, waiting)
         if state.current:
             self._continue(state, state.current)
-        elif self._follow_owner(state, waiting) or not self.store.is_switched_on():
+        elif self._follow_owner(state, waiting) or not is_on:
             return
         elif not self._answer(state, waiting) and may_start(state.starts, self.now):
             self._take_next(state, tasks)
@@ -53,26 +57,25 @@ class Station:
     # Tasks waiting for the owner
 
     def _settle_reviews(
-        self, state: State, tasks: Sequence[Task]
+        self, state: State, waiting: Sequence[Task]
     ) -> tuple[State, tuple[Task, ...]]:
         """Merges what was approved. Returns the tasks that still wait."""
         merger = Merger(self.board, self.pull_requests)
-        waiting = [task for task in tasks if task.status == Status.BLOCKED]
-        for task in tasks:
-            if task.status != Status.IN_REVIEW:
-                continue
-            try:
-                status = merger.settle(task)
-            except ServiceError as error:
-                logger.warning("Could not check a pull request. %s", error)
-                status = Status.IN_REVIEW
-            if status is Status.DONE:
+        kept: tuple[Task, ...] = ()
+        for task in waiting:
+            if task.status == Status.IN_REVIEW and self._is_done(merger, task):
                 state = state.forget(task.page_id)
                 self.store.save(state)
             else:
-                waiting.append(task)
-        order = {task.page_id: at for at, task in enumerate(tasks)}
-        return state, tuple(sorted(waiting, key=lambda task: order[task.page_id]))
+                kept = (*kept, task)
+        return state, kept
+
+    def _is_done(self, merger: Merger, task: Task) -> bool:
+        try:
+            return merger.settle(task) is Status.DONE
+        except ServiceError as error:
+            logger.warning("Could not check a pull request. %s", error)
+            return False
 
     def _follow_owner(self, state: State, waiting: Sequence[Task]) -> bool:
         """The owner can also carry on a conversation in OpenHands itself."""

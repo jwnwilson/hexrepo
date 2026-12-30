@@ -1,14 +1,17 @@
 # OpenHands
 
-Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) on one Hetzner server, behind an Auth0 login. The agent works on GitHub repositories and opens pull requests for you to approve. It can also run on [the home K3s cluster](#run-it-on-k3s), alongside or instead.
+Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) behind an Auth0 login. The agent works on GitHub repositories and opens pull requests for you to approve.
+
+The main install is on [the home K3s cluster](#run-it-on-k3s), at `https://agents-k3s.jwnwilson.co.uk`. A Hetzner server can run the same thing, alongside or instead. The two share no conversations, so you can [remove the Hetzner server](#stop-using-the-hetzner-server).
 
 ```
 You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> OpenHands -> Claude Code
 ```
 
-- [Set up from nothing](#set-up-from-nothing)
-- [Tear down and rebuild](#tear-down-and-rebuild)
 - [Run it on K3s](#run-it-on-k3s)
+- [Set up from nothing](#set-up-from-nothing), on Hetzner
+- [Tear down and rebuild](#tear-down-and-rebuild)
+- [Stop using the Hetzner server](#stop-using-the-hetzner-server)
 - [Commands](#commands)
 - [How it is kept safe](#how-it-is-kept-safe)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -132,7 +135,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
 - **Approving:** your approval on GitHub is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes.
 - **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
-- **Pausing:** `make notion-pause` stops new tasks and replies. The current turn finishes, and approved pull requests are still merged.
+- **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes.
 
 **Before you turn it on:**
 
@@ -197,7 +200,18 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 | `make k3s-verify` | Check the login and the agent's limits |
 | `make k3s-status`, `make k3s-logs`, `make k3s-shell` | Look at the running pods |
 | `make k3s-claude-status` | Check the Claude login |
+| `make k3s-notion-check` | Test the Notion connection and list the waiting tasks |
+| `make k3s-notion-resume`, `make k3s-notion-pause` | Start or stop taking tasks and replies from Notion |
 | `make k3s-destroy` | Delete the DNS record, OpenHands and all its files |
+
+**To start tasks from Notion here:**
+
+1. Follow [step 8](#8-start-tasks-from-notion-optional) until it says `make deploy`.
+2. Run `make k3s-setup`. It copies the Notion settings to `.env.k3s`.
+3. Run `make k3s-deploy`, then `make k3s-notion-check`.
+4. Run `make k3s-notion-resume`. It pauses the Hetzner server first, because only one may take tasks.
+
+To replace a setting later, use `ENV_FILE=.env.k3s make secret NAME=NOTION_TOKEN`, then deploy.
 
 What to know:
 
@@ -207,6 +221,19 @@ What to know:
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
+
+## Stop using the Hetzner server
+
+Do this once the cluster has worked well for a while. Nothing on the cluster needs the server.
+
+1. If you use Notion tasks, run `make k3s-notion-resume` and wait for the server to finish its current one.
+2. Push or copy anything you want from its conversations. **They aren't moved to the cluster.**
+3. Run `make destroy`. It deletes the server, its backups and its DNS record, and stops the billing.
+4. Delete the `HCLOUD_TOKEN` in the Hetzner console, and the server's callback URL in Auth0. Keep the Auth0 application and the GitHub App, because the cluster uses them.
+
+Keep `.env.host` and `github-app.pem`. `make k3s-setup` and `make k3s-deploy` read them.
+
+You lose the fallback for when your home broadband, the tunnel or the node is down. `make up` creates a new server if you need one.
 
 ## Images, suggested replies and changes
 

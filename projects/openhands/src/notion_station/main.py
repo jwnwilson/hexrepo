@@ -18,13 +18,12 @@ from harness.github_token import API_URL as GITHUB_URL
 from harness.github_token import TOKEN_PATH
 from notion_station.calls import ServiceError
 from notion_station.github import PullRequests
-from notion_station.notion import API_URL, API_VERSION, Board, Status
+from notion_station.notion import API_URL, API_VERSION, WAITING, Board, Status
 from notion_station.openhands import Agent
 from notion_station.state import StateError, Store
 from notion_station.station import Station
 
 TIMEOUT_SECONDS = 60
-WAITING = (Status.BLOCKED, Status.IN_REVIEW)
 
 logger = logging.getLogger("notion_station")
 

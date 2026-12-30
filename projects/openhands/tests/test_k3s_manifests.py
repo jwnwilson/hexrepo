@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from harness.weekly_review import TIME_LIMIT_SECONDS
+from notion_station.station import WORK_FOLDER
 
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / "infra/k3s/app"
@@ -139,7 +140,8 @@ def test_docker_sees_the_same_files_as_the_agent(canvas: Manifest) -> None:
     # Where the image keeps projects. Unmounted, it belongs to root here, and
     # OpenHands refuses to start.
     assert "/projects" in state
-    assert len(state) == 2
+    assert WORK_FOLDER in state
+    assert len(state) == 3
     assert state.items() <= mounts(container(canvas, "docker")).items()
 
 
@@ -299,3 +301,43 @@ def test_a_review_may_take_as_long_as_it_asks_for(canvas: Manifest) -> None:
     env = {e["name"]: e.get("value") for e in container(canvas, "canvas")["env"]}
 
     assert env["AUTOMATION_MAX_RUN_DURATION"] == str(TIME_LIMIT_SECONDS)
+
+
+def test_only_the_notion_service_gets_its_settings_and_records(
+    canvas: Manifest,
+) -> None:
+    secret = next(v for v in canvas["volumes"] if v["name"] == "notion")["secret"]
+    readers = {c["name"] for c in containers(canvas) if "notion" in mounts(c).values()}
+    keepers = {
+        c["name"]
+        for c in containers(canvas)
+        for m in c.get("volumeMounts", [])
+        # Without a subPath, a container would see every folder on the volume
+        if m["name"] == "state" and m.get("subPath") in {None, "notion-station"}
+    }
+
+    assert readers == keepers == {"notion-station"}
+    # Without Notion settings, OpenHands must still start
+    assert secret == {"secretName": "notion", "optional": True, "defaultMode": 0o440}
+
+
+def test_the_notion_service_is_not_the_agent(canvas: Manifest) -> None:
+    users = [
+        container(canvas, name)["securityContext"]["runAsUser"]
+        for name in ("canvas", "github-token", "notion-station")
+    ]
+
+    assert len(set(users)) == 3
+
+
+def test_the_cluster_gets_every_file_of_the_notion_service(
+    manifests: list[Manifest],
+) -> None:
+    source = next(
+        m
+        for m in manifests
+        if m["kind"] == "ConfigMap" and m["metadata"]["name"].startswith("notion-src")
+    )
+    files = {path.name for path in (PROJECT / "src/notion_station").glob("*.py")}
+
+    assert set(source["data"]) == files

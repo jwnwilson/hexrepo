@@ -31,6 +31,7 @@ class Status(StrEnum):
 
 
 CLOSED = (Status.BACKLOG, Status.DONE)
+WAITING = (Status.BLOCKED, Status.IN_REVIEW)  # For the owner
 
 
 class PageGone(ServiceError):

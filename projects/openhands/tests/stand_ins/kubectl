@@ -1,0 +1,3 @@
+#!/bin/bash
+# Shows what would reach the cluster
+echo "kubectl: $*"

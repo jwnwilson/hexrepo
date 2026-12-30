@@ -31,6 +31,22 @@ configMapGenerator:
       - ../../../src/harness/canvas_app.py
       - ../../../src/harness/github_token.py
       - ../../../src/harness/weekly_review.py
+  - name: notion-src
+    files:
+      - ../../../src/notion_station/__init__.py
+      - ../../../src/notion_station/calls.py
+      - ../../../src/notion_station/github.py
+      - ../../../src/notion_station/main.py
+      - ../../../src/notion_station/merging.py
+      - ../../../src/notion_station/notion.py
+      - ../../../src/notion_station/openhands.py
+      - ../../../src/notion_station/prompts.py
+      - ../../../src/notion_station/rules.py
+      - ../../../src/notion_station/state.py
+      - ../../../src/notion_station/station.py
+  - name: notion-run
+    files:
+      - run.sh=notion-station.sh
   - name: chat-extras
     files:
       - ../../../apps/chat-extras/canvas-extension.json

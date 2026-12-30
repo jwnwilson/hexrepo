@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
-from harness.settings import APP_KEY_FILE, REQUIRED
+from harness.settings import APP_KEY_FILE, NOTION, REQUIRED
 
 PROJECT = Path(__file__).parents[1]
 UI_HOST = "agents-k3s.jwnwilson.co.uk"
@@ -17,6 +17,8 @@ HOST_ENV = {name: f"value-{name.lower()}" for name in REQUIRED} | {
     "ALLOWED_EMAIL": "me@example.com,you@example.com",
     "HCLOUD_TOKEN": "hetzner",
 }
+STAND_INS = PROJECT / "tests/stand_ins"
+NOTION_ENV = {name: f"value-{name.lower()}" for name in NOTION}
 NEW_SECRETS = ("OAUTH2_PROXY_COOKIE_SECRET", "LOCAL_BACKEND_API_KEY")
 
 
@@ -84,6 +86,21 @@ def test_setup_leaves_nothing_behind_when_a_setting_is_missing(project: Path) ->
     assert result.returncode == 1
     assert "AUTH0_DOMAIN" in result.stderr
     assert not (project / ".env.k3s").exists()
+
+
+def test_setup_adds_notion_settings_that_came_later(project: Path) -> None:
+    run(project, "k3s-setup.sh")
+    before = (project / ".env.k3s").read_text().rstrip("\n")
+    (project / ".env.k3s").write_text(before)
+    write_env(project / ".env.host", HOST_ENV | NOTION_ENV)
+
+    result = run(project, "k3s-setup.sh")
+    run(project, "k3s-setup.sh")
+
+    assert result.returncode == 0, result.stderr
+    added = "".join(f"{name}={value}\n" for name, value in NOTION_ENV.items())
+    assert (project / ".env.k3s").read_text() == f"{before}\n{added}"
+    assert not any(value in result.stdout for value in NOTION_ENV.values())
 
 
 # Renders manifests for real, and records anything that would reach the cluster
@@ -206,3 +223,83 @@ def test_a_failed_app_install_does_not_fail_the_deploy(cluster: Path) -> None:
 
     assert result.returncode == 0
     assert "Chat extras were not installed" in result.stderr
+
+
+def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
+    saved = "metadata:\n  name: notion\n"
+    run(cluster, "k3s-deploy.sh")
+    assert "delete secret notion -n openhands --ignore-not-found" in calls(cluster)
+    assert saved not in applied(cluster)
+
+    write_env(cluster / ".env.k3s", {**HOST_ENV, **NOTION_ENV, "UI_HOST": UI_HOST})
+    result = run(cluster, "k3s-deploy.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert saved in applied(cluster)
+    assert calls(cluster).count("delete secret") == 1
+
+
+def resume(folder: Path, target: str, **stand_ins: str) -> tuple[int, str]:
+    """Runs a real Makefile target, with these programs replaced."""
+    shutil.copy(PROJECT / "Makefile", folder)
+    for name, script in stand_ins.items():
+        (folder / name).write_text(f"#!/bin/bash\n{script}\n")
+        (folder / name).chmod(0o755)
+    result = subprocess.run(
+        ["make", target, "SSH=echo ssh:"],
+        cwd=folder,
+        env={**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("terraform", "pauses_hetzner", "switches_on"),
+    [
+        ("""echo '{"server_ip": {}}'""", True, True),
+        ("echo '{}'", False, True),
+        ("exit 1", False, False),
+    ],
+    ids=["exists", "was deleted", "cannot tell"],
+)
+def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
+    tmp_path: Path, terraform: str, pauses_hetzner: bool, switches_on: bool
+) -> None:
+    """With both on, two agents would take the same task."""
+    code, done = resume(
+        tmp_path,
+        "k3s-notion-resume",
+        terraform=terraform,
+        kubectl='echo "kubectl: $*"',
+    )
+
+    assert ("Paused on the Hetzner server" in done) is pauses_hetzner
+    assert ("touch /var/lib/notion-station/on" in done) is switches_on
+    assert (code == 0) is switches_on
+    if pauses_hetzner:
+        assert done.index("ssh:") < done.index("touch")
+
+
+@pytest.mark.parametrize(
+    ("kubectl", "has_cluster", "switches_on"),
+    [
+        ("echo on", True, False),
+        ("echo off", True, True),
+        ("exit 1", True, False),
+        ("exit 1", False, True),
+    ],
+    ids=["on", "off", "cannot tell", "never set up"],
+)
+def test_hetzner_only_takes_tasks_when_the_cluster_does_not(
+    tmp_path: Path, kubectl: str, has_cluster: bool, switches_on: bool
+) -> None:
+    if has_cluster:
+        (tmp_path / ".env.k3s").touch()
+
+    code, done = resume(tmp_path, "notion-resume", terraform="", kubectl=kubectl)
+
+    assert ("touch" in done) is switches_on
+    assert (code == 0) is switches_on

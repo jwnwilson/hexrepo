@@ -10,18 +10,26 @@ from notion_station.notion import Status
 
 @pytest.fixture
 def reviewed(world: World, service: Service) -> Service:
-    """p1 is In Review with an approved pull request. Nothing else may start."""
+    """p1 is In Review with an approved pull request. Nothing else is To Do."""
     world.add("p1", Status.IN_REVIEW, conversation_id="c")
     world.sessions = {"c": "finished"}
     world.pull = PULL
     world.approved = True
-    service.switch(is_on=False)
+    world.set_status("p2", Status.BACKLOG)
     return service
 
 
-def test_merges_what_the_owner_approved_even_while_paused(
-    world: World, reviewed: Service
-) -> None:
+def test_a_paused_server_merges_nothing(world: World, reviewed: Service) -> None:
+    """Another server may be the one in charge, and both would merge it."""
+    reviewed.switch(is_on=False)
+
+    reviewed.run()
+
+    assert world.merged == []
+    assert world.status_of("p1") == Status.IN_REVIEW
+
+
+def test_merges_what_the_owner_approved(world: World, reviewed: Service) -> None:
     reviewed.run()
 
     assert world.merged == ["sha-1"]
@@ -144,7 +152,7 @@ def test_a_crash_after_merging_still_ends_as_done(
 def test_a_github_failure_does_not_hold_up_new_tasks(
     world: World, reviewed: Service, caplog: pytest.LogCaptureFixture
 ) -> None:
-    reviewed.switch(is_on=True)
+    world.set_status("p2", Status.TO_DO)
     world.fail = {"latest": ServiceError("GitHub answered 502")}
 
     reviewed.run()
@@ -156,8 +164,6 @@ def test_a_github_failure_does_not_hold_up_new_tasks(
 def test_a_comment_on_a_merged_task_does_not_wake_the_agent(
     world: World, reviewed: Service
 ) -> None:
-    reviewed.switch(is_on=True)
-    world.set_status("p2", Status.DONE)
     world.owner_says("Thanks!")
 
     reviewed.run()
