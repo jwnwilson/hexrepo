@@ -118,7 +118,6 @@ const Login: React.FC<LoginProps> = ({ onNavigate }) => {
                 className="password-toggle"
                 onClick={() => setShowPassword(prev => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                aria-pressed={showPassword}
               >
                 {showPassword ? 'Hide' : 'Show'}
               </button>
