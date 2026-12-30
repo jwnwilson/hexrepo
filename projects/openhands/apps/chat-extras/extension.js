@@ -177,7 +177,7 @@ const NO_LINES = "No lines changed.";
 const SEND_FAILED = "Couldn't send. Try again.";
 const STYLES = `
 [data-chat-extras="replies"] { display: flex; flex-wrap: wrap; gap: 8px; }
-${CHAT_BOX} > [data-chat-extras="replies"] { padding: 16px 0 8px; }
+${CHAT_BOX} > [data-chat-extras="replies"] { padding: 8px 0; }
 [data-chat-extras="panel"] { padding: 16px; color: var(--oh-muted, #a3b0c4); font-size: 14px; }
 [data-chat-extras="replies"] button {
   max-width: 100%; padding: 6px 12px; border-radius: 8px; cursor: pointer;
