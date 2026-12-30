@@ -95,9 +95,10 @@ NOTION_SWITCH = /var/lib/notion-station/on
 notion-check:
 	@$(SSH) '$(NOTION_CHECK)'
 
-# Lets the server start Ready tasks
+# Lets the server start Ready tasks. Runs the service once first, because that
+# creates the folder the switch is in.
 notion-resume: notion-check
-	@$(SSH) 'sudo touch $(NOTION_SWITCH)'
+	@$(SSH) 'sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)'
 	@echo "On. Ready tasks start within two minutes."
 
 # Starts no more tasks. One that is already running carries on.

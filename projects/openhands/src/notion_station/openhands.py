@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from harness.agent_profile import NAME, PROFILES
+from harness.agent_profile import PROFILES
 from notion_station.calls import NotFound, ServiceError, call
 
 CONVERSATIONS = "/api/conversations"
@@ -18,10 +18,11 @@ class Agent:
         return call(self._client, "OpenHands", method, path, **options)
 
     def profile_id(self) -> str:
-        for profile in self._call("GET", PROFILES)["profiles"]:
-            if profile["name"] == NAME:
-                return str(profile["id"])
-        raise ServiceError("OpenHands isn't set up for Claude: run make claude-login")
+        """The agent chosen in OpenHands, so either kind of Claude login works."""
+        active = self._call("GET", PROFILES)["active_agent_profile_id"]
+        if not active:
+            raise ServiceError("OpenHands has no agent chosen: run make claude-login")
+        return str(active)
 
     def status(self, conversation_id: str) -> str | None:
         try:

@@ -106,3 +106,12 @@ def test_new_tasks_stay_off_until_someone_switches_them_on() -> None:
 
     assert "/var/lib/notion-station" not in install
     assert "rm -f /etc/harness/notion.env" in install
+
+
+def test_switching_tasks_on_first_creates_the_folder_for_the_switch() -> None:
+    makefile = (HOST_DIR.parents[1] / "Makefile").read_text()
+
+    # systemd creates the folder when the service first runs
+    assert (
+        "sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)" in makefile
+    )

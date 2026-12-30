@@ -168,13 +168,12 @@ def test_names_what_is_wrong_with_the_board() -> None:
     assert "Ready\n" not in problems
 
 
-def test_starts_claude_code_with_the_id_it_is_given() -> None:
+def test_starts_the_agent_chosen_in_openhands() -> None:
     sent: list[Any] = []
 
     def openhands(request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
-            profiles = [{"name": "claude-code", "id": "profile"}]
-            return httpx.Response(200, json={"profiles": profiles})
+            return httpx.Response(200, json={"active_agent_profile_id": "profile"})
         sent.append(json.loads(request.content))
         return httpx.Response(201, json={})
 
@@ -196,8 +195,8 @@ def test_starts_claude_code_with_the_id_it_is_given() -> None:
     ]
 
 
-def test_does_not_start_without_claude_code() -> None:
-    http = client(lambda _: httpx.Response(200, json={"profiles": []}))
+def test_does_not_start_without_an_agent() -> None:
+    http = client(lambda _: httpx.Response(200, json={"active_agent_profile_id": None}))
 
     with pytest.raises(ServiceError, match="claude-login"):
         Agent(http).start("c-1", "/x", "Do it")

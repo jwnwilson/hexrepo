@@ -422,7 +422,7 @@ def test_each_secret_only_goes_to_its_own_service(
             "/installation/repositories": {
                 "repositories": [{"full_name": "me/hexrepo"}]
             },
-            "/api/agent-profiles": {"profiles": [{"name": "claude-code", "id": "x"}]},
+            "/api/agent-profiles": {"active_agent_profile_id": "x"},
         }
         return httpx.Response(200, json=answers.get(path, {}))
 
