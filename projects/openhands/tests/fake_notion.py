@@ -1,0 +1,181 @@
+"""A stand-in for Notion that remembers what it is told, over HTTP."""
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+import httpx
+
+from notion_station.notion import OWNER_NAME, Board
+
+NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
+VIEW = "/v1/views/view/queries"
+
+
+def id_of(number: int) -> str:
+    return str(UUID(int=number))
+
+
+def text(content: str, link: str | None = None) -> dict[str, Any]:
+    return {"plain_text": content, "href": link}
+
+
+def _answer(status: int, body: Any = None) -> httpx.Response:
+    return httpx.Response(status, json=body or {})
+
+
+class FakeNotion:
+    def __init__(self) -> None:
+        self.pages: dict[str, Any] = {}
+        self.texts: dict[str, str] = {}
+        self.comments: dict[str, list[Any]] = {}
+        self.in_view: list[str] = []
+        self.failures: dict[tuple[str, str], tuple[int, str]] = {}
+        self.sent: list[tuple[str, str, Any]] = []
+
+    def add(
+        self,
+        number: int,
+        status: str,
+        title: str = "Fix it",
+        *,
+        edited: datetime = NOW,
+        pull: str | None = None,
+        conversation: str | None = None,
+        is_in_view: bool = True,
+    ) -> str:
+        page_id = id_of(number)
+        self.pages[page_id] = {
+            "id": page_id,
+            "last_edited_time": edited.isoformat(),
+            "properties": {
+                "Name": {"id": "title", "type": "title", "title": [text(title)]},
+                "Status": {"type": "status", "status": {"name": status}},
+                "Pull request": {"type": "url", "url": pull},
+                "Conversation": {"type": "url", "url": conversation},
+            },
+        }
+        self.texts[page_id] = "Do it"
+        self.comments[page_id] = []
+        if is_in_view:
+            self.in_view.append(page_id)
+        return page_id
+
+    def say(self, page_id: str, *parts: Any, by: str = "bot", name: str = "") -> str:
+        """`by` "bot" is our own connection."""
+        said = self.comments[page_id]
+        kind = {"type": "custom", "resolved_name": name} if name else {"type": "user"}
+        comment = {
+            "id": f"c{len(said) + 1}",
+            "created_by": {"id": by},
+            "created_time": NOW.isoformat(),
+            "display_name": kind,
+            "rich_text": [text(p) if isinstance(p, str) else p for p in parts],
+        }
+        said.append(comment)
+        return str(comment["id"])
+
+    def fail(self, method: str, path_end: str, status: int, body: str = "") -> None:
+        self.failures[method, path_end] = (status, body)
+
+    @property
+    def writes(self) -> list[tuple[str, str, Any]]:
+        return [
+            (method, path, body)
+            for method, path, body in self.sent
+            if method == "PATCH" or (method == "POST" and path == "/v1/comments")
+        ]
+
+    def status_of(self, page_id: str) -> str:
+        return str(self.pages[page_id]["properties"]["Status"]["status"]["name"])
+
+    def board(self) -> Board:
+        transport = httpx.MockTransport(self)
+        return Board(
+            httpx.Client(transport=transport, base_url="http://x"), "db", "view"
+        )
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        path = request.url.path
+        self.sent.append((request.method, path, body))
+        for (method, path_end), (status, secret) in self.failures.items():
+            if request.method == method and path.endswith(path_end):
+                return httpx.Response(status, text=secret)
+        if path == "/v1/databases/db":
+            return _answer(200, {"data_sources": [{"id": "ds"}]})
+        if path == "/v1/users/me":
+            return _answer(200, {"id": "bot"})
+        if path == VIEW:
+            rows = [{"id": page_id} for page_id in self.in_view]
+            return _answer(200, {"id": "q", "results": rows, "has_more": False})
+        if path == "/v1/data_sources/ds/query":
+            return self._query(body)
+        if path == "/v1/comments":
+            return self._comments(request, body)
+        page_id = path.split("/")[3]
+        if page_id not in self.pages:
+            return _answer(404)
+        if path.endswith("/markdown"):
+            return self._markdown(request.method, page_id, body)
+        return self._page(request.method, page_id, body)
+
+    def _query(self, body: Any) -> httpx.Response:
+        """One page at a time, so every list needs paging."""
+
+        def fits(page: Any) -> bool:
+            status = page["properties"]["Status"]["status"]["name"]
+            rules = body["filter"].get("and", [body["filter"]])
+            return all(
+                (status == rule["status"].get("equals", status))
+                and status != rule["status"].get("does_not_equal")
+                for rule in rules
+            )
+
+        (sort,) = body["sorts"]
+        found = [page for page in self.pages.values() if fits(page)]
+        if sort["timestamp"] == "last_edited_time":
+            is_reversed = sort["direction"] == "descending"
+            found.sort(key=lambda page: page["last_edited_time"], reverse=is_reversed)
+        at = int(body.get("start_cursor", 0))
+        has_more = at + 1 < len(found)
+        return _answer(
+            200,
+            {
+                "results": found[at : at + 1],
+                "has_more": has_more,
+                "next_cursor": str(at + 1),
+            },
+        )
+
+    def _comments(self, request: httpx.Request, body: Any) -> httpx.Response:
+        if request.method == "GET":
+            said = self.comments[request.url.params["block_id"]]
+            return _answer(200, {"results": said, "has_more": False})
+        name = body.get("display_name", {}).get("custom", {}).get("name", "")
+        content = body["rich_text"][0]["text"]["content"]
+        self.say(body["parent"]["page_id"], content, name=name)
+        return _answer(200)
+
+    def _markdown(self, method: str, page_id: str, body: Any) -> httpx.Response:
+        if method == "PATCH":
+            self.texts[page_id] = body["replace_content"]["new_str"]
+        answer = {
+            "markdown": self.texts[page_id],
+            "truncated": self.texts[page_id].endswith("[cut]"),
+            "unknown_block_ids": [],
+        }
+        return _answer(200, answer)
+
+    def _page(self, method: str, page_id: str, body: Any) -> httpx.Response:
+        columns = self.pages[page_id]["properties"]
+        for name, value in body.get("properties", {}).items():
+            if name == "title":
+                columns["Name"]["title"] = [text(value["title"][0]["text"]["content"])]
+            else:
+                columns[name] = {**columns[name], **value}
+        return _answer(200, self.pages[page_id])
+
+
+__all__ = ["NOW", "OWNER_NAME", "FakeNotion", "id_of", "text"]

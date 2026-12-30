@@ -8,9 +8,7 @@ TF := terraform -chdir=infra/tf
 LOGIN = creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; eval "$$creds"; \
 	TF_VAR_ui_host=$$(./scripts/setting.sh UI_HOST) || exit 1; \
-	TF_VAR_ingress_ip=$$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
-	-o jsonpath='{.status.hostIP}') || exit 1; \
-	[ -n "$$TF_VAR_ingress_ip" ] || { echo "The cluster's tunnel has no address"; exit 1; }; \
+	TF_VAR_ingress_ip=$$(../raspberry_kube/scripts/tunnel-address.sh) || exit 1; \
 	export TF_VAR_ui_host TF_VAR_ingress_ip
 
 NOTION_TASKS := kubectl exec -n pi-roam roam-0 -c roam -- notion-tasks

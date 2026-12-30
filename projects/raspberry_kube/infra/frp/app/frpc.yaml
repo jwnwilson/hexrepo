@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frpc
+spec:
+  replicas: 1
+  # The server gives each port to one client, so the old one must go first
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: frpc}
+  template:
+    metadata:
+      labels: {app: frpc}
+      annotations:
+        # scripts/deploy-frp.sh fills this in, so new credentials restart the client
+        credentials: SET_BY_DEPLOY
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: frpc
+          image: frpc
+          args: [-c, /etc/frp/frpc.toml]
+          env:
+            - name: FRP_SERVER
+              valueFrom:
+                configMapKeyRef: {name: frp-server, key: address}
+          # Ready once the server has opened both ports
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - '[ "$(frpc status -c /etc/frp/frpc.toml | grep -c " running ")" = 2 ]'
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/frp, readOnly: true}
+            - {name: credentials, mountPath: /etc/frp-credentials, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: frpc}
+        - name: credentials
+          secret: {secretName: frp-credentials, defaultMode: 0440}

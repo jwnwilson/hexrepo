@@ -42,6 +42,86 @@ Note: Tried ngrok and removing as cost is too high.
 1 Setup digital ocean and follow these docs:
 https://docs.inlets.dev/tutorial/kubernetes-ingress/#install-the-inlets-operator
 
+## Ingress - frp (replaces inlets)
+
+**Not live yet.** [frp](https://github.com/fatedier/frp) does the same job as inlets without the subscription. A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster. It runs next to inlets until DNS moves.
+
+```
+You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> ingress-nginx
+```
+
+### Set it up
+
+1. Create a DigitalOcean droplet: Ubuntu 24.04, the smallest x86 size, your SSH key, no password. Don't reuse the inlets one, because the inlets operator owns it.
+2. Install the server. It creates its own token and certificate:
+
+   ```bash
+   make tunnel-server IP=<address>
+   ```
+
+3. Connect the cluster. This changes no DNS:
+
+   ```bash
+   make tunnel-deploy IP=<address>
+   ```
+
+4. Test a site through it while everyone else still uses inlets:
+
+   ```bash
+   curl -I --resolve roam.jwnwilson.co.uk:443:<address> https://roam.jwnwilson.co.uk
+   ```
+
+### Move from inlets
+
+DNS commands use the inlets address unless you say `TUNNEL=frp`. That stops if frp isn't connected.
+
+1. Move one site first, then test logging in and a long conversation. In `projects/pi_roam`:
+
+   ```bash
+   TUNNEL=frp make apply
+   ```
+
+2. Move the rest: `TUNNEL=frp make k3s-apply` in `projects/openhands`, and `TUNNEL=frp make dns-apply` here. Change records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53.
+3. Change the default in `scripts/tunnel-address.sh` to `frp`. Until then, running those commands without `TUNNEL=frp` points DNS back at inlets.
+4. Leave both running for a few days, and check that a certificate renews.
+5. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription. Update the `k3s` skill, which describes inlets.
+
+To go back before step 5, run the same commands with `TUNNEL=inlets`.
+
+### Look after it
+
+| To | Do |
+|---|---|
+| See whether it is connected | `make tunnel-status` |
+| Upgrade frp | Change the version and checksum in `infra/frp/server/install.sh`, and the version and digest in `infra/frp/app/kustomization.yaml`. Run `make tunnel-check`, then `tunnel-server` and `tunnel-deploy` |
+| Replace the token and certificate | On the server, delete `token`, `server.key` and `server.crt` in `/etc/frp`. Then run `tunnel-server` and `tunnel-deploy`. The certificate lasts 10 years |
+
+- Ubuntu installs its own security updates, but not frp's. Watch [its releases](https://github.com/fatedier/frp/releases).
+- Apps see the tunnel's address, not the visitor's. To change that, set `transport.proxyProtocolVersion = "v2"` in `frpc.toml` and `use-proxy-protocol` in ingress-nginx **together**, after inlets is gone: one without the other breaks every site.
+
+
+## Web addresses for apps
+
+One DNS record sends every name under `k3s.jwnwilson.co.uk` to the tunnel, so a new app needs no DNS change. Give its Ingress a name like `myapp.k3s.jwnwilson.co.uk`, and cert-manager gets the certificate:
+
+```yaml
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [myapp.k3s.jwnwilson.co.uk]
+      secretName: myapp-tls
+  rules:
+    - host: myapp.k3s.jwnwilson.co.uk
+```
+
+- **An Ingress puts the app on the internet at once.** Add a login first if it needs one.
+- Only use names directly under `k3s`, such as `myapp.k3s`, to keep them simple.
+- Apps with a record of their own, such as `rancher.jwnwilson.co.uk`, are unaffected.
+
+`make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make dns-test` needs no accounts.
 
 ## Temporal: pause / resume
 
@@ -58,6 +138,42 @@ make temporal-status   # show replica counts
 Override defaults if needed, e.g. `make temporal-up TEMPORAL_WORKER_REPLICAS=1`.
 
 Note: `temporal-db` uses a `local-path` volume, so its pod always reschedules onto the same node.
+
+## Let the agents use the cluster
+
+[OpenHands](../openhands/README.md) and [Pi Roam](../pi_roam/README.md) each have a Kubernetes login that can do nothing by itself. These commands let both read the cluster, and let OpenHands' agent run things in one namespace, `agent-work`:
+
+| Command | What it does |
+|---|---|
+| `make agent-access-on` | Show what would change, ask, then allow it |
+| `make agent-access-off` | Take it all away, at once and without restarting anything. What already runs in `agent-work` keeps running, and so does a command the agent already started in a pod |
+| `make agent-access-verify` | Ask the cluster, from inside each agent, what it may do. Both must be running |
+
+The first time, deploy both tools first. A later deploy doesn't switch the access back on.
+
+| They can read | They can't |
+|---|---|
+| Nodes, namespaces and volumes | Read secrets |
+| Workloads, logs, events and settings in `default`, `kube-system`, `cert-manager` and `openhands` | See `pi-roam`, whose logs can hold your sign-in link, or Rancher's namespaces |
+| | Change, delete or run anything outside `agent-work` |
+
+### What OpenHands' agent can do in `agent-work`
+
+It can start, change and delete pods, deployments, stateful sets, jobs, services, settings and secrets there, read their logs and run commands in them. The files in [limits](infra/agent-access/limits) set the limits, and the agent can't change those:
+
+- **Network:** the pods reach each other and the internet, but not your home network, your other apps or the Kubernetes API. K3s only blocks a pod a moment after it starts, so every pod must begin with the `guard` in [example.yaml](infra/agent-access/example.yaml), which waits for that.
+- **Size:** 20 pods, 8 GB of memory and 6 CPUs in total.
+- **Pods:** none that are privileged, use a node's own files, could fake their network address, or run on the control plane or the inference node.
+- **Storage:** only temporary. A volume could fill a node's disk, because K3s doesn't enforce its size.
+- **Addresses:** no ingresses, open ports on the nodes or paid tunnels. To show you an app, the agent forwards it to one of its sandbox addresses, behind your login.
+
+To remove everything the agent made: `kubectl delete namespace agent-work`, then `make agent-access-on`. Always use that command and not `kubectl apply`, because it puts the limits in place first.
+
+**Permissions add up**, so a wider rule elsewhere on a cluster would undo these limits. The deploys of OpenHands and Pi Roam check for the usual ones, and stop before they change anything. `make agent-access-verify` checks more. List such rules with `kubectl get clusterrolebindings -o wide | grep serviceaccounts`.
+
+**The agents also have internet access, so treat what they can read as something that could leak.** Before you switch it on, check that no app in those namespaces logs passwords, or has them in a ConfigMap or directly in its Deployment instead of in a Secret.
+
+To open another namespace, add it to [namespaces.yaml](infra/agent-access/namespaces.yaml) and run `make agent-access-on`. To close one, remove it there, then run `make agent-access-off` and `make agent-access-on`.
 
 ## Auth: refreshing an expired Rancher token
 

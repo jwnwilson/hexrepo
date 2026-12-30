@@ -142,6 +142,10 @@ esac
 echo "$*" >> "$here/calls"
 case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "get endpointslices"*) echo "${API_ADDRESS-203.0.113.7}" ;;
+  "create -f - -o jsonpath"*) 
+    # One answer for each question
+    sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
   *"pi-roam login --link"*)
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
@@ -182,6 +186,29 @@ def test_deploy_applies_everything_and_shows_no_secret(cluster: Path) -> None:
     shown = output + recorded(cluster, "calls")
     assert CLAUDE_KEY not in shown
     assert ROAM_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
+
+
+def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
+    run(cluster, "deploy.sh")
+
+    assert "cidr: 203.0.113.7/32" in recorded(cluster, "applied")
+    assert "KUBERNETES_API" not in recorded(cluster, "applied")
+
+
+def test_deploy_changes_nothing_without_an_api_address(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", API_ADDRESS="")
+
+    assert code == 1
+    assert "Expected one address" in output
+    assert "apply" not in recorded(cluster, "calls")
+
+
+def test_deploy_changes_nothing_if_the_agent_would_be_an_admin(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", AGENT_ALLOWED="true")
+
+    assert code == 1
+    assert "permissions" in output
+    assert "apply" not in recorded(cluster, "calls")
 
 
 def secrets_versions(project: Path) -> list[str]:

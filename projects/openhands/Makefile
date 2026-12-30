@@ -31,7 +31,7 @@ lint:
 	uv run --frozen ruff format --check .
 	uv run --frozen mypy src tests
 	shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness \
-		infra/k3s/app/notion-station.sh
+		infra/k3s/app/*.sh ../raspberry_kube/scripts/*.sh
 
 # Whether a release of OpenHands still has what our App relies on
 check-canvas:
@@ -136,9 +136,7 @@ IN_NOTION = exec -n openhands canvas-0 -c notion-station
 K3S_CLAUDE = /acp-node/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
 # The DNS record follows the cluster's tunnel, so its address is never typed
 K3S_LOGIN = TF_VAR_ui_host=$$(ENV_FILE=.env.k3s ./scripts/setting.sh UI_HOST) || exit 1; \
-	TF_VAR_ingress_ip=$$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
-	-o jsonpath='{.status.hostIP}') || exit 1; \
-	[ -n "$$TF_VAR_ingress_ip" ] || { echo "The cluster's tunnel has no address"; exit 1; }; \
+	TF_VAR_ingress_ip=$$(../raspberry_kube/scripts/tunnel-address.sh) || exit 1; \
 	export TF_VAR_ui_host TF_VAR_ingress_ip; $(AWS_LOGIN)
 
 k3s-setup:

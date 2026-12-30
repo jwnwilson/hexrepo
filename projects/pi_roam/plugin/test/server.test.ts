@@ -4,9 +4,11 @@ import { get, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { owner } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
+import { TaskBoard } from "../contract.ts";
 import { runPass } from "../pass.ts";
+import { sessionFor } from "../sessions.ts";
 import { startWorld, type World } from "./world.ts";
 
 let world: World;
@@ -49,4 +51,23 @@ it("takes a task from To Do to Done with the real rules", async () => {
 	const options = { answer: world.ask, log: (line: string) => logged.push(line) };
 
 	assert.equal(await runPass(command, options, new AbortController().signal), 0, logged.join("\n"));
+});
+
+it("shows the board to the owner only", async () => {
+	world = await startWorld(["One"]);
+	await world.ask({ ask: "start", conversation: "c1", folder: join(world.folder, "c1"), text: "Go", title: "Footer" });
+	const session = await world.root((ctx) => sessionFor("c1", ctx));
+	const guest = await person(world.server, { name: "Guest" }, context);
+	const agent = { kind: "worker", session: session! } as const;
+	const list = async (principal: PiRoamPrincipal) =>
+		world.server.host.root(async (ctx) => (await ctx.get(TaskBoard, {})).list({}, ctx), context, { principal });
+
+	// There is no program for the rules here, and that is what the owner hears
+	assert.deepEqual(Object.keys(await list(await owner(world.server, context))), ["error", "message"]);
+	await refused(list(guest), "forbidden");
+	await refused(list(agent), "forbidden");
+	await refused(
+		world.root(async (ctx) => (await ctx.get(TaskBoard, {})).list({}, ctx)),
+		"forbidden",
+	);
 });

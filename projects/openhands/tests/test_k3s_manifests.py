@@ -109,17 +109,22 @@ def test_pods_get_nothing_from_the_host(manifests: list[Manifest]) -> None:
         assert not any("hostPath" in volume for volume in pod["volumes"])
 
 
-def test_pods_get_no_kubernetes_credentials(manifests: list[Manifest]) -> None:
-    assert all(
-        pod["automountServiceAccountToken"] is False for pod in pod_specs(manifests)
-    )
+def test_only_the_agent_gets_the_kubernetes_login(
+    manifests: list[Manifest], canvas: Manifest
+) -> None:
+    for pod in pod_specs(manifests):
+        assert pod["automountServiceAccountToken"] is False
+        logins = {v["name"] for v in pod["volumes"] if "projected" in v}
+        readers = {c["name"] for c in containers(pod) if logins & {*mounts(c).values()}}
+        assert readers == ({"canvas"} if pod == canvas else set())
 
 
 def test_guard_runs_first(canvas: Manifest) -> None:
     guard = canvas["initContainers"][0]
 
     assert guard["name"] == "guard"
-    assert "! nc -z -w 2 10.43.0.1 443" in guard["command"][-1]
+    assert '! nc -z -w 2 "$NODE_ADDRESS" 22' in guard["command"][-1]
+    assert '! nc -z -w 2 "$NODE_ADDRESS" 10250' in guard["command"][-1]
 
 
 def test_docker_opens_no_network_port(canvas: Manifest) -> None:
@@ -209,14 +214,19 @@ def test_only_the_login_can_reach_openhands(manifests: list[Manifest]) -> None:
     ]
 
 
-def test_agent_cannot_reach_private_networks(manifests: list[Manifest]) -> None:
+def test_agent_only_reaches_the_kubernetes_api_on_private_networks(
+    manifests: list[Manifest],
+) -> None:
     policy = find(manifests, "NetworkPolicy", "canvas")["spec"]
-    dns, internet = policy["egress"]
+    dns, internet, kubernetes = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
     assert destination["ipBlock"]["cidr"] == "0.0.0.0/0"
     assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+    (api,) = kubernetes["to"]
+    assert api == {"ipBlock": {"cidr": "KUBERNETES_API/32"}}
+    assert kubernetes["ports"] == [{"port": 6443, "protocol": "TCP"}]
 
 
 def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:
@@ -237,7 +247,7 @@ def test_visitors_only_reach_the_login(manifests: list[Manifest]) -> None:
         for path in rule["http"]["paths"]
     }
 
-    assert services == {"login"}
+    assert services == {"login", "sandbox-login"}
     assert not [
         m
         for m in manifests
@@ -341,3 +351,83 @@ def test_the_cluster_gets_every_file_of_the_notion_service(
     files = {path.name for path in (PROJECT / "src/notion_station").glob("*.py")}
 
     assert set(source["data"]) == files
+
+
+def test_each_sandbox_leads_through_a_login_to_its_own_port(
+    manifests: list[Manifest], canvas: Manifest
+) -> None:
+    pod = find(manifests, "Deployment", "sandbox-login")["spec"]["template"]["spec"]
+    rules = find(manifests, "Ingress", "sandbox")["spec"]["rules"]
+    canvas_env = {e["name"]: e.get("value") for e in container(canvas, "canvas")["env"]}
+    urls = canvas_env["SANDBOX_URLS"].split(",")
+
+    assert len(urls) == len(rules) == len(pod["containers"]) == 3
+    for number, (url, rule, login) in enumerate(
+        zip(urls, rules, pod["containers"], strict=True), start=1
+    ):
+        env = {e["name"]: e["value"] for e in login["env"]}
+        backend = rule["http"]["paths"][0]["backend"]["service"]
+        assert url == f"https://{rule['host']}"
+        assert env["OAUTH2_PROXY_REDIRECT_URL"] == f"{url}/oauth2/callback"
+        assert env["OAUTH2_PROXY_HTTP_ADDRESS"] == f"0.0.0.0:{4180 + number}"
+        assert backend["port"] == {"number": 4180 + number}
+        assert env["OAUTH2_PROXY_UPSTREAMS"] == f"http://sandbox:{8100 + number}"
+
+
+def test_sandboxes_let_in_the_same_people_with_another_cookie(
+    manifests: list[Manifest],
+) -> None:
+    def settings(name: str) -> list[dict[str, str]]:
+        pod = find(manifests, "Deployment", name)["spec"]["template"]["spec"]
+        assert pod["volumes"] == [
+            {"name": "emails", "secret": {"secretName": "login-emails"}}
+        ]
+        return [{e["name"]: e["value"] for e in c["env"]} for c in pod["containers"]]
+
+    (openhands,) = settings("login")
+    allowed_to_differ = {
+        "OAUTH2_PROXY_HTTP_ADDRESS",
+        "OAUTH2_PROXY_UPSTREAMS",
+        "OAUTH2_PROXY_UPSTREAM_TIMEOUT",
+        "OAUTH2_PROXY_COOKIE_NAME",
+    }
+    for sandbox in settings("sandbox-login"):
+        for name in set(openhands) - allowed_to_differ:
+            assert sandbox[name] == openhands[name], name
+        assert (
+            sandbox["OAUTH2_PROXY_COOKIE_NAME"]
+            != (openhands["OAUTH2_PROXY_COOKIE_NAME"])
+        )
+
+
+def test_the_sandbox_login_cannot_reach_openhands_itself(
+    manifests: list[Manifest],
+) -> None:
+    ports = [{"port": port, "protocol": "TCP"} for port in (8101, 8102, 8103)]
+    entry = find(manifests, "NetworkPolicy", "sandbox")["spec"]
+    login = find(manifests, "NetworkPolicy", "sandbox-login")["spec"]
+    to_canvas = [
+        rule
+        for rule in login["egress"]
+        if rule["to"] == [{"podSelector": {"matchLabels": {"app": "canvas"}}}]
+    ]
+
+    assert entry["ingress"] == [
+        {
+            "from": [{"podSelector": {"matchLabels": {"app": "sandbox-login"}}}],
+            "ports": ports,
+        }
+    ]
+    assert [rule["ports"] for rule in to_canvas] == [ports]
+
+
+def test_sandboxes_are_remembered_on_the_volume(canvas: Manifest) -> None:
+    item = container(canvas, "canvas")
+    env = {e["name"]: e.get("value") for e in item["env"]}
+    hook = item["lifecycle"]["postStart"]["exec"]["command"][-1]
+
+    folder = str(Path(env["SANDBOX_STATE"] or "").parent)
+    assert mounts(item)[folder] == "state"
+    # A hook that fails or waits would keep OpenHands from starting
+    assert "restore" in hook
+    assert hook.rstrip().endswith("exit 0")

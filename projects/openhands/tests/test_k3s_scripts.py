@@ -113,6 +113,10 @@ esac
 echo "$*" >> "$here/calls"
 case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "get endpointslices"*) echo "${API_ADDRESS-203.0.113.7}" ;;
+  "create -f - -o jsonpath"*) 
+    # One answer for each question
+    sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "exec "*) exit "${EXEC_EXIT:-0}" ;;
   "apply -f -")
     content=$(cat)
@@ -150,6 +154,35 @@ def test_deploy_applies_everything(cluster: Path) -> None:
     assert result.returncode == 0, result.stderr
     for expected in ("name: github-app-key", "name: login-emails", "kind: StatefulSet"):
         assert expected in applied(cluster)
+
+
+def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
+    run(cluster, "k3s-deploy.sh")
+
+    assert "cidr: 203.0.113.7/32" in applied(cluster)
+    assert "KUBERNETES_API" not in applied(cluster)
+
+
+@pytest.mark.parametrize("address", ["", "203.0.113.7 203.0.113.8"])
+def test_deploy_changes_nothing_without_one_api_address(
+    cluster: Path, address: str
+) -> None:
+    result = run(cluster, "k3s-deploy.sh", API_ADDRESS=address)
+
+    assert result.returncode == 1
+    assert "Expected one address" in result.stderr
+    assert "apply" not in calls(cluster)
+
+
+@pytest.mark.parametrize("answer", ["true", ""], ids=["admin", "unclear answer"])
+def test_deploy_changes_nothing_if_the_agent_would_have_too_much_access(
+    cluster: Path, answer: str
+) -> None:
+    result = run(cluster, "k3s-deploy.sh", AGENT_ALLOWED=answer)
+
+    assert result.returncode == 1
+    assert "permissions" in result.stderr
+    assert "apply" not in calls(cluster)
 
 
 def test_deploy_never_shows_a_secret(cluster: Path) -> None:

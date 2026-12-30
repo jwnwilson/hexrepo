@@ -1,3 +1,11 @@
+# What the agent signs in to Kubernetes as. It can do nothing until
+# "make agent-access-on" in projects/raspberry_kube.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent
+automountServiceAccountToken: false
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -23,6 +31,8 @@ spec:
       # Every user in this pod, root included, is an ordinary one on the node.
       # Docker below depends on it. Never run it privileged without this.
       hostUsers: false
+      serviceAccountName: agent
+      # Off, or every container would get the login
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
@@ -43,11 +53,15 @@ spec:
             - -c
             - |
               until nc -z -w 3 api.github.com 443 &&
-                ! nc -z -w 2 10.43.0.1 443 &&
-                ! nc -z -w 2 192.168.1.1 80; do
+                ! nc -z -w 2 "$NODE_ADDRESS" 22 &&
+                ! nc -z -w 2 "$NODE_ADDRESS" 10250; do
                 echo "Waiting for the network policy"
                 sleep 1
               done
+          env:
+            - name: NODE_ADDRESS
+              valueFrom:
+                fieldRef: {fieldPath: status.hostIP}
           securityContext: &locked
             runAsUser: 10001
             runAsGroup: 10001
@@ -57,6 +71,16 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 32Mi}
             limits: {cpu: 200m, memory: 64Mi}
+        - name: kubectl
+          image: docker-rootless
+          command: [sh, /opt/install/install-kubectl.sh, /opt/kubectl]
+          securityContext: *locked
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          volumeMounts:
+            - {name: kubectl, mountPath: /opt/kubectl}
+            - {name: install-kubectl, mountPath: /opt/install}
 
       containers:
         - name: canvas
@@ -68,10 +92,28 @@ spec:
             - {name: CLAUDE_CONFIG_DIR, value: /home/openhands/.claude}
             # In seconds. The weekly skills review needs more than the default 30 minutes
             - {name: AUTOMATION_MAX_RUN_DURATION, value: "3600"}
+            # Lead to ports 8101 to 8103 here, through the login in sandbox.yaml
+            - name: SANDBOX_URLS
+              value: https://sandbox-1.jwnwilson.co.uk,https://sandbox-2.jwnwilson.co.uk,https://sandbox-3.jwnwilson.co.uk
+            # On the volume, so that a restart can bring the sandboxes back
+            - {name: SANDBOX_STATE, value: /home/openhands/.openhands/sandboxes}
             # Without this second name, the API answers without the key
             - name: OH_SESSION_API_KEYS_0
               valueFrom:
                 secretKeyRef: {name: canvas, key: LOCAL_BACKEND_API_KEY}
+          # In the background, and never failing: Kubernetes stops a container
+          # whose hook fails, and waits for one that is slow
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    if [ -f "$SANDBOX_STATE/sandbox.mjs" ]; then
+                      setsid node "$SANDBOX_STATE/sandbox.mjs" restore > /tmp/sandbox-restore.log 2>&1 &
+                    fi
+                    exit 0
           ports:
             - {name: http, containerPort: 8000}
           startupProbe:
@@ -104,6 +146,11 @@ spec:
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: github-token, mountPath: /run/harness, readOnly: true}
             - {name: harness-src, mountPath: /opt/harness/src/harness}
+            - {name: kubectl, mountPath: /usr/local/bin/kubectl, subPath: kubectl, readOnly: true}
+            # Where kubectl looks by itself. Only this container gets it
+            - name: kubernetes-login
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             - {name: git-tools, mountPath: /usr/local/bin/gh, subPath: gh}
             - name: git-tools
               mountPath: /usr/local/bin/git-credential-harness
@@ -244,6 +291,22 @@ spec:
           configMap: {name: git-tools, defaultMode: 0755}
         - name: docker-ids
           configMap: {name: docker-ids}
+        - name: kubectl
+          emptyDir: {}
+        - name: install-kubectl
+          configMap: {name: install-kubectl}
+        - name: kubernetes-login
+          projected:
+            sources:
+              # Renewed before it ends, and useless once the pod is gone
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: {fieldPath: metadata.namespace}
         - name: app-key
           secret: {secretName: github-app-key, defaultMode: 0440}
         - name: notion

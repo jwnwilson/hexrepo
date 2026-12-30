@@ -1,6 +1,6 @@
 #!/bin/bash
 # The Notion task rules, for the Pi Roam plugin and the Makefile.
-# Usage: notion-tasks pass | check | resume | pause
+# Usage: notion-tasks pass | check | board | resume | pause
 set -euo pipefail
 
 SETTINGS=/etc/roam-notion
@@ -25,7 +25,14 @@ run_rules() {
 case "${1:-}" in
   pass) run_rules ;;
   check) run_rules --check ;;
+  board)
+    # The board's page shows this answer, so it isn't an error here
+    if [[ ! -f "$SETTINGS/NOTION_TOKEN" ]]; then
+      echo '{"error": "unavailable", "message": "Notion isn'"'"'t set up on this server."}'
+    else
+      run_rules --board
+    fi ;;
   resume) touch "$SWITCH" ;;
   pause) rm -f "$SWITCH" ;;
-  *) echo "Usage: notion-tasks pass | check | resume | pause" >&2 && exit 2 ;;
+  *) echo "Usage: notion-tasks pass | check | board | resume | pause" >&2 && exit 2 ;;
 esac

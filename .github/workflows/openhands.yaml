@@ -1,16 +1,21 @@
 name: OpenHands Harness Test
 
-# Also runs when .github changes, because it checks that no workflow leaks secrets
+# Also runs when .github changes, because it checks that no workflow leaks secrets,
+# and when the agents' cluster permissions change, because it checks those too
 on:
   push:
     branches: [ main ]
     paths:
       - projects/openhands/**
+      - projects/raspberry_kube/infra/agent-access/**
+      - projects/raspberry_kube/scripts/**
       - .github/**
   pull_request:
     branches: [ main ]
     paths:
       - projects/openhands/**
+      - projects/raspberry_kube/infra/agent-access/**
+      - projects/raspberry_kube/scripts/**
       - .github/**
 
 permissions:
@@ -40,7 +45,7 @@ jobs:
         uv run --frozen ruff check .
         uv run --frozen ruff format --check .
         uv run --frozen mypy src tests
-        shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness
+        shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness infra/k3s/app/*.sh ../raspberry_kube/scripts/*.sh
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v3
       with:

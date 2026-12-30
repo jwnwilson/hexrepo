@@ -30,7 +30,7 @@ Several can apply. A change to OpenHands on the cluster needs `code-workflow`, `
 | You are | You can |
 |---|---|
 | On the owner's computer | Use `kubectl` to read the cluster. Follow the `k3s` skill |
-| Inside OpenHands or Pi Roam | Change files and open a pull request. You have no cluster access, on purpose. Don't look for credentials or a way round the network block. Say in the pull request what the owner must run |
+| Inside OpenHands or Pi Roam | Change files and open a pull request. On the home cluster, `kubectl` can read most things, and OpenHands can change things only in the `agent-work` namespace, on purpose. Don't look for other credentials or a way round a refusal. Say in the pull request what the owner must run |
 
 ## Adding a skill
 

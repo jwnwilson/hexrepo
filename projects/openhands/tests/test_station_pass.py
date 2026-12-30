@@ -7,6 +7,7 @@ from station_world import LINK, NOW, PULL, Crash, Service, World
 from notion_station.agents import Tool
 from notion_station.calls import ServiceError
 from notion_station.notion import PageGone, Status
+from notion_station.prompts import MAX_QUOTE
 from notion_station.rules import MAX_TASKS_PER_DAY, TIME_LIMIT
 
 
@@ -82,12 +83,12 @@ def test_asks_for_an_answer_without_a_finished_pull_request(
 
 
 def test_a_long_message_links_to_the_rest(world: World, service: Service) -> None:
-    world.says = "x" * 5000
+    world.says = "x" * 2 * MAX_QUOTE
     service.run()
 
     service.finish_turn()
 
-    assert len(world.our_comments[0]) < 2000
+    assert len(world.our_comments[0]) < 2 * MAX_QUOTE
     assert "https://agents.example.com/conversations/" in world.our_comments[0]
 
 
@@ -270,7 +271,7 @@ def test_a_missing_explanation_does_not_hold_up_the_next(
 
 def test_works_and_links_where_the_tool_says(world: World, service: Service) -> None:
     service.tool = Tool("Pi Roam", "https://h/x/p/session", "/home/pi/projects/tasks")
-    world.says = "x" * 5000
+    world.says = "x" * 2 * MAX_QUOTE
     service.run()
     service.finish_turn()
 

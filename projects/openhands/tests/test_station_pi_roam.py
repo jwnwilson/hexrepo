@@ -3,15 +3,18 @@
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_notion import FakeNotion
 from station_world import NOW, PULL, Service, World
 
+from notion_station import pi_roam
 from notion_station.calls import NotFound, ServiceError
 from notion_station.notion import Status
 from notion_station.pi_roam import PiRoamAgent
@@ -134,3 +137,46 @@ def test_a_whole_task_through_the_pipe(tmp_path: Path) -> None:
     assert world.status_of("p1") == Status.DONE
     assert [json.loads(line)["ask"] for line in plugin.lines].count("start") == 1
     assert "The blue one" in world.messages[1]
+
+
+def test_answers_one_board_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    notion = FakeNotion()
+    notion.add(1, "To Do", "Fix 🎉")
+
+    @contextmanager
+    def connect(_: Path) -> Iterator[tuple[Any, None]]:
+        yield notion.board(), None
+
+    monkeypatch.setattr(pi_roam, "connect", connect)
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+
+    def ask(line: str) -> Any:
+        monkeypatch.setattr(sys, "stdin", StringIO(line))
+        assert pi_roam.main(["--board"]) == 0
+        (answer,) = capsys.readouterr().out.splitlines()
+        return json.loads(answer)
+
+    assert ask('{"do": "list"}\n')["ok"]["isOn"] is False
+    (tmp_path / "on").touch()
+    answer = ask('{"do": "list"}\n')["ok"]
+    assert answer["isOn"] is True
+    assert "Fix 🎉" in str(answer["columns"])
+    assert ask("nonsense\n")["error"] == "invalid"
+
+
+def test_the_board_says_when_notion_is_not_set_up() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "notion_station.pi_roam", "--board"],
+        env={"PYTHONPATH": str(Path(__file__).parents[1] / "src")},
+        input='{"do": "list"}\n',
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert json.loads(result.stdout)["message"] == pi_roam.NOT_SET_UP
+    assert "Traceback" not in result.stderr
+    script = Path(__file__).parents[2] / "pi_roam/image/notion-tasks"
+    assert pi_roam.NOT_SET_UP.replace("'", """'"'"'""") in script.read_text()

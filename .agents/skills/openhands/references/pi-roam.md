@@ -2,7 +2,7 @@
 
 [Pi Roam](https://github.com/earendil-works/pi/tree/main/apps/roam) is another way to run coding agents in a browser, here to compare with OpenHands. Everything is in `projects/pi_roam`, and its [README](../../../../projects/pi_roam/README.md) has the setup steps. Check whether it is deployed with `kubectl get namespace pi-roam`.
 
-- It copies the OpenHands design on the cluster: the same login, guard, rootless Docker and GitHub token job, in the namespace `pi-roam`. The same protections apply, and `tests/test_manifests.py` checks them.
+- It copies the OpenHands design on the cluster: the same login, guard, `kubectl`, rootless Docker and GitHub token job, in the namespace `pi-roam`. The same protections apply, and `tests/test_manifests.py` checks them.
 - It reuses files from `projects/openhands`: `src/harness`, `src/notion_station`, `infra/host`, `infra/k3s/tf` and `scripts`. Run `make lint` and `make test` in both projects if you change those.
 - **Never show an owner link** (`/_pi-roam/sign-in/owner/...`). It signs in as the owner. Read logs with `make logs`, which hides them, not with `kubectl logs`.
 - Install only `@earendil-works/pi-roam` from npm. The package called plain `pi-roam` is somebody else's.

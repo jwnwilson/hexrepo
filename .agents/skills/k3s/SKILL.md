@@ -7,12 +7,22 @@ description: Use when working with the home Kubernetes (K3s, k3, Rancher) cluste
 
 K3s on machines at the owner's home, managed with Rancher. The `kubectl` context is `local`.
 
-**Inside OpenHands or Pi Roam you have no cluster access, on purpose.** Don't look for credentials or a way round the network block. Change the files, open a pull request, and say in it what the owner must run.
+**Inside OpenHands or Pi Roam on this cluster, `kubectl` can read, but only OpenHands can change anything, and only in the `agent-work` namespace.** It works without setup, and sees nodes and the namespaces in [agent-access](../../../projects/raspberry_kube/infra/agent-access/namespaces.yaml). Secrets, `pi-roam` and Rancher's namespaces are refused on purpose. Don't look for other credentials or a way round a refusal. To change something elsewhere, change the files, open a pull request, and say in it what the owner must run. If everything is refused, the owner has switched the access off.
+
+**To try something in `agent-work`** (OpenHands only), you don't need to ask first. Always pass `-n agent-work`. Start from [example.yaml](../../../projects/raspberry_kube/infra/agent-access/example.yaml), because `kubectl run` and `kubectl create deployment` are refused. Limits you will meet, set in [limits](../../../projects/raspberry_kube/infra/agent-access/limits):
+
+- Every pod needs the example's `guard` as its first init container, unchanged, and every container must drop `NET_RAW`.
+- There are no volume claims. Use `emptyDir`, and expect to lose what is in it.
+- You can't delete a pod with `--force`. Use `--grace-period=1`.
+- Services must be `ClusterIP`, and there are no ingresses. To open an app, run `kubectl port-forward -n agent-work service/<name> 8101:<port>` and use `http://localhost:8101`. To show it to the owner, add `--address 0.0.0.0` and use a free port from 8101 to 8103: `SANDBOX_URLS` has their addresses.
+- Pods reach each other and the internet, but no other app on the cluster. All of them together get 8 GB of memory.
+- Images need arm64, unless the pod has the toleration and node selector for the x86 node. Private images from ECR don't work.
+- Never put real secrets there. Delete what you made when you finish.
 
 ## Rules
 
 1. Reading is fine: `get`, `describe`, `logs`, `top`, `diff`. Except Pi Roam's logs, which can hold a link that signs in as the owner: use `make logs` in `projects/pi_roam`, never `kubectl logs`.
-2. **Ask the owner before changing anything on the cluster, DNS or Auth0**, and say what will change. This includes `apply`, `delete`, `scale`, `rollout restart`, `drain`, `helm` and `terraform apply`.
+2. **Ask the owner before changing anything on the cluster outside `agent-work`, DNS or Auth0**, and say what will change. This includes `apply`, `delete`, `scale`, `rollout restart`, `drain`, `helm` and `terraform apply`.
 3. Check the context first: `kubectl config current-context`.
 4. Never print secrets: no `kubectl get secret -o yaml`, `kubectl config view --raw` or `.env` contents.
 5. Never delete a namespace, StatefulSet or volume claim to fix a problem. The data can't be recovered.
@@ -41,8 +51,8 @@ To use the x86 node, a pod needs both a toleration and a node selector: copy the
 - **Private images** are in AWS ECR. In `default`, use the pull secret `ecr-credentials`. The `ecr-cred-refresh` job renews it every 6 hours. Another namespace can't use that secret, so ask the owner how the app should pull, or use a public image.
 - **Storage** is `local-path`: a folder on one node's disk, with no copies or backups. The pod can only run on that node, and deleting a claim deletes its data.
 - **Internet traffic** comes through an inlets tunnel to `ingress-nginx`. Use the ingress class `nginx`. Traefik and ngrok are installed, but no app uses them.
-- **DNS** is in Route 53, changed with Terraform. Point the record at the tunnel:
-  `kubectl get tunnel -n default ingress-nginx-controller-tunnel -o jsonpath='{.status.hostIP}'`
+- **DNS:** use a name directly under `k3s.jwnwilson.co.uk`, such as `myapp.k3s.jwnwilson.co.uk`. A wildcard record already sends those to the tunnel, so an Ingress puts the app on the internet at once. Any other name needs its own Route 53 record, added with Terraform and pointed at the tunnel:
+  `projects/raspberry_kube/scripts/tunnel-address.sh`
 - **HTTPS** comes from cert-manager, using the ClusterIssuer `letsencrypt`. Create the DNS record first. Every forced retry can use one of the five certificates a week that Let's Encrypt allows.
 
 Check manifests without changing the cluster. The dry run needs the namespace to exist:
