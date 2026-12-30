@@ -6,6 +6,7 @@ kind: Kustomization
 resources:
   - cluster.yaml
   - namespaces.yaml
+  - work.yaml
 
 # `make agent-access-off` removes everything with this label
 labels:

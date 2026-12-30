@@ -7,12 +7,19 @@ description: Use when working with the home Kubernetes (K3s, k3, Rancher) cluste
 
 K3s on machines at the owner's home, managed with Rancher. The `kubectl` context is `local`.
 
-**Inside OpenHands or Pi Roam on this cluster, `kubectl` can read but not change anything.** It works without setup, and sees nodes and the namespaces in [agent-access](../../../projects/raspberry_kube/infra/agent-access/namespaces.yaml). Secrets, `pi-roam` and Rancher's namespaces are refused on purpose. Don't look for other credentials or a way round a refusal. To change something, change the files, open a pull request, and say in it what the owner must run. If everything is refused, the owner has switched the access off.
+**Inside OpenHands or Pi Roam on this cluster, `kubectl` can read, but only OpenHands can change anything, and only in the `agent-work` namespace.** It works without setup, and sees nodes and the namespaces in [agent-access](../../../projects/raspberry_kube/infra/agent-access/namespaces.yaml). Secrets, `pi-roam` and Rancher's namespaces are refused on purpose. Don't look for other credentials or a way round a refusal. To change something elsewhere, change the files, open a pull request, and say in it what the owner must run. If everything is refused, the owner has switched the access off.
+
+**To try something in `agent-work`** (OpenHands only), you don't need to ask first. Always pass `-n agent-work`. Limits you will meet, set in [work.yaml](../../../projects/raspberry_kube/infra/agent-access/work.yaml):
+
+- Services must be `ClusterIP`, and there are no ingresses. To open an app, run `kubectl port-forward -n agent-work service/<name> 8101:<port>` and use `http://localhost:8101`. To show it to the owner, add `--address 0.0.0.0` and use a free port from 8101 to 8103: `SANDBOX_URLS` has their addresses.
+- Pods reach each other and the internet, but no other app on the cluster. All of them together get 8 GB of memory.
+- Images need arm64, unless the pod has the toleration and node selector for the x86 node. Private images from ECR don't work.
+- Never put real secrets there. Delete what you made when you finish.
 
 ## Rules
 
 1. Reading is fine: `get`, `describe`, `logs`, `top`, `diff`. Except Pi Roam's logs, which can hold a link that signs in as the owner: use `make logs` in `projects/pi_roam`, never `kubectl logs`.
-2. **Ask the owner before changing anything on the cluster, DNS or Auth0**, and say what will change. This includes `apply`, `delete`, `scale`, `rollout restart`, `drain`, `helm` and `terraform apply`.
+2. **Ask the owner before changing anything on the cluster outside `agent-work`, DNS or Auth0**, and say what will change. This includes `apply`, `delete`, `scale`, `rollout restart`, `drain`, `helm` and `terraform apply`.
 3. Check the context first: `kubectl config current-context`.
 4. Never print secrets: no `kubectl get secret -o yaml`, `kubectl config view --raw` or `.env` contents.
 5. Never delete a namespace, StatefulSet or volume claim to fix a problem. The data can't be recovered.

@@ -24,6 +24,7 @@ if ! kubectl get node "$NODE" > /dev/null; then
   exit 1
 fi
 
+./scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(./scripts/kubernetes-api-address.sh)
 
 save_secret() { # name, source...

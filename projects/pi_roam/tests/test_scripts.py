@@ -143,6 +143,7 @@ echo "$*" >> "$here/calls"
 case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
   "get endpointslices"*) echo "${API_ADDRESS-203.0.113.7}" ;;
+  "create -f - -o jsonpath"*) cat > /dev/null; echo "${AGENT_ALLOWED-false}" ;;
   "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
   *"pi-roam login --link"*)
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
@@ -197,6 +198,14 @@ def test_deploy_changes_nothing_without_an_api_address(cluster: Path) -> None:
 
     assert code == 1
     assert "Expected one address" in output
+    assert "apply" not in recorded(cluster, "calls")
+
+
+def test_deploy_changes_nothing_if_the_agent_would_be_an_admin(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", AGENT_ALLOWED="true")
+
+    assert code == 1
+    assert "permissions" in output
     assert "apply" not in recorded(cluster, "calls")
 
 
