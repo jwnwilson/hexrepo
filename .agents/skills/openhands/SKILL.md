@@ -62,13 +62,13 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
    ```
 3. If you changed `src/harness`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
 4. After the merge, and with the owner's approval, deploy from an updated `main`, then verify. A deploy restarts OpenHands and interrupts running conversations.
-5. Look past the login page before you say it works. `verify` checks behind it. If it fails straight after a deploy, OpenHands may still be starting, so run it again.
+5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
 
 **Extend OpenHands, don't fork it.** Use an OpenHands App like `apps/chat-extras`, so a new release stays a version change.
 
 **Upgrade OpenHands:** run `make check-canvas VERSION=...`, then change the version in both `infra/host/install.sh` and `infra/k3s/app/kustomization.yaml` (with the digest of the multi-platform index). Check that the path in the Makefile's `K3S_CLAUDE` still exists in the new image. After the deploy, check one conversation by hand.
 
-**Settings are secrets.** `make secret NAME=...` saves the clipboard without showing it. Never print the `.env` files or `github-app.pem`, or take screenshots of pages that show keys.
+**Settings are secrets.** `make secret NAME=...` saves the clipboard to `.env.host` without showing it. For the home cluster, use `ENV_FILE=.env.k3s make secret NAME=...`, or you overwrite the Hetzner value. Never print the `.env` files or `github-app.pem`, or take screenshots of pages that show keys.
 
 **Only the owner runs these**, because they need a sign-in, start billing or delete data: `make up`, `make apply`, `make k3s-apply`, `make claude-login`, `make k3s-claude-login`, `make destroy`, `make k3s-destroy`.
 

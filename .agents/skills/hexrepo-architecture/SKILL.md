@@ -52,7 +52,7 @@ Copy how `company` does it, in this order:
 1. DTOs in `domain/`
 2. Table and `SQLRepository` in `adaptor/db/sql/models/`
 3. Property on `SqlUOW` in `adaptor/db/sql/uow.py`, imported between `make_versioned` and `configure_mappers`, and on the interface in `adaptor/db/interface.py`
-4. Migration in `adaptor/db/sql/alembic/versions/`, numbered after the last one. `uv run alembic revision --autogenerate -m "..."` names the file by date, so rename it
+4. Migration in `adaptor/db/sql/alembic/versions/`, numbered after the last one. `env $(cat env/local.env | xargs) uv run alembic revision --autogenerate -m "..."` (in bash, with the database running and migrated) names the file by date, so rename it
 5. `CrudRouter` in `interactor/api/fastapi/api_versions/api_v1/routes/`, included in `api_v1/api.py`
 6. One entry in `API_ENDPOINT_TEST_DATA` (`test_crud_endpoints.py`) and a factory in `factory.py`. That tests all the CRUD routes, so don't write them out again
 
@@ -102,7 +102,8 @@ A new backend project also needs:
 
 ```bash
 cd projects/fastapi_admin
-docker compose -p mytask up -d db      # aipet_be also needs redis. Wait until Postgres is ready
+docker compose -p mytask up -d db      # aipet_be also needs redis
+until docker compose -p mytask exec -T db pg_isready -q -h 127.0.0.1; do sleep 1; done
 uv sync --all-extras --all-groups
 uv run pytest                          # aipet_be: IS_TESTING=true uv run pytest
 make lint                              # fixes files as well as checking them

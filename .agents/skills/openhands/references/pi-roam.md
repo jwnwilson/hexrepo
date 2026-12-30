@@ -7,5 +7,5 @@
 - **Never show an owner link** (`/_pi-roam/sign-in/owner/...`). It signs in as the owner. Read logs with `make logs`, which hides them, not with `kubectl logs`.
 - Install only `@earendil-works/pi-roam` from npm. The package called plain `pi-roam` is somebody else's.
 - Its Claude key has a spending limit, and the agent can read it. Don't move it to a key without one.
-- **A new image takes two pull requests.** GitHub publishes the image after the first one merges. The second pins its digest in `infra/app/kustomization.yaml`. `make deploy` refuses to run without it.
+- **A new image takes two pull requests.** GitHub publishes the image after the first one merges. The second pins its digest in `infra/app/kustomization.yaml`. Don't deploy before the second one merges: `make deploy` only checks that there is a digest, so it would deploy the old image without an error.
 - The owner runs `make secret`, `make apply`, `make login-link` and `make destroy`.

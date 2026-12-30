@@ -69,7 +69,7 @@ Passing tests don't count as running it. Start the app and use the change the wa
 | `monitor` | A Lambda with no server. Call its handler with a sample event |
 | `openhands`, `pi_roam` | See the `openhands` skill. Don't deploy to test |
 
-If an app's port is taken, use another one. The Compose files fix the database's port and container name, so if those are taken, use a temporary copy of the file with both changed, and point `DB_URL` at it. Don't stop what is using them. When you finish, stop what you started: `docker compose -p mytask down -v`.
+If an app's port is taken, use another one. The Compose files fix the database's port and container name, so if those are taken, use a temporary copy of the file with both changed, and point `DB_URL` at it. Don't stop what is using them. Before you migrate, wait for Postgres: `until docker compose -p mytask exec -T db pg_isready -q -h 127.0.0.1; do sleep 1; done`. When you finish, stop what you started: `docker compose -p mytask down -v`.
 
 ### If anything on screen changed
 

@@ -15,6 +15,8 @@ ATTEMPTS=3
 for file in "$@"; do
   [[ -f "$file" ]] || { echo "No such file: $file" >&2; exit 2; }
 done
+duplicates=$(for file in "$@"; do basename "$file"; done | sort | uniq -d)
+[[ -z "$duplicates" ]] || { echo "Rename these, two files share a name: $duplicates" >&2; exit 2; }
 
 folder=$(git branch --show-current)
 [[ -n "$folder" ]] || { echo "Check out the pull request's branch first" >&2; exit 2; }
@@ -26,6 +28,8 @@ export GIT_INDEX_FILE="$index/index"
 
 # Prints the new commit
 commit_files() {
+  # Bash turns this off inside $(...), which would push after a failure
+  set -e
   local parent file blob tree
   parent=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
   if [[ -n "$parent" ]]; then
@@ -49,7 +53,11 @@ for ((attempt = 1; ; attempt++)); do
   ((attempt < ATTEMPTS)) || { echo "Could not push to $BRANCH" >&2; exit 1; }
 done
 
+url_encode() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+
 for file in "$@"; do
   name=$(basename "$file")
-  echo "![${name%.*}](https://github.com/$repo/blob/$commit/$folder/$name?raw=true)"
+  label=$(printf '%s' "${name%.*}" | sed 's/[][\\]/\\&/g')
+  path=$(url_encode "$folder/$name")
+  echo "![$label](https://github.com/$repo/blob/$commit/$path?raw=true)"
 done

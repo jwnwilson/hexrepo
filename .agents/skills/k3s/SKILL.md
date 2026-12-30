@@ -11,7 +11,7 @@ K3s on machines at the owner's home, managed with Rancher. The `kubectl` context
 
 ## Rules
 
-1. Reading is fine: `get`, `describe`, `logs`, `top`, `diff`.
+1. Reading is fine: `get`, `describe`, `logs`, `top`, `diff`. Except Pi Roam's logs, which can hold a link that signs in as the owner: use `make logs` in `projects/pi_roam`, never `kubectl logs`.
 2. **Ask the owner before changing anything on the cluster, DNS or Auth0**, and say what will change. This includes `apply`, `delete`, `scale`, `rollout restart`, `drain`, `helm` and `terraform apply`.
 3. Check the context first: `kubectl config current-context`.
 4. Never print secrets: no `kubectl get secret -o yaml`, `kubectl config view --raw` or `.env` contents.
@@ -60,7 +60,7 @@ kubectl apply --dry-run=server -f <file>
 | `Pending` | The node is off or full, or the pod lacks a toleration. Read the events in `describe` |
 | `exec format error` | The image is for the other CPU type |
 | `ImagePullBackOff` from ECR | `kubectl get jobs -n default`: did `ecr-cred-refresh` fail? |
-| Permission denied writing files | Kubernetes creates an image's volumes as root. Mount a volume at each path the app writes to |
+| Permission denied writing files | Compare the user the process runs as with the folder's owner. For a mounted volume, set `fsGroup` on the pod. For a path the image declares as a volume but nothing mounts, Kubernetes makes a root-owned folder: mount a volume there too |
 | `getpwuid` or `ENOENT` for the user | The pod's user ID has no `/etc/passwd` entry. Add it to the image or mount one |
 | A fixed StatefulSet still runs the broken pod | It doesn't replace a pod that was never ready. With the owner's approval, delete the pod, not the StatefulSet |
 | A direct request gets 502 or is refused | Often a network policy doing its job. Test from a pod that is allowed |
@@ -70,7 +70,7 @@ kubectl apply --dry-run=server -f <file>
 
 The owner does these, or approves each one:
 
-- **Restart a node:** `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, then `kubectl uncordon <node>`. Pods with `local-path` storage stay down until it is back.
+- **Restart a node:** `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, restart the machine, wait until `kubectl get node <node>` says `Ready`, then `kubectl uncordon <node>`. Pods with `local-path` storage stay down until it is back.
 - **Upgrade K3s:** the control plane first, one minor version at a time. A node must not be newer than the control plane.
 - **Pause Temporal:** `make temporal-down`, `temporal-up` and `temporal-status` in `projects/raspberry_kube`.
 - **Add a node:** see [raspberry_kube](../../../projects/raspberry_kube/README.md). Join tokens are secrets: the owner types them, never in a chat.
