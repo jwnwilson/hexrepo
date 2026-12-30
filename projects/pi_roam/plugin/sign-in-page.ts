@@ -1,17 +1,35 @@
 // What a browser runs to sign in: plain scripts, because no plugin runs on a page that is signed out.
-import { SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
+import { PAGE_SIGN_IN_STORAGE, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 
 export const PROVIDER = "auth0";
 export const SIGN_IN_PATH = `/_pi-roam/sign-in/${PROVIDER}/`;
+
+/** Ends the login in front of Pi Roam, which would otherwise sign the browser straight back in. */
+const LOG_OUT_PATH = "/oauth2/sign_out";
 
 /** If a new sign-in doesn't work, the page stays signed out instead of going round for ever. */
 const RETRY_AFTER_MS = 10_000;
 const REFUSED = "You're logged in, but not as this Pi's owner. Ask the owner for an invite, or run make login-link.";
 const FAILED = "Signing in didn't work. Reload the page to try again.";
 
-/** On a signed-out page: goes to the sign-in page, which returns here. */
+/**
+ * On a signed-out page: goes to the sign-in page, which returns here. But if this tab was signed in until now, someone
+ * signed out or ended this sign-in from another device, so it logs out of Auth0's login too.
+ */
 export const GO_SIGN_IN = `(() => {
 	if (self !== top) return;
+	const ended = ${JSON.stringify(PAGE_SIGN_IN_STORAGE)};
+	const token = sessionStorage.getItem(ended);
+	if (token) {
+		sessionStorage.removeItem(ended);
+		const id = token.split(".")[0];
+		const [last, at] = (localStorage.getItem("hexrepo.logged-out") ?? "").split(" ");
+		// If another tab logged out of this sign-in a while ago, someone has logged in again since
+		if (id !== last || Date.now() - Number(at) < ${RETRY_AFTER_MS}) {
+			localStorage.setItem("hexrepo.logged-out", id + " " + Date.now());
+			return location.replace("${LOG_OUT_PATH}");
+		}
+	}
 	const key = "hexrepo.sign-in-tried";
 	if (Date.now() - Number(sessionStorage.getItem(key)) < ${RETRY_AFTER_MS}) return;
 	sessionStorage.setItem(key, String(Date.now()));

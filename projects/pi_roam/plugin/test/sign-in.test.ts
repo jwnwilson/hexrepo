@@ -102,6 +102,7 @@ async function run(script: string, address: string, answer: { status: number; bo
 	const storage = {
 		getItem: (key: string) => kept.get(key) ?? null,
 		setItem: (key: string, value: string) => kept.set(key, String(value)),
+		removeItem: (key: string) => kept.delete(key),
 	};
 	const { origin, pathname, search, hash } = new URL(address);
 	const status = { textContent: "" };
@@ -153,6 +154,27 @@ it("returns to the page that was asked for, on this site only", async () => {
 		);
 		assert.deepEqual(went, [`https://${HOST}/`], elsewhere);
 	}
+});
+
+it("ends the Auth0 login too when someone signs out", async () => {
+	const signedIn = { status: 200, body: { token: "t" } };
+	// What Pi Roam leaves in a tab whose sign-in has ended
+	const left = { "pi-roam.page-sign-in": "id.secret" };
+
+	const out = await run(GO_SIGN_IN, `https://${HOST}/at/w/1`, signedIn, left);
+	assert.deepEqual(out.went, ["/oauth2/sign_out"]);
+
+	const next = await run(GO_SIGN_IN, `https://${HOST}/`, signedIn, Object.fromEntries(out.kept));
+	assert.match(next.went[0] ?? "", /^\/_pi-roam\/sign-in\/auth0\//);
+	assert.ok(![...out.kept.values()].some((value) => value.includes("secret")));
+
+	// Another tab with the same sign-in, reloaded at the same moment, and after logging in again
+	const kept = Object.fromEntries(out.kept);
+	const atOnce = await run(GO_SIGN_IN, `https://${HOST}/`, signedIn, { ...kept, ...left });
+	assert.deepEqual(atOnce.went, ["/oauth2/sign_out"]);
+	const earlier = { "hexrepo.logged-out": `id ${Date.now() - 60_000}` };
+	const later = await run(GO_SIGN_IN, `https://${HOST}/`, signedIn, { ...earlier, ...left });
+	assert.match(later.went[0] ?? "", /^\/_pi-roam\/sign-in\/auth0\//);
 });
 
 it("says so when it is refused, and doesn't try for ever", async () => {

@@ -10,6 +10,8 @@ SCRIPT = Path(__file__).parents[1] / "scripts/check-canvas.sh"
 RELEASE = {
     "message box": '"data-testid":"interactive-chat-box"',
     "agent messages": '"data-testid":`${e}-message`',
+    "settings link in the sidebar": '"data-testid":"backend-selector-settings-link"',
+    "settings link in the narrow sidebar": '"data-testid":"collapsed-settings-link"',
     "Replies tab": "registerConversationPanel(e){}",
     "task board page": "registerPage(e){}",
     "following a conversation": 'Error("watch needs a listener function.")',

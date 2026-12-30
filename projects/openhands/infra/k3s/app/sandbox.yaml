@@ -51,6 +51,7 @@ spec:
             - &trusted {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 10.42.0.0/16}
             - &provider {name: OAUTH2_PROXY_PROVIDER, value: oidc}
             - &challenge {name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256}
+            - &prompt {name: OAUTH2_PROXY_PROMPT, value: login}
             - &emails
               name: OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE
               value: /etc/oauth2-proxy/allowed-emails.txt
@@ -94,6 +95,7 @@ spec:
             - *trusted
             - *provider
             - *challenge
+            - *prompt
             - *emails
             - *verified
             - *cookie
@@ -124,6 +126,7 @@ spec:
             - *trusted
             - *provider
             - *challenge
+            - *prompt
             - *emails
             - *verified
             - *cookie

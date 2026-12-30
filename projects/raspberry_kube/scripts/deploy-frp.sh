@@ -1,6 +1,6 @@
 #!/bin/bash
 # Copies the tunnel's credentials from its server to the cluster, then installs
-# or updates the client. Changes no DNS, and leaves inlets running.
+# or updates the client. Changes no DNS.
 set -euo pipefail
 
 NAMESPACE=frp

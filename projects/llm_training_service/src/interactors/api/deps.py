@@ -60,21 +60,32 @@ def get_uow() -> Generator[UnitOfWorkPort, None, None]:
 
 # ---------------------------------------------------------------------------
 # Derived store dependencies — route handlers keep their existing signatures
+#
+# scope="function" commits before the response is sent. FastAPI's default commits
+# after it, so a client could be told "created" and then not find the record, or
+# never learn that saving failed.
 # ---------------------------------------------------------------------------
 
-def get_model_store(uow: UnitOfWorkPort = Depends(get_uow)) -> ModelStorePort:
+def get_model_store(uow: UnitOfWorkPort = Depends(get_uow, scope="function")) -> ModelStorePort:
     return uow.model_store
 
 
-def get_run_store(uow: UnitOfWorkPort = Depends(get_uow)) -> RunStorePort:
+def get_run_store(uow: UnitOfWorkPort = Depends(get_uow, scope="function")) -> RunStorePort:
     return uow.run_store
 
 
-def get_dataset_store(uow: UnitOfWorkPort = Depends(get_uow)) -> DatasetStorePort:
+def get_streaming_run_store(
+    uow: UnitOfWorkPort = Depends(get_uow, scope="request"),
+) -> RunStorePort:
+    """For routes that keep reading runs while they stream the response."""
+    return uow.run_store
+
+
+def get_dataset_store(uow: UnitOfWorkPort = Depends(get_uow, scope="function")) -> DatasetStorePort:
     return uow.dataset_store
 
 
-def get_inference_store(uow: UnitOfWorkPort = Depends(get_uow)) -> InferenceStorePort:
+def get_inference_store(uow: UnitOfWorkPort = Depends(get_uow, scope="function")) -> InferenceStorePort:
     return uow.inference_store
 
 

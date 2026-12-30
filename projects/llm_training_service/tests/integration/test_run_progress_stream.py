@@ -25,7 +25,7 @@ def make_run(run_id: str, status: RunStatus, progress: float | None, detail: str
 def app_with_overrides():
     """Return the FastAPI app with auth and run_store overridden."""
     from interactors.api.app import app
-    from interactors.api.deps import get_run_store
+    from interactors.api.deps import get_streaming_run_store
     from interactors.api.auth import require_approved
     from domain.models import UserContext
 
@@ -38,10 +38,10 @@ def app_with_overrides():
 
 @pytest.mark.asyncio
 async def test_progress_stream_404_for_unknown_run(app_with_overrides):
-    from interactors.api.deps import get_run_store
+    from interactors.api.deps import get_streaming_run_store
     run_store = MagicMock()
     run_store.get.return_value = None
-    app_with_overrides.dependency_overrides[get_run_store] = lambda: run_store
+    app_with_overrides.dependency_overrides[get_streaming_run_store] = lambda: run_store
 
     async with AsyncClient(transport=ASGITransport(app=app_with_overrides), base_url="http://test") as client:
         response = await client.get("/api/runs/unknown-id/progress/stream")
@@ -51,7 +51,7 @@ async def test_progress_stream_404_for_unknown_run(app_with_overrides):
 @pytest.mark.asyncio
 async def test_progress_stream_emits_event_then_closes_on_terminal(app_with_overrides):
     """Stream emits a progress event then sends event:done when run becomes terminal."""
-    from interactors.api.deps import get_run_store
+    from interactors.api.deps import get_streaming_run_store
     run_id = "run-progress-test"
     call_count = 0
 
@@ -65,7 +65,7 @@ async def test_progress_stream_emits_event_then_closes_on_terminal(app_with_over
 
     run_store = MagicMock()
     run_store.get.side_effect = get_side_effect
-    app_with_overrides.dependency_overrides[get_run_store] = lambda: run_store
+    app_with_overrides.dependency_overrides[get_streaming_run_store] = lambda: run_store
 
     collected: list[str] = []
     async with AsyncClient(transport=ASGITransport(app=app_with_overrides), base_url="http://test") as client:

@@ -43,6 +43,8 @@ services:
       OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:?}
       OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?}
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # Without this, Auth0 lets someone who just logged out straight back in
+      OAUTH2_PROXY_PROMPT: login
       OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/allowed-emails.txt
       OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "false"
       OAUTH2_PROXY_COOKIE_NAME: __Host-harness

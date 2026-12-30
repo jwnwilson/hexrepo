@@ -188,7 +188,7 @@ A Claude plan is for its owner only, so use an Anthropic API key with a spending
 
 The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), at `https://agents-k3s.jwnwilson.co.uk`. It has its own conversations, key and Claude sign-in. Nothing is shared with the Hetzner server except the Auth0 application and the GitHub App.
 
-It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the [frp tunnel](../raspberry_kube/README.md#ingress---frp-replaces-inlets).
+It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the [frp tunnel](../raspberry_kube/README.md#ingress---frp).
 
 1. Run `make k3s-setup`. It creates `.env.k3s` from `.env.host`, with new secrets.
 2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the one [for sandboxes](#try-a-pull-request-in-a-sandbox).
@@ -263,13 +263,14 @@ Keep `.env.host`, `github-app.pem` and `infra/tf/terraform.tfstate`. The `make k
 
 You lose the fallback for when your home broadband, the tunnel or the node is down. `make up` creates a new server if you need one.
 
-## Images, suggested replies and changes
+## Images, suggested replies, changes and logging out
 
-An OpenHands App in `apps/chat-extras` adds three things, without changing OpenHands:
+An OpenHands App in `apps/chat-extras` adds four things, without changing OpenHands:
 
 - **Images** the agent saved in its workspace show inside its messages. Click one to see it larger.
 - **Suggested replies** appear above the message box when the agent is waiting. Click one to send it. They are also in the **Replies** tab of the side panel.
 - **Changes** is a tab in the side panel. It lists each file changed on the branch, committed or not, with the lines added and removed. Click a file to see its code. The list updates when the agent finishes.
+- **Log out** is the button beside the settings gear, at the bottom of the sidebar. The next login asks who you are again. On a shared computer, also sign out of the account you used, such as Google, and open `https://<AUTH0_DOMAIN>/v2/logout`. It doesn't log you out of open sandboxes, which have their own logins.
 
 Claude is told how to do both in `infra/agent/CLAUDE.md`. A deploy copies that over `~/.claude/CLAUDE.md` for the agent, so make changes here, not there.
 
@@ -369,7 +370,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 
 | Path | Purpose |
 |---|---|
-| `apps/chat-extras` | Images, suggested replies and the **Changes** tab |
+| `apps/chat-extras` | Images, suggested replies, the **Changes** tab and **Log out** |
 | `apps/task-board` | The task board's page |
 | `infra/agent` | What Claude is told about replying in OpenHands |
 | `infra/tf` | Server, firewall and DNS record |

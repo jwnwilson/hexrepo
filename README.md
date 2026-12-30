@@ -11,7 +11,7 @@ Features include:
 - Auto update projects when a library is updated 
 - Auto update infra as code when shared infra as code is modified
 - Local debugging of library code while developing
-- Automatic deployment of libraries and projects 
+- Automatic tests for libraries and projects, and approved deploys for the live apps 
 
 ## Setup - AWS
 
