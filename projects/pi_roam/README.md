@@ -78,5 +78,6 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
 | A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
+| One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |

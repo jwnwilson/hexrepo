@@ -71,8 +71,10 @@ export async function runPass(
 		end();
 	}
 	const code = await exited;
-	limit.removeEventListener("abort", end);
+	// Anything it left behind would keep the log open
+	end();
 	await logged;
+	limit.removeEventListener("abort", end);
 	return code;
 }
 

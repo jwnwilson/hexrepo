@@ -108,6 +108,9 @@ def test_setup_never_replaces_existing_settings(project: Path) -> None:
 
 def test_setup_makes_room_for_the_notion_settings_once(project: Path) -> None:
     write_env(project / ".env.roam", {**ROAM_ENV, "NOTION_TOKEN": "ntn_1"})
+    # As some editors leave it
+    edited = (project / ".env.roam").read_text().rstrip("\n")
+    (project / ".env.roam").write_text(edited)
 
     run(project, "setup.sh")
     run(project, "setup.sh")

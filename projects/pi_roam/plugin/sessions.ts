@@ -2,6 +2,7 @@
 // projects/openhands/src/notion_station.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { setTimeout as pause } from "node:timers/promises";
 import {
 	type Context,
 	type Ctx,
@@ -18,7 +19,13 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, type RunState, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	AgentKind,
+	type ConversationInfo,
+	type RunState,
+	SessionControl,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
 import { tasksPlugin } from "./plugin.ts";
 import { ConversationStore, type Row } from "./store.ts";
 
@@ -34,6 +41,9 @@ const NOT_FOUND: Answer = { error: "not_found" };
 const FAILED: Answer = { error: "failed" };
 /** A refused hold never sends a value, and a session's worker may have to start first. */
 const ANSWER_LIMIT_MS = 60_000;
+/** A session has stopped once nothing ran for this many checks in a row. */
+const QUIET_CHECKS = 3;
+const QUIET_CHECK_MS = 300;
 const NAME_MAX = 200;
 const UNTITLED = "Untitled task";
 /** How far back the last answer may be: Pi Roam's own limit. */
@@ -99,15 +109,24 @@ async function save(row: Row, ctx: ServerCtx): Promise<Row> {
 async function status(conversation: string, ctx: ServerCtx): Promise<string | null> {
 	const row = await liveRow(conversation, ctx);
 	if (!row?.started) return null;
-	// Not from `SessionControl`, which would start the session's worker, and calls a failed turn idle
-	const agents = await ctx.get(ThingsList, { workspace: row.session, kind: AgentKind.name, from: "" });
-	const { rows } = await until(agents.list, (list) => list.rows.length > 0, ctx);
-	const agent = await ctx.get(AgentKind.contract, { workspace: row.session, thing: idOf(AgentKind, rows[0]!)! });
-	const main = await until(agent.main, (key) => key !== null, ctx);
-	const conversations = await until(agent.conversations, () => true, ctx);
-	const run = conversations.rows.find((one) => one.conversation === main)?.run;
+	const { main, all } = await runsOf(row.session, ctx);
+	// A helper agent's answer starts another turn of the main one
+	if (all.some(isBusy)) return STATUSES.busy;
 	// Nothing reported yet: the worker is starting
-	return run === undefined ? STATUSES.busy : STATUSES[run.kind];
+	return main === undefined ? STATUSES.busy : STATUSES[main.run.kind];
+}
+
+const isBusy = ({ run }: ConversationInfo) => run.kind === "busy";
+
+/** The main agent and its helpers, as the session's worker last reported them. */
+async function runsOf(session: SessionId, ctx: ServerCtx) {
+	// Not from `SessionControl`, which would start the session's worker, and calls a failed turn idle
+	const agents = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+	const { rows } = await until(agents.list, (list) => list.rows.length > 0, ctx);
+	const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+	const main = await until(agent.main, (key) => key !== null, ctx);
+	const { rows: all } = await until(agent.conversations, () => true, ctx);
+	return { main: all.find(({ conversation }) => conversation === main), all };
 }
 
 async function start({ conversation, folder, text, title }: Fields, ctx: ServerCtx): Promise<Answer> {
@@ -176,7 +195,18 @@ async function hasMessage({ conversation, text, since }: Fields, ctx: ServerCtx)
 async function stop({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
 	const row = await liveRow(conversation!, ctx);
 	if (row === undefined) return NOT_FOUND;
-	await (await ctx.get(SessionControl, { session: row.session })).stop({}, ctx);
+	const control = await ctx.get(SessionControl, { session: row.session });
+	await control.stop({}, ctx);
+	// Each stopped helper tells the main agent, which may start it again
+	for (let quiet = 0; quiet < QUIET_CHECKS; ) {
+		const { main, all } = await runsOf(row.session, ctx);
+		const busy = all.filter(isBusy);
+		const helpers = busy.filter((one) => one !== main);
+		for (const { conversation } of helpers) await control.stop({ conversation }, ctx);
+		if (busy.length > 0) await control.stop({}, ctx);
+		quiet = busy.length > 0 ? 0 : quiet + 1;
+		await pause(QUIET_CHECK_MS, undefined, { signal: ctx.abortSignal });
+	}
 	return DONE;
 }
 

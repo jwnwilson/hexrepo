@@ -30,6 +30,8 @@ create() {
 }
 
 [[ -f .env.roam ]] || create
+# So that a new name never joins a last line that was edited by hand
+[[ -z $(tail -c 1 .env.roam) ]] || echo >> .env.roam
 for name in "${NOTION[@]}"; do
   grep -q "^$name=" .env.roam || echo "$name=" >> .env.roam
 done

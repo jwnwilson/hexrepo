@@ -39,6 +39,17 @@ it("answers each question in turn and passes the log on", async () => {
 	assert.deepEqual(logged, ['got {"ok":"é 1"}', 'got {"ok":"é 2"}']);
 });
 
+it("doesn't wait for something the program left behind", async () => {
+	const program = node(`
+		require("node:child_process").spawn("sleep", ["20"], { stdio: ["ignore", "ignore", "inherit"] });
+		process.exit(0);
+	`);
+	const started = Date.now();
+
+	assert.equal(await runPass(program, { answer: async () => ({ ok: null }), log: () => {} }, never), 0);
+	assert.ok(Date.now() - started < 10_000);
+});
+
 it("ends the program, and what it started, with the plugin", async () => {
 	const file = join(await newFolder(), "pids");
 	const stop = new AbortController();

@@ -3,7 +3,7 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { callAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ConversationStore, type Row } from "../store.ts";
 import { eventually, startWorld, type World } from "./world.ts";
 
@@ -93,6 +93,22 @@ it("works in the task's folder until it is stopped", async () => {
 
 	assert.deepEqual(await world.ask({ ask: "stop", conversation: "c1" }), { ok: null });
 	assert.deepEqual(await world.ended("c1"), { ok: "paused" });
+});
+
+it("counts a helper agent's work as the task's, and stops it too", async () => {
+	// The helper follows the same script, but finds the folder there and so goes on working
+	const work = callsAnswer([
+		{ tool: "bash", args: { command: "mkdir begun || sleep 30" } },
+		{ tool: "codemode", args: { code: 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go" });' } },
+	]);
+	world = await startWorld([work, "My helper is on it."]);
+	await world.ask(start("c1"));
+	await eventually(async () => assert.deepEqual(await answers(), { ok: "My helper is on it." }));
+	const status = { ask: "status", conversation: "c1" };
+	assert.deepEqual(await world.ask(status), { ok: "running" });
+
+	assert.deepEqual(await world.ask({ ask: "stop", conversation: "c1" }), { ok: null });
+	assert.notDeepEqual(await world.ask(status), { ok: "running" });
 });
 
 it("treats an archived session as gone", async () => {
