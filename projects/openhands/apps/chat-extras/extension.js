@@ -157,13 +157,18 @@ function followImages(host, id, getVersion, onReady) {
   let isStopped = false;
   // After a failure, wait for another message before asking again
   let failedAt = null;
+  let renewal = null;
+  const retried = new WeakSet();
+
+  // Sets the cookie that lets the page load files from a workspace
+  const openWorkspace = () =>
+    host.agentServer.request({ method: "POST", path: "/api/auth/workspace-session" });
 
   const ask = async (messageCount) => {
     isAsking = true;
     try {
       const { workspace } = await host.agentServer.request({ path: `/api/conversations/${id}` });
-      // Sets the cookie that lets the page load files from a workspace
-      await host.agentServer.request({ method: "POST", path: "/api/auth/workspace-session" });
+      await openWorkspace();
       workingDir = workspace.working_dir;
     } catch (error) {
       failedAt = messageCount;
@@ -191,10 +196,30 @@ function followImages(host, id, getVersion, onReady) {
     }
   };
 
+  // OpenHands forgets who may load images when it restarts. Tries each image
+  // once more, so that a missing file can't cause a loop.
+  const onError = async ({ target: image }) => {
+    if (!image.matches?.(`${AGENT_MESSAGE} img`) || retried.has(image)) return;
+    const src = image.getAttribute("src") ?? "";
+    if (!src.startsWith(imageUrl(id, ""))) return;
+    retried.add(image);
+    try {
+      renewal ??= openWorkspace().finally(() => (renewal = null));
+      await renewal;
+      const isSame = image.getAttribute("src") === src;
+      if (!isStopped && isSame) image.setAttribute("src", `${src}&retry=1`);
+    } catch (error) {
+      report("could not open the workspace for images again", error);
+    }
+  };
+  // These events don't bubble, so this has to catch them on the way down
+  document.addEventListener("error", onError, true);
+
   return {
     sync,
     stop() {
       isStopped = true;
+      document.removeEventListener("error", onError, true);
     },
   };
 }

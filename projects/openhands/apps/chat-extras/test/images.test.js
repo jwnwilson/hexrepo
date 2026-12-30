@@ -127,3 +127,60 @@ test("loads a file again when a later message shows it", async () => {
   assert.equal(shownPath(second), SHOWN);
   assert.notEqual(second.getAttribute("src"), before);
 });
+
+const failToLoad = (image) => image.dispatchEvent(new page.window.Event("error"));
+const signIns = () => host.requests.filter((request) => request === BOTH_REQUESTS[1]).length;
+
+test("asks for access again when images stop loading", async () => {
+  const images = [addImage("out/a.png"), addImage("out/b.png")];
+  await settle();
+  const before = images.map((image) => image.getAttribute("src"));
+
+  images.forEach(failToLoad);
+  await settle();
+
+  assert.equal(signIns(), 2);
+  images.forEach((image, index) => assert.notEqual(image.getAttribute("src"), before[index]));
+  assert.equal(shownPath(images[0]), SHOWN);
+});
+
+test("tries a missing image only once more", async () => {
+  const image = addImage("out/missing.png");
+  await settle();
+
+  failToLoad(image);
+  await settle();
+  const after = image.getAttribute("src");
+  failToLoad(image);
+  await settle();
+
+  assert.equal(signIns(), 2);
+  assert.equal(image.getAttribute("src"), after);
+});
+
+test("leaves other images that fail alone", async () => {
+  const web = addImage("https://x.test/a.png");
+  const users = addImage(SHOWN, "user");
+  failToLoad(web);
+  failToLoad(users);
+  await settle();
+
+  assert.deepEqual(host.requests, []);
+});
+
+test("does not retry an image after moving to another conversation", async () => {
+  const image = addImage("out/a.png");
+  await settle();
+  const before = image.getAttribute("src");
+  let allow;
+  host.request = () => new Promise((resolve) => (allow = resolve));
+  failToLoad(image);
+  await settle();
+
+  page.goTo("/conversations/c2");
+  await settle();
+  allow();
+  await settle();
+
+  assert.equal(image.getAttribute("src"), before);
+});

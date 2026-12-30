@@ -21,9 +21,11 @@ Request = tuple[str, str, Any]
 
 @pytest.fixture(autouse=True)
 def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Moves the clock on instead of waiting."""
     waited: list[float] = []
     monkeypatch.setenv("LOCAL_BACKEND_API_KEY", KEY)
     monkeypatch.setattr("time.sleep", waited.append)
+    monkeypatch.setattr("time.monotonic", lambda: sum(waited))
     return waited
 
 
@@ -74,8 +76,8 @@ def test_gives_up_in_the_end(
     status, seen = run(refuse)
 
     assert status == 1
-    assert len(seen) == 150
-    assert pauses == [2] * 149
+    assert sum(pauses) == 300
+    assert len(seen) == len(pauses) + 1
     assert "OpenHands is unreachable: ConnectError" in caplog.text
 
 
@@ -95,3 +97,44 @@ def test_the_name_matches_the_app() -> None:
 
     assert manifest["name"] == canvas_app.NAME
     assert re.fullmatch(rf"/opt/harness/apps/{canvas_app.NAME}", canvas_app.APP_DIR)
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        httpx.ConnectTimeout,
+        httpx.ReadTimeout,
+        httpx.ReadError,
+        httpx.RemoteProtocolError,
+    ],
+)
+def test_retries_when_a_starting_server_drops_the_request(
+    problem: type[httpx.TransportError],
+) -> None:
+    failures = [problem("starting")]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if failures:
+            raise failures.pop()
+        return httpx.Response(200, json={})
+
+    status, seen = run(answer)
+
+    assert status == 0
+    assert [method for method, _, _ in seen] == ["POST", "POST", "PATCH"]
+
+
+def test_slow_answers_count_towards_the_time_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [0]
+    monkeypatch.setattr("time.monotonic", lambda: clock[0])
+
+    def time_out(request: httpx.Request) -> httpx.Response:
+        clock[0] += 30
+        raise httpx.ReadTimeout("slow", request=request)
+
+    status, seen = run(time_out)
+
+    assert status == 1
+    assert len(seen) == 10

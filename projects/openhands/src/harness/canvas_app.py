@@ -15,8 +15,8 @@ from harness.agent_profile import BASE_URL, TIMEOUT_SECONDS
 NAME = "chat-extras"
 APP_DIR = f"/opt/harness/apps/{NAME}"
 EXTENSIONS = "/api/canvas-extensions"
-# 5 minutes, as a new server downloads OpenHands when it first starts
-ATTEMPTS = 150
+# Long, as a new server downloads OpenHands when it first starts
+WAIT_SECONDS = 300
 PAUSE_SECONDS = 2
 # OpenHands answers on its port before the server behind it has started
 STARTING = {502, 503, 504}
@@ -29,17 +29,21 @@ def install(client: httpx.Client) -> None:
     client.post(f"{EXTENSIONS}/install", json=body).raise_for_status()
 
 
+def is_starting(error: httpx.HTTPError) -> bool:
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in STARTING
+    return isinstance(error, httpx.TransportError)
+
+
 def install_when_ready(client: httpx.Client) -> None:
-    for _ in range(ATTEMPTS - 1):
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
         try:
             return install(client)
-        except httpx.ConnectError:
-            pass
-        except httpx.HTTPStatusError as error:
-            if error.response.status_code not in STARTING:
+        except httpx.HTTPError as error:
+            if not is_starting(error) or time.monotonic() >= deadline:
                 raise
         time.sleep(PAUSE_SECONDS)
-    install(client)
 
 
 def turn_on(client: httpx.Client) -> None:
