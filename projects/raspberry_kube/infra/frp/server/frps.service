@@ -1,0 +1,29 @@
+[Unit]
+Description=Public end of the home cluster's tunnel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/frps -c /etc/frp/frps.toml
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+# Its own user, with no access to anything but the credentials and ports below 1024
+DynamicUser=yes
+LoadCredential=token:/etc/frp/token
+LoadCredential=server.crt:/etc/frp/server.crt
+LoadCredential=server.key:/etc/frp/server.key
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

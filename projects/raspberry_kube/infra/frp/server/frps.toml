@@ -1,0 +1,12 @@
+# The public end of the tunnel. frps.service sets CREDENTIALS_DIRECTORY.
+bindPort = 7000
+
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "{{ .Envs.CREDENTIALS_DIRECTORY }}/token"
+
+transport.tls.force = true
+transport.tls.certFile = "{{ .Envs.CREDENTIALS_DIRECTORY }}/server.crt"
+transport.tls.keyFile = "{{ .Envs.CREDENTIALS_DIRECTORY }}/server.key"
+
+# The only ports a client may open
+allowPorts = [{ single = 80 }, { single = 443 }]

@@ -42,6 +42,60 @@ Note: Tried ngrok and removing as cost is too high.
 1 Setup digital ocean and follow these docs:
 https://docs.inlets.dev/tutorial/kubernetes-ingress/#install-the-inlets-operator
 
+## Ingress - frp (replaces inlets)
+
+**Not live yet.** [frp](https://github.com/fatedier/frp) does the same job as inlets without the subscription. A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster. It runs next to inlets until DNS moves.
+
+```
+You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> ingress-nginx
+```
+
+### Set it up
+
+1. Create a DigitalOcean droplet: Ubuntu 24.04, the smallest x86 size, your SSH key, no password. Don't reuse the inlets one, because the inlets operator owns it.
+2. Install the server. It creates its own token and certificate:
+
+   ```bash
+   make tunnel-server IP=<address>
+   ```
+
+3. Connect the cluster. This changes no DNS:
+
+   ```bash
+   make tunnel-deploy IP=<address>
+   ```
+
+4. Test a site through it while everyone else still uses inlets:
+
+   ```bash
+   curl -I --resolve roam.jwnwilson.co.uk:443:<address> https://roam.jwnwilson.co.uk
+   ```
+
+### Move from inlets
+
+1. Change the Makefiles in `openhands` and `pi_roam`. They read the address from the inlets `Tunnel`, so until then their `apply` commands point DNS back at inlets. The new address is in:
+
+   ```bash
+   kubectl get configmap -n frp frp-server -o jsonpath='{.data.address}'
+   ```
+
+2. Move one record, then test logging in, a long agent conversation and `kubectl`. Then move the rest, including records Terraform doesn't manage.
+3. Leave both running for a few days, and check that a certificate renews.
+4. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription.
+
+To go back before step 4, point the records at the inlets address again.
+
+### Look after it
+
+| To | Do |
+|---|---|
+| See whether it is connected | `make tunnel-status` |
+| Upgrade frp | Change the version and checksum in `infra/frp/server/install.sh`, and the version and digest in `infra/frp/app/kustomization.yaml`. Run `make tunnel-check`, then `tunnel-server` and `tunnel-deploy` |
+| Replace the token and certificate | On the server, delete `token`, `server.key` and `server.crt` in `/etc/frp`. Then run `tunnel-server` and `tunnel-deploy`. The certificate lasts 10 years |
+
+- Ubuntu installs its own security updates, but not frp's. Watch [its releases](https://github.com/fatedier/frp/releases).
+- Apps see the tunnel's address, not the visitor's. To change that, set `transport.proxyProtocolVersion = "v2"` in `frpc.toml` and `use-proxy-protocol` in ingress-nginx **together**, after inlets is gone: one without the other breaks every site.
+
 
 ## Temporal: pause / resume
 

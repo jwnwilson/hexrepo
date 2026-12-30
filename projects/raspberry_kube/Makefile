@@ -5,7 +5,8 @@ TEMPORAL_WORKER_DEPLOY := temporal-worker
 TEMPORAL_WORKER_REPLICAS ?= 2
 ROLLOUT_TIMEOUT ?= 300s
 
-.PHONY: temporal-up temporal-down temporal-status
+.PHONY: temporal-up temporal-down temporal-status \
+	tunnel-check tunnel-server tunnel-deploy tunnel-status
 
 ## Scale Temporal back up: DB first, then server/UI, then workers
 temporal-up:
@@ -24,3 +25,24 @@ temporal-down:
 ## Show Temporal workload replica counts
 temporal-status:
 	kubectl get deploy/temporal deploy/temporal-ui deploy/$(TEMPORAL_WORKER_DEPLOY) sts/$(TEMPORAL_DB_STS) -n $(TEMPORAL_NS)
+
+## Test both ends of the frp tunnel in Docker, without touching the server or cluster
+tunnel-check:
+	./scripts/check-frp.sh
+
+## Install or update the tunnel on its server: make tunnel-server IP=<address>
+tunnel-server:
+	@[ -n "$(IP)" ] || { echo "Give the server's address: make $@ IP=<address>"; exit 1; }
+	ssh root@$(IP) 'rm -rf /root/frp-install'
+	scp -qr infra/frp/server root@$(IP):/root/frp-install
+	ssh root@$(IP) /root/frp-install/install.sh
+
+## Install or update the tunnel on the cluster: make tunnel-deploy IP=<address>
+tunnel-deploy:
+	@[ -n "$(IP)" ] || { echo "Give the server's address: make $@ IP=<address>"; exit 1; }
+	./scripts/deploy-frp.sh $(IP)
+
+## Show the tunnel's client and its last messages
+tunnel-status:
+	kubectl get pods -n frp -o wide
+	kubectl logs -n frp deployment/frpc --tail=20
