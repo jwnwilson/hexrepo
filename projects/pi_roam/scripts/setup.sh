@@ -1,6 +1,6 @@
 #!/bin/bash
 # Creates .env.roam from the OpenHands settings. Both use the same Auth0
-# application and GitHub App. Never replaces an existing .env.roam.
+# application and GitHub App. Never changes a setting that is already there.
 set -euo pipefail
 
 UI_HOST=${ROAM_UI_HOST:-roam.jwnwilson.co.uk}
@@ -10,6 +10,9 @@ SHARED=(
   AUTH0_DOMAIN OAUTH2_PROXY_CLIENT_ID OAUTH2_PROXY_CLIENT_SECRET ALLOWED_EMAIL
   ACME_EMAIL GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_REPOSITORIES
 )
+
+# Pi Roam has its own Notion connection and view, so these aren't copied
+NOTION=(NOTION_TOKEN NOTION_DATABASE_ID NOTION_VIEW_ID)
 
 cd "$(dirname "$0")/.."
 umask 077
@@ -27,6 +30,9 @@ create() {
 }
 
 [[ -f .env.roam ]] || create
+for name in "${NOTION[@]}"; do
+  grep -q "^$name=" .env.roam || echo "$name=" >> .env.roam
+done
 # A link, so there is only one copy of the key
 [[ -e "$APP_KEY" ]] || ln -s "$OPENHANDS/$APP_KEY" "$APP_KEY"
 

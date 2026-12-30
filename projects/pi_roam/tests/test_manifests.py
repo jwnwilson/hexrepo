@@ -179,6 +179,14 @@ def test_each_secret_reaches_one_container(roam: Manifest) -> None:
     assert readers(roam, "login") == readers(roam, "login-emails") == set()
 
 
+def test_only_pi_roam_reads_the_notion_settings(roam: Manifest) -> None:
+    assert readers(roam, "roam-notion") == {"roam"}
+    # As files, so the agent's commands don't all inherit the token
+    assert "/etc/roam-notion" in mounts(container(roam, "roam"))
+    volume = next(v for v in roam["volumes"] if v["name"] == "notion")
+    assert volume["secret"]["optional"] is True
+
+
 def test_agent_can_read_but_not_replace_its_github_token(roam: Manifest) -> None:
     mount = next(
         m
