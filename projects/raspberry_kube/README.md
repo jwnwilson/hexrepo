@@ -59,6 +59,28 @@ Override defaults if needed, e.g. `make temporal-up TEMPORAL_WORKER_REPLICAS=1`.
 
 Note: `temporal-db` uses a `local-path` volume, so its pod always reschedules onto the same node.
 
+## Let the agents read the cluster
+
+[OpenHands](../openhands/README.md) and [Pi Roam](../pi_roam/README.md) each have a Kubernetes login that can do nothing by itself. These commands give both read access, or take it away:
+
+| Command | What it does |
+|---|---|
+| `make agent-access-on` | Show what would change, ask, then allow it |
+| `make agent-access-off` | Take it all away, at once and without restarting anything |
+| `make agent-access-verify` | Ask the cluster, from inside each agent, what it may do. Both must be running |
+
+The first time, deploy both tools first. A later deploy doesn't switch the access back on.
+
+| They can read | They can't |
+|---|---|
+| Nodes, namespaces and volumes | Read secrets |
+| Workloads, logs, events and settings in `default`, `kube-system`, `cert-manager` and `openhands` | See `pi-roam`, whose logs can hold your sign-in link, or Rancher's namespaces |
+| | Change, delete or run anything |
+
+**The agents also have internet access, so treat what they can read as something that could leak.** Before you switch it on, check that no app in those namespaces logs passwords, or has them in a ConfigMap or directly in its Deployment instead of in a Secret.
+
+To open another namespace, add it to [namespaces.yaml](infra/agent-access/namespaces.yaml) and run `make agent-access-on`. To close one, remove it there, then run `make agent-access-off` and `make agent-access-on`.
+
 ## Auth: refreshing an expired Rancher token
 
 `KUBECONFIG` points at `~/.kube/config.yaml` (set in `~/.zshrc`), which talks to the cluster via

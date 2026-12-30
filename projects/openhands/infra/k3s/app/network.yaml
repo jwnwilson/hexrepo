@@ -29,7 +29,7 @@ spec:
       ports:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
-    # The internet, but not the home network, other pods or the Kubernetes API
+    # The internet, but not the home network or other pods
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -39,6 +39,12 @@ spec:
               - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
+    # The Kubernetes API, and nothing else on that machine. Policies see its real
+    # address, not the service's. The deploy looks it up: this repo is public.
+    - to:
+        - ipBlock: {cidr: KUBERNETES_API/32}
+      ports:
+        - {port: 6443, protocol: TCP}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -1,3 +1,11 @@
+# What the agent signs in to Kubernetes as. It can do nothing until
+# "make agent-access-on" in projects/raspberry_kube.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent
+automountServiceAccountToken: false
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -24,6 +32,8 @@ spec:
       # Every user in this pod, root included, is an ordinary one on the node.
       # Docker below depends on it. Never run it privileged without this.
       hostUsers: false
+      serviceAccountName: agent
+      # Off, or every container would get the login
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
@@ -44,8 +54,8 @@ spec:
             - -c
             - |
               until nc -z -w 3 api.github.com 443 &&
-                ! nc -z -w 2 "$KUBERNETES_SERVICE_HOST" 443 &&
-                ! nc -z -w 2 "$NODE_ADDRESS" 22; do
+                ! nc -z -w 2 "$NODE_ADDRESS" 22 &&
+                ! nc -z -w 2 "$NODE_ADDRESS" 10250; do
                 echo "Waiting for the network policy"
                 sleep 1
               done
@@ -63,6 +73,16 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 32Mi}
             limits: {cpu: 200m, memory: 64Mi}
+        - name: kubectl
+          image: docker-rootless
+          command: [sh, /opt/install/install-kubectl.sh, /opt/kubectl]
+          securityContext: *locked
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          volumeMounts:
+            - {name: kubectl, mountPath: /opt/kubectl}
+            - {name: install-kubectl, mountPath: /opt/install}
 
       containers:
         # `args`, not `command`, which would skip the image's init
@@ -111,6 +131,11 @@ spec:
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: github-token, mountPath: /run/harness, readOnly: true}
             - {name: claude-key, mountPath: /etc/roam-key, readOnly: true}
+            - {name: kubectl, mountPath: /usr/local/bin/kubectl, subPath: kubectl, readOnly: true}
+            # Where kubectl looks by itself. Only this container gets it
+            - name: kubernetes-login
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             # The agent can read these too. See "What to know" in the README
             - {name: notion, mountPath: /etc/roam-notion, readOnly: true}
 
@@ -192,6 +217,22 @@ spec:
           configMap: {name: harness-src}
         - name: docker-ids
           configMap: {name: docker-ids}
+        - name: kubectl
+          emptyDir: {}
+        - name: install-kubectl
+          configMap: {name: install-kubectl}
+        - name: kubernetes-login
+          projected:
+            sources:
+              # Renewed before it ends, and useless once the pod is gone
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: {fieldPath: metadata.namespace}
         - name: claude-key
           secret: {secretName: roam, defaultMode: 0440}
         - name: notion
