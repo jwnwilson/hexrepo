@@ -135,6 +135,6 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 | Docs and skills | Secret scan only |
 
 - Keep a pull request to one project or library where you can. It runs less and is easier to review.
-- To deploy without a code change, for example after changing a secret, the owner starts "Backend Projects Test & Deploy" by hand on `main`. It covers every project in `DEPLOYED_PROJECTS`.
+- To deploy without a code change, for example after changing a GitHub secret, the owner starts "Backend Projects Test & Deploy" by hand on `main`. It covers every project in `DEPLOYED_PROJECTS`. Approve one run at a time: nothing stops two deploys overlapping.
 - Jobs that need secrets use the `production` environment, which waits for the owner. Limit them to `main`, so a pull request never waits.
 - **Never approve a waiting plan or deploy job.** An approval can create AWS resources that cost money.
