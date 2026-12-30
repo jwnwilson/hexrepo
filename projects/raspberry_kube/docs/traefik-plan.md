@@ -40,7 +40,7 @@ Step 1 compared both controllers on a throwaway cluster with copies of these set
 | `proxy-body-size` | OpenHands, sandboxes, Pi Roam, `llm-api` | A file just under the limit uploads, and one over it gets 413. Traefik ignores these limits unless `proxyRequestBuffering` is on |
 | HTTP to HTTPS | Every site | Still redirects, but not for certificate checks. Browsers are still told to always use HTTPS, which Traefik doesn't do by itself |
 | Certificate checks | cert-manager | Its temporary Ingress names its class in an old annotation, not in `ingressClassName`. Traefik must pick it up, or no certificate renews. It did in the test, with a copy of that Ingress |
-| Network policies | OpenHands, Pi Roam, `llm-api`, `aipet-llm`, frp | They only let in pods labelled `ingress-nginx`. Add Traefik beside it |
+| Network policies | OpenHands, Pi Roam, `llm-api`, frp | They only let in pods labelled `ingress-nginx`. Add Traefik beside it |
 
 ## Steps
 
@@ -55,8 +55,13 @@ Step 1 compared both controllers on a throwaway cluster with copies of these set
 
 1. Run `make traefik-deploy`.
 2. Deploy the network policies: `make k3s-deploy` in `openhands` and `make deploy` in `pi_roam`. **Both restart, and interrupt running conversations.** `make tunnel-deploy` can wait for step 4.
-3. Add Traefik to the `llm-api` and `aipet-llm` policies, in the project they belong to. Until then, those two don't answer through Traefik.
-4. Run `make traefik-check`.
+3. Apply the `llm-api` policy, from `projects/llm_training_service`. This restarts nothing, unlike the project's full deploy, which also trains models on rented GPUs:
+
+   ```bash
+   kubectl apply -f infra/k3s/app/llm-api/network-policy.yaml
+   ```
+
+4. Run `make traefik-check`. `aipet-kube` and `aipet-llm-api` are leftovers without a DNS record, so differences there don't matter.
 
 ### 3. Test through it
 

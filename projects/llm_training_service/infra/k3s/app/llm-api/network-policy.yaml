@@ -16,6 +16,14 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: ingress-nginx
+    # Allow traffic from Traefik, which will replace it
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
     # Allow traffic from the Temporal worker
     - from:
         - podSelector:
