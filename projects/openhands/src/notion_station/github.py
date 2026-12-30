@@ -1,12 +1,15 @@
 """Finds the pull request for a task, instead of trusting what the agent says."""
 
 from functools import cached_property
+from itertools import count
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from notion_station.calls import ServiceError, call
+
+PAGE_SIZE = 100  # GitHub's maximum
 
 
 class PullRequests:
@@ -27,11 +30,16 @@ class PullRequests:
 
     @cached_property
     def _full_name(self) -> str:
-        found = self._get("/installation/repositories", per_page="100")
-        for repository in found["repositories"]:
-            full_name = str(repository["full_name"])
-            if full_name.split("/")[1] == self._name:
-                return full_name
+        for page in count(1):
+            found = self._get(
+                "/installation/repositories", per_page=str(PAGE_SIZE), page=str(page)
+            )["repositories"]
+            for repository in found:
+                full_name = str(repository["full_name"])
+                if full_name.split("/")[1] == self._name:
+                    return full_name
+            if len(found) < PAGE_SIZE:
+                break
         raise ServiceError(f"The GitHub App cannot reach {self._name}")
 
     def repository(self) -> str:

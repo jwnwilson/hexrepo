@@ -258,3 +258,36 @@ def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
 
 def test_not_found_is_a_service_error() -> None:
     assert issubclass(NotFound, ServiceError)
+
+
+def test_looks_past_the_first_page_of_repositories(tmp_path: Path) -> None:
+    token = tmp_path / "token"
+    token.write_text("t")
+    names = [*(f"me/other-{n}" for n in range(100)), "me/hexrepo"]
+    pages: list[int] = []
+
+    def github(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        pages.append(page)
+        found = names[(page - 1) * 100 : page * 100]
+        body = {"repositories": [{"full_name": name} for name in found]}
+        return httpx.Response(200, json=body)
+
+    assert PullRequests(client(github), "hexrepo", token).repository() == "me/hexrepo"
+    with pytest.raises(ServiceError, match="missing"):
+        PullRequests(client(github), "missing", token).repository()
+    assert pages == [1, 2, 1, 2]
+
+
+@pytest.mark.parametrize("answer", [{}, [], {"response": None}])
+def test_an_odd_last_message_is_a_service_error(answer: Any) -> None:
+    http = client(lambda _: httpx.Response(200, json=answer))
+
+    with pytest.raises(ServiceError, match="unexpected"):
+        Agent(http).last_message("c-1")
+
+
+def test_reads_the_last_message() -> None:
+    http = client(lambda _: httpx.Response(200, json={"response": " Done. "}))
+
+    assert Agent(http).last_message("c-1") == "Done."

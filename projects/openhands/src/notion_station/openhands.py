@@ -49,4 +49,7 @@ class Agent:
 
     def last_message(self, conversation_id: str) -> str:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"
-        return str(self._call("GET", path)["response"]).strip()
+        match self._call("GET", path):
+            case {"response": str(message)}:
+                return message.strip()
+        raise ServiceError("OpenHands sent an unexpected last message")
