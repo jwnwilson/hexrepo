@@ -1,0 +1,38 @@
+# Copy this to run something in agent-work: kubectl apply -n agent-work -f <file>
+# The cluster refuses a pod without the guard, or a container that keeps NET_RAW.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example
+spec:
+  selector:
+    matchLabels: {app: example}
+  template:
+    metadata:
+      labels: {app: example}
+    spec:
+      initContainers:
+        # Waits until the network block works. Copy it unchanged
+        - name: guard
+          image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+          command:
+            - sh
+            - -c
+            - "until nc -z -w 3 10.43.0.10 53 && ! nc -z -w 3 10.43.0.10 9153 && ! nc -z -w 3 10.43.0.10 9153; do sleep 1; done"
+          securityContext: &limits
+            capabilities: {drop: [NET_RAW]}
+      containers:
+        - name: web
+          image: nginx:1.29-alpine
+          securityContext: *limits
+          resources:
+            limits: {cpu: 500m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: example
+spec:
+  selector: {app: example}
+  ports:
+    - port: 80

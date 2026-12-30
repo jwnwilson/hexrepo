@@ -419,3 +419,15 @@ def test_the_sandbox_login_cannot_reach_openhands_itself(
         }
     ]
     assert [rule["ports"] for rule in to_canvas] == [ports]
+
+
+def test_sandboxes_are_remembered_on_the_volume(canvas: Manifest) -> None:
+    item = container(canvas, "canvas")
+    env = {e["name"]: e.get("value") for e in item["env"]}
+    hook = item["lifecycle"]["postStart"]["exec"]["command"][-1]
+
+    folder = str(Path(env["SANDBOX_STATE"] or "").parent)
+    assert mounts(item)[folder] == "state"
+    # A hook that fails or waits would keep OpenHands from starting
+    assert "restore" in hook
+    assert hook.rstrip().endswith("exit 0")

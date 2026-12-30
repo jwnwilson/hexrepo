@@ -71,7 +71,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **There are no backups.** Files live on the node's own disk. Push work to GitHub, and keep a copy of `.env.roam` and `infra/tf/terraform.tfstate`.
 - **Why an API key?** Pi Roam can also sign in with a Claude plan, but [Anthropic doesn't permit](https://code.claude.com/docs/en/legal-and-compliance) other apps to offer that.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. It can't approve its own pull requests.
-- **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-read-the-cluster). Plugins can too.
+- **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and Pi Roam doesn't start without it.
 - **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.

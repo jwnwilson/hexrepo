@@ -1,0 +1,49 @@
+# What OpenHands' agent may do in the one namespace it can change. The files in
+# limits/ limit it there, so the agent can't edit any of those.
+#
+# Never add these:
+# - persistentvolumeclaims: their size isn't enforced, so one could fill a node's
+#   disk, and a claim can take another app's unused volume
+# - networkpolicies, resourcequotas, limitranges, roles, rolebindings and
+#   serviceaccounts: they are the limits
+# - ingresses: one could take over part of another app's address, and its logins
+# - daemonsets: they run on every node
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-work
+  namespace: agent-work
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, configmaps, secrets]
+    verbs: &change [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [apps]
+    resources:
+      - deployments
+      - deployments/scale
+      - statefulsets
+      - statefulsets/scale
+      - replicasets
+    verbs: *change
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: *change
+  # kubectl asks with "get" or "create", depending on its version
+  - apiGroups: [""]
+    resources: [pods/exec, pods/attach, pods/portforward]
+    verbs: [get, create]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-work
+  namespace: agent-work
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-work
+subjects:
+  - {kind: ServiceAccount, name: agent, namespace: openhands}

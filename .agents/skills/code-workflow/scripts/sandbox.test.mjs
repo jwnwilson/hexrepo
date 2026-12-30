@@ -1,7 +1,7 @@
 // node --test .agents/skills/code-workflow/scripts/sandbox.test.mjs
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -125,6 +125,57 @@ test("stops when the address leads to an error instead of the login", async () =
   loginStatus = 500;
   assert.equal((await start("a")).code, 1);
   await assert.rejects(get("/"));
+});
+
+// Like a restart: the sandbox is gone, and only the files are left
+async function crash(slot = 0) {
+  const { pid } = await (await get("/__sandbox", {}, slot)).json();
+  process.kill(pid);
+  while (await get("/", {}, slot).then(() => true, () => false));
+}
+
+test("comes back at the same address after a restart, without its clone", async () => {
+  await start("a");
+  await start("b");
+  await crash(0);
+  await crash(1);
+  assert.equal((await run("list")).stdout, "");
+
+  const copy = path.join(env.SANDBOX_STATE, "sandbox.mjs");
+  assert.equal(readFileSync(copy, "utf8"), readFileSync(SCRIPT, "utf8"));
+  await new Promise((done) => execFile("node", [copy, "restore"], { env }, done));
+
+  assert.equal((await get("/?sandbox=a")).status, 200);
+  assert.equal((await get("/?sandbox=b", {}, 1)).status, 200);
+});
+
+test("a restored sandbox still stops if the address answers without a login", async () => {
+  await start("a");
+  await crash();
+  loginStatus = 200;
+  assert.match((await run("restore")).stderr, /without a login/);
+  await assert.rejects(get("/"));
+});
+
+test("forgets a sandbox whose build is gone, and leaves running ones alone", async () => {
+  await start("a");
+  const { pid } = await (await get("/__sandbox")).json();
+  await start("b");
+  await crash(1);
+  rmSync(path.join(folder, "dist"), { recursive: true });
+  assert.match((await run("restore")).stderr, /build of b is gone/);
+  await assert.rejects(get("/", {}, 1));
+  assert.equal((await (await get("/__sandbox")).json()).pid, pid);
+  assert.equal((await get("/")).status, 404);
+});
+
+test("never stops a process that isn't its sandbox", async () => {
+  await start("a");
+  await crash();
+  const record = path.join(env.SANDBOX_STATE, "0.json");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), pid: process.pid }));
+  await run("stop", "a"); // would end this test run
+  assert.equal((await start("b")).code, 0);
 });
 
 test("fails when the backend isn't running", async () => {

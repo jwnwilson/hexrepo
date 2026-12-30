@@ -9,7 +9,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 
 - **Working on Pi Roam?** Read [pi-roam.md](references/pi-roam.md) as well as this page.
 - **Touching the cluster?** Use the `k3s` skill too. Its rules apply.
-- **Running inside OpenHands?** You can't deploy. On the cluster you can read it with `kubectl`: see the `k3s` skill. Open a pull request for the owner to deploy.
+- **Running inside OpenHands?** You can't deploy. With `kubectl` you can read the cluster, and run things in `agent-work`: see the `k3s` skill. Open a pull request for the owner to deploy.
 
 ## Two separate installs
 
@@ -45,7 +45,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 
 - `hostUsers: false` stays on the `canvas` pod. The `docker` container is privileged, which is only safe with it.
 - No container in that pod runs as root. Only `canvas` gets a Kubernetes login, as the service account `agent`.
-- That account only reads, and never secrets or `pi-roam`. What it may do is in `projects/raspberry_kube/infra/agent-access`, and `tests/test_agent_access.py` checks it.
+- That account only reads, and never secrets or `pi-roam`, except in `agent-work`, where it may run things within limits. The deploy stops if it finds that the agent could take over the cluster. What it may do is in `projects/raspberry_kube/infra/agent-access`, and `tests/test_agent_access.py` checks it.
 - The GitHub App's key, the Notion settings and the login secrets are never mounted in `canvas` or `docker`.
 - The network policies block the home network and other pods. The one exception is the Kubernetes API's own port.
 - The sandboxes' login (`sandbox.yaml`) reaches only ports 8101 to 8103, never OpenHands, and has its own cookie secret.
