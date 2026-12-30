@@ -2,6 +2,19 @@ import { JSDOM } from "jsdom";
 
 const GLOBALS = ["document", "location", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"];
 
+/** jsdom has the dialog element, but can't open or close it. */
+function addDialogs(window) {
+  Object.assign(window.HTMLDialogElement.prototype, {
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+      this.dispatchEvent(new window.Event("close"));
+    },
+  });
+}
+
 /** Stands in for OpenHands' page: a list of messages and the message box. */
 export function openPage(path = "/conversations/c1") {
   const { window } = new JSDOM(
@@ -13,6 +26,7 @@ export function openPage(path = "/conversations/c1") {
     const bound = name.endsWith("Frame") ? value.bind(window) : value;
     Object.defineProperty(globalThis, name, { value: bound, configurable: true, writable: true });
   }
+  addDialogs(window);
   return {
     window,
     chatBox: window.document.querySelector('[data-testid="interactive-chat-box"]'),
@@ -67,16 +81,16 @@ export function fakeHost() {
     agentServer: {
       async request({ method = "GET", path }) {
         host.requests.push(`${method} ${path}`);
-        await host.request(path);
-        return { workspace: { working_dir: host.workingDir } };
+        const answer = await host.request(path);
+        return answer ?? { workspace: { working_dir: host.workingDir } };
       },
     },
     emit: (id, item) => listeners.get(id)?.(item),
     panels,
-    openPanel(conversationId) {
+    openPanel(conversationId, id = "replies") {
       const container = document.createElement("div");
       document.body.append(container);
-      const close = panels[0].mount({ container, conversationId });
+      const close = panels.find((panel) => panel.id === id).mount({ container, conversationId });
       return { container, close };
     },
   };

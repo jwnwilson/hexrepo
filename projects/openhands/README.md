@@ -187,20 +187,21 @@ What to know:
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
 
-## Images and suggested replies
+## Images, suggested replies and changes
 
-An OpenHands App in `apps/chat-extras` adds two things to the chat, without changing OpenHands:
+An OpenHands App in `apps/chat-extras` adds three things, without changing OpenHands:
 
-- **Images** the agent saved in its workspace show inside its messages.
+- **Images** the agent saved in its workspace show inside its messages. Click one to see it larger.
 - **Suggested replies** appear above the message box when the agent is waiting. Click one to send it. They are also in the **Replies** tab of the side panel.
+- **Changes** is a tab in the side panel. It lists each file changed on the branch, committed or not, with the lines added and removed. Click a file to see its code. The list updates when the agent finishes.
 
 Claude is told how to do both in `infra/agent/CLAUDE.md`. A deploy copies that over `~/.claude/CLAUDE.md` for the agent, so make changes here, not there.
 
-To see what the agent changed, open the **Commits** tab in the side panel and choose a file. That is part of OpenHands.
+To look at one commit at a time, use the **Commits** tab. That is part of OpenHands.
 
 To turn the App off, use **Customize > Apps**. The next deploy turns it on again.
 
-Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Replies** tab and a reload. If something is missing, the chat itself still works.
+Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. If something is missing, the chat itself still works.
 
 ## Commands
 
@@ -254,7 +255,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 
 | Path | Purpose |
 |---|---|
-| `apps/chat-extras` | Images and suggested replies in the chat |
+| `apps/chat-extras` | Images, suggested replies and the **Changes** tab |
 | `infra/agent` | What Claude is told about replying in OpenHands |
 | `infra/tf` | Server, firewall and DNS record |
 | `infra/host` | Accounts, packages and services on the server |

@@ -33,4 +33,6 @@ check "agent messages" '\$\{[A-Za-z_$]+\}-message'
 check "Replies tab" 'registerConversationPanel'
 check "following a conversation" 'watch needs a listener'
 check "image access" '/api/auth/workspace-session'
+check "changed files" '/api/git/changes'
+check "file comparison" '/api/git/diff'
 exit "$failed"
