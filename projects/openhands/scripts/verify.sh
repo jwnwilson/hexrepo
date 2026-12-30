@@ -21,6 +21,8 @@ check() { # description, command...
 on_server() { ssh -o BatchMode=yes "ops@$server_ip" "$@"; }
 status_of() { curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$ui_host$1"; }
 needs_login() { [[ $(status_of "$1") =~ ^(302|401|403)$ ]]; }
+# OpenHands' login would redirect instead, so this also finds a missing route
+board_needs_login() { [[ $(status_of /board-api/ask) == 401 ]]; }
 # -G limits the connection attempt on macOS. -w alone waits over a minute.
 is_closed() { ! nc -z -G 3 -w 3 "$server_ip" "$1"; }
 # Negated on the server, so a lost connection fails the check
@@ -40,9 +42,10 @@ for _ in {1..12}; do
 done
 
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
-for path in / /api/settings /api/automation/v1 /vscode/ /sockets /board-api/ask; do
+for path in / /api/settings /api/automation/v1 /vscode/ /sockets; do
   check "$path needs login" needs_login "$path"
 done
+check "/board-api/ask needs its own login" board_needs_login
 for port in 80 3001 4180 4181 8000 18000 18001; do
   check "port $port is closed" is_closed "$port"
 done
@@ -60,10 +63,11 @@ check "agent has its own Docker" on_server sudo -u agent DOCKER_HOST=unix:///run
 check "agent cannot read the server's secrets" agent_cannot "ls /etc/harness"
 check "agent cannot read the Notion service's records" agent_cannot "ls /var/lib/private"
 check "Notion service has not failed" on_server "! systemctl is-failed --quiet notion-station"
-if on_server sudo test -f /etc/harness/notion.env; then
-  check "task board is running" on_server "sudo $ask_board"
-else
+if on_server sudo test ! -e /etc/harness/notion.env; then
   echo "skip  task board (Notion is not set up)"
+else
+  # As the user of the container board-login, because root can open any socket
+  check "login can reach the task board" on_server "sudo -u '#65532' $ask_board"
 fi
 check "agent cannot reach the task board" agent_cannot "$ask_board"
 check "agent cannot use root's Docker" agent_cannot "docker -H unix:///var/run/docker.sock ps"
