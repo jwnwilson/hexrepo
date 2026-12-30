@@ -126,6 +126,28 @@ class ReadChatTest(unittest.TestCase):
         )
         self.assertEqual(chat["messages"][1]["before"], "I deleted it.\nDone.")
 
+    def test_keeps_messages_that_start_with_a_tag(self):
+        chat = self.read(
+            said("<ide_opened_file>a.py</ide_opened_file>Use uv", uuid="a"),
+            said("<Button> is too small", uuid="b"),
+        )
+        self.assertEqual(
+            [m["owner"] for m in chat["messages"]], ["Use uv", "<Button> is too small"]
+        )
+
+    def test_keeps_every_message_without_an_id(self):
+        chat = self.read(said("one", uuid=None), said("two", uuid=None))
+        self.assertEqual(len(chat["messages"]), 2)
+
+    def test_context_stops_at_a_message_that_was_left_out(self):
+        chat = self.read(
+            answered({"type": "text", "text": "Old answer."}),
+            said("old", uuid="a", when=SINCE - timedelta(days=1)),
+            answered({"type": "text", "text": "New answer."}),
+            said("new", uuid="b"),
+        )
+        self.assertEqual(chat["messages"][0]["before"], "New answer.")
+
     def test_reads_older_chats_that_do_not_say_who_typed(self):
         def older(text, uuid, **extra):
             entry = said(text, uuid=uuid, **extra)

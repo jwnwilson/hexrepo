@@ -54,6 +54,10 @@ SPOKEN_SECRET = re.compile(
 )
 HIDDEN = "[hidden]"
 
+# Added to a message by the app, in front of what the owner typed
+ADDED = re.compile(r"<(system-reminder|ide_\w+)>.*?</\1>", re.DOTALL)
+NOT_TYPED = ("<bash-", "<command-", "<local-command-", "<create-pr-command>")
+
 
 def redact(text: str) -> str:
     for pattern in PRIVATE:
@@ -93,13 +97,13 @@ def owner_text(entry: dict) -> str:
     source = queued if is_queued else entry
     if source.get("isMeta") or source.get("isCompactSummary"):
         return ""
-    # Older chats don't say who typed a message
-    if (source.get("origin") or {"kind": "human"}).get("kind") != "human":
+    kind = (source.get("origin") or {}).get("kind")
+    if kind not in (None, "human"):
         return ""
     content = queued.get("prompt") if is_queued else (entry.get("message") or {}).get("content")
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text_of(content), flags=re.DOTALL)
-    # Events, commands and shell input start with a tag
-    return "" if text.strip().startswith("<") else text.strip()
+    text = ADDED.sub("", text_of(content)).strip()
+    # Older chats don't say who typed a message, but events in them start with a tag
+    return "" if text.startswith(NOT_TYPED if kind else "<") else text
 
 
 def is_recent(entry: dict, since: datetime) -> bool:
@@ -130,11 +134,15 @@ def read_chat(path: Path, since: datetime, seen: set[str]) -> dict:
                 commands[call.get("id")] = given.get("command") or call.get("name", "")
                 if call.get("name") == "Skill" and given.get("skill") not in skills:
                     skills.append(given.get("skill"))
-        if entry.get("type") not in ("user", "attachment") or not is_recent(entry, since):
+        if entry.get("type") not in ("user", "attachment"):
             continue
-        if entry.get("uuid") in seen:
+        said, context = owner_text(entry), answer
+        if said:
+            answer = []
+        if not is_recent(entry, since) or entry.get("uuid") in seen:
             continue
-        seen.add(entry.get("uuid"))
+        if entry.get("uuid"):
+            seen.add(entry["uuid"])
         date = entry["timestamp"][:10]
         for result in blocks_of(entry, "tool_result"):
             if result.get("is_error"):
@@ -143,11 +151,9 @@ def read_chat(path: Path, since: datetime, seen: set[str]) -> dict:
                 failures.append(
                     {"date": date, "command": clean(command, MAX_BEFORE), "error": ending(error)}
                 )
-        said = owner_text(entry)
         if said:
-            before = ending("\n".join(part for part in answer if part))
+            before = ending("\n".join(part for part in context if part))
             messages.append({"date": date, "before": before, "owner": clean(said)})
-            answer = []
     return {
         "chat": path.stem,
         "skills": skills,
