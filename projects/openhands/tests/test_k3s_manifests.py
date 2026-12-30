@@ -274,3 +274,20 @@ def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
         m["metadata"].get("namespace") for m in manifests if m["kind"] != "Namespace"
     }
     assert namespaces == {"openhands"}
+
+
+def test_app_files_are_mounted_one_by_one(canvas: Manifest) -> None:
+    """A whole config map holds links, which the App installer could refuse."""
+    mounted = {
+        m["mountPath"]: m
+        for m in container(canvas, "canvas")["volumeMounts"]
+        if m["name"] in {"chat-extras", "agent-instructions"}
+    }
+    app = "/opt/harness/apps/chat-extras"
+
+    assert set(mounted) == {
+        f"{app}/canvas-extension.json",
+        f"{app}/extension.js",
+        "/home/openhands/.claude/CLAUDE.md",
+    }
+    assert all(m["readOnly"] and m["subPath"] for m in mounted.values())

@@ -1,3 +1,4 @@
+import re
 from configparser import RawConfigParser
 from pathlib import Path
 
@@ -115,3 +116,14 @@ def test_switching_tasks_on_first_creates_the_folder_for_the_switch() -> None:
     assert (
         "sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)" in makefile
     )
+
+
+def test_a_failed_app_install_does_not_stop_the_server_install() -> None:
+    install = (HOST_DIR / "install.sh").read_text()
+    deploy = (HOST_DIR.parents[1] / "scripts/deploy.sh").read_text()
+
+    assert "cp -R apps infra src" in deploy
+    assert re.search(r"-m harness\.canvas_app \|\|\n +echo .*not installed", install)
+    # Restarting OpenHands comes first, because the App is sent to it
+    restart = install.index("systemctl restart agent-canvas.service")
+    assert restart < install.index("harness.canvas_app")
