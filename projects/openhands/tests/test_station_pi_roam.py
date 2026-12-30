@@ -152,6 +152,7 @@ def test_answers_one_board_request(
 
     monkeypatch.setattr(pi_roam, "connect", connect)
     monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("NOTION_VIEW_ID", "view")
 
     def ask(line: str) -> Any:
         monkeypatch.setattr(sys, "stdin", StringIO(line))

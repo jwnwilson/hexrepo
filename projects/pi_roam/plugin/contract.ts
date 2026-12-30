@@ -1,18 +1,43 @@
 // The task board's page, and what it may ask the server. The answers come from the task rules, in Python: columns,
 // labels, hints and errors are theirs (projects/openhands/src/notion_station/board.py), so none are named here.
-import { arr, bool, method, nullable, obj, opt, Server, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	map,
+	method,
+	nullable,
+	obj,
+	opt,
+	Server,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { tasksPlugin } from "./plugin.ts";
 
 export const BoardApp = tasksPlugin.app("board");
 
-const Card = obj({ id: str(), title: str(), status: str(), note: str() });
+// Each `opt` below is only for the page in OpenHands so far. The server refuses an answer with a field it doesn't know.
+const Card = obj({
+	id: str(),
+	title: str(),
+	status: str(),
+	note: str(),
+	tags: opt(arr(str())),
+	canArchive: opt(bool()),
+});
 export type Card = Static<typeof Card>;
 
 /** `drop` is the status that dropping a card there sets, or null if nothing may be dropped. */
 const Column = obj({ title: str(), drop: nullable(str()), cards: arr(Card) });
 export type Column = Static<typeof Column>;
 
-const BoardList = obj({ isOn: bool(), notice: str(), columns: arr(Column) });
+const BoardList = obj({
+	isOn: bool(),
+	notice: str(),
+	columns: arr(Column),
+	view: opt(obj({ name: str(), url: nullable(str()) })),
+});
 export type BoardList = Static<typeof BoardList>;
 
 const Message = obj({
@@ -20,8 +45,11 @@ const Message = obj({
 	author: str(),
 	writtenAt: str(),
 	parts: arr(obj({ text: str(), link: nullable(str()) })),
+	text: opt(str()),
 });
 export type Message = Static<typeof Message>;
+
+const Attribute = obj({ name: str(), values: arr(obj({ text: str(), link: nullable(str()), isTag: bool() })) });
 
 const TaskDetail = obj({
 	id: str(),
@@ -37,6 +65,13 @@ const TaskDetail = obj({
 	conversation: nullable(str()),
 	messages: arr(Message),
 	reply: obj({ isOpen: bool(), hint: str() }),
+	statusHints: opt(map(str())),
+	readOnlyText: opt(nullable(str())),
+	notionUrl: opt(nullable(str())),
+	attributes: opt(arr(Attribute)),
+	isArchived: opt(bool()),
+	canArchive: opt(bool()),
+	archiveHint: opt(str()),
 });
 export type TaskDetail = Static<typeof TaskDetail>;
 
@@ -52,8 +87,8 @@ export type Move = Static<typeof Move>;
 const Reply = obj({ id: str(), text: str(), after: nullable(str()) });
 export type Reply = Static<typeof Reply>;
 
-const Listed = union([obj({ ok: BoardList }), Problem]);
-const Opened = union([obj({ ok: TaskDetail }), Problem]);
+export const Listed = union([obj({ ok: BoardList }), Problem]);
+export const Opened = union([obj({ ok: TaskDetail }), Problem]);
 const Moved = union([obj({ ok: obj({}) }), Problem]);
 export type Answers = { list: Static<typeof Listed>; task: Static<typeof Opened>; moved: Static<typeof Moved> };
 export type Answer<Name extends keyof Answers> = Answers[Name];

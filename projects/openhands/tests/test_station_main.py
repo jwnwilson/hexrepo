@@ -113,6 +113,7 @@ def test_each_secret_only_goes_to_its_own_service(
         }
         answers: dict[str, Any] = {
             "/v1/databases/db": {"data_sources": [{"id": "ds"}]},
+            "/v1/data_sources/ds": {"properties": {}},
             "/v1/data_sources/ds/query": {"results": [page], "has_more": False},
             "/v1/views/view/queries": {
                 "id": "q",

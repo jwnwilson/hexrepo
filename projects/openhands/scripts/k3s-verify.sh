@@ -109,6 +109,7 @@ check "agent cannot reach the control plane's kubelet" is_blocked "$kubernetes_a
 check "task board is running" kubectl rollout status -n "$NAMESPACE" deployment/board --timeout=10s
 check "task board can read its Notion settings" kubectl exec -n "$NAMESPACE" deploy/board -- \
   sh -c "! test -e /etc/notion/NOTION_TOKEN || test -r /etc/notion/NOTION_TOKEN"
+check "task board can save the chosen view" kubectl exec -n "$NAMESPACE" deploy/board -- test -w /var/lib/notion-view
 board_address=$(kubectl get service board -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
 check "agent cannot reach the task board" is_blocked "$board_address:8010"
 

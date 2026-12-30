@@ -45,7 +45,7 @@ Open **Agent tasks** on Pi Roam's Home page. It shows the tasks in Pi Roam's Not
 - **Open a card** to edit the title and description, read the agent's messages, and reply. The agent picks up your reply by itself.
 - You can't move a task to In Progress. Only the agent does that.
 
-Changes in Notion appear within 15 seconds. The board works while tasks are paused, and only Pi Roam's owner can open it.
+A task with a tick in Notion's **Archived** checkbox isn't on the board, and the agent ignores it. Changes in Notion appear within 15 seconds. The board works while tasks are paused, and only Pi Roam's owner can open it.
 
 ## Commands
 

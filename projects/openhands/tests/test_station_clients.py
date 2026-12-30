@@ -316,7 +316,7 @@ def test_names_a_view_it_cannot_use(source: str | None) -> None:
     problems = board(FakeNotion(view_source=source)).problems()
 
     assert len(problems) == 1
-    assert "NOTION_VIEW_ID" in problems[0]
+    assert "view" in problems[0]
 
 
 def test_starts_the_agent_chosen_in_openhands() -> None:

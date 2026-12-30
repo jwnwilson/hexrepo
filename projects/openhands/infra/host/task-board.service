@@ -1,6 +1,7 @@
 # The task board's API. It starts with the first request. The agent can't open its
 # socket, but it can use the owner's login, as OpenHands sees that too. The owner
-# accepted that, because the board can't approve or merge anything. Think again
+# accepted that, because the board can't approve or merge anything. It can archive
+# tasks, and change which view of the same database they come from. Think again
 # before it can do more.
 [Unit]
 Description=Answer the task board's page

@@ -274,6 +274,7 @@ spec:
             - {name: PYTHONPATH, value: /opt/harness/src}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
+            - {name: VIEW_DIRECTORY, value: /var/lib/notion-view}
             - name: LOCAL_BACKEND_API_KEY
               valueFrom:
                 secretKeyRef: {name: canvas, key: LOCAL_BACKEND_API_KEY}
@@ -289,6 +290,8 @@ spec:
             limits: {cpu: 500m, memory: 256Mi}
           volumeMounts:
             - {name: state, mountPath: /var/lib/notion-station, subPath: notion-station}
+            # Written by the task board, in board.yaml
+            - {name: state, mountPath: /var/lib/notion-view, subPath: notion-view, readOnly: true}
             - {name: notion, mountPath: /etc/notion, readOnly: true}
             - {name: notion-run, mountPath: /opt/notion}
             - {name: github-token, mountPath: /run/harness, readOnly: true}
