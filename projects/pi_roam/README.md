@@ -28,7 +28,7 @@ Put repositories in `/home/pi/projects`. It is the only folder that the agent's 
 
 Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit on GitHub. See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
 
-1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. Make `OpenHands` the default.
+1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. A task with no Agent goes to OpenHands.
 2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs "Agent is Pi Roam" and "Status is not Backlog".
 3. Create a second Notion connection for Pi Roam that can open **only Agent tasks**. The agent can read its token.
 4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view).
