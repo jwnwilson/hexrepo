@@ -92,6 +92,12 @@ class FindTargetsTest(unittest.TestCase):
             ["infra/tf/aws/shared", "projects/monitor/infra/tf/aws/shared"],
         )
 
+    def test_a_change_to_the_terraform_check_validates_every_root(self) -> None:
+        targets = self.targets(".github/workflows/terraform.yaml")
+
+        self.assertEqual(len(targets["terraform_roots"]), 2)
+        self.assertEqual(targets["test_projects"], [])
+
 
 class CommandTest(unittest.TestCase):
     def test_prints_outputs_for_a_deleted_file(self) -> None:

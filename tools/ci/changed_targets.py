@@ -25,6 +25,7 @@ SHARED_BY_TESTS = (
     "tools/ci/",
 )
 TERRAFORM_MODULES = "infra/tf/aws/modules/"
+TERRAFORM_CHECK = (".github/workflows/terraform.yaml", "tools/ci/")
 TERRAFORM_SUFFIXES = (".tf", ".hcl", ".tfvars")
 # CI applies neither of these, and both were already invalid when this was added.
 # Remove a folder from this list once it is fixed.
@@ -75,7 +76,8 @@ def terraform_roots(root: Path, changed: list[str]) -> list[str]:
         for path in root.glob(pattern)
     } - {TERRAFORM_MODULES.rstrip("/"), *INVALID_TERRAFORM_ROOTS}
     terraform = [path for path in changed if path.endswith(TERRAFORM_SUFFIXES)]
-    if has_changes(TERRAFORM_MODULES, terraform):
+    check_changed = any(path.startswith(TERRAFORM_CHECK) for path in changed)
+    if check_changed or has_changes(TERRAFORM_MODULES, terraform):
         return sorted(folders)
     return sorted(folder for folder in folders if has_changes(folder, terraform))
 
