@@ -99,7 +99,7 @@ spec:
             - {name: SANDBOX_STATE, value: /home/openhands/.openhands/sandboxes}
             # Puts the key in the page, so a new browser connects right after the
             # login. Safe only while nothing else can load the page: network.yaml
-            # keeps other pods out, and docker below its own containers
+            # keeps other pods out, and dockerd.sh the agent's containers
             - {name: AGENT_CANVAS_ALLOW_LAN_SESSION_KEY, value: "true"}
             # Without this second name, the API answers without the key
             - name: OH_SESSION_API_KEYS_0
@@ -202,24 +202,6 @@ spec:
             - name: POD_IP
               valueFrom:
                 fieldRef: {fieldPath: status.podIP}
-          # Keeps the containers it runs away from OpenHands, whose page holds the
-          # key. If the rule can't be added, this container restarts instead
-          lifecycle:
-            postStart:
-              exec:
-                command:
-                  - sh
-                  - -c
-                  - |
-                    for _ in $(seq 60); do
-                      docker=$(pgrep -x dockerd) &&
-                        nsenter -U -m -n --preserve-credentials -t "$docker" \
-                          iptables -w -t mangle -A POSTROUTING \
-                          -d "$POD_IP" -p tcp --dport 8000 -j DROP && exit 0
-                      sleep 1
-                    done
-                    echo "Could not keep containers away from OpenHands"
-                    exit 1
           securityContext:
             privileged: true
             runAsUser: 10001
@@ -229,6 +211,8 @@ spec:
             limits: {cpu: "6", memory: 5Gi}
           volumeMounts:
             - {name: docker, mountPath: /data}
+            # Found before the real one, which it starts
+            - {name: docker-start, mountPath: /usr/local/sbin/dockerd, subPath: dockerd, readOnly: true}
             - {name: docker-home, mountPath: /home/openhands}
             # The same paths as in canvas, or Compose would mount empty folders
             - {name: state, mountPath: /home/openhands/.openhands, subPath: openhands}
@@ -330,6 +314,8 @@ spec:
           configMap: {name: git-tools, defaultMode: 0755}
         - name: docker-ids
           configMap: {name: docker-ids}
+        - name: docker-start
+          configMap: {name: docker-start, defaultMode: 0755}
         - name: kubectl
           emptyDir: {}
         - name: install-kubectl

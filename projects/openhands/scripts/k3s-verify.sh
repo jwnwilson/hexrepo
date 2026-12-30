@@ -52,7 +52,9 @@ others_cannot_reach_openhands() {
 }
 
 pod_address=$(kubectl get pod canvas-0 -n "$NAMESPACE" -o jsonpath='{.status.podIP}')
-[[ "$pod_address" =~ ^[0-9.]+$ ]] || { echo "Can't look up OpenHands' address" >&2; exit 1; }
+service_address=$(kubectl get service canvas -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
+[[ "$pod_address $service_address" =~ ^[0-9.]+\ [0-9.]+$ ]] ||
+  { echo "Can't look up OpenHands' addresses" >&2; exit 1; }
 
 # After a first install, the certificate can need a few minutes
 for _ in {1..18}; do
@@ -96,6 +98,7 @@ check "root in the pod is not root on the node" in_pod docker \
 check "agent's Docker cannot change the node" as_docker_root \
   "! ( : >> /proc/sys/kernel/panic ) 2> /dev/null"
 check "agent's containers cannot load the page with the key" is_blocked "$pod_address:8000"
+check "nor through its service" is_blocked "$service_address:8000"
 check "agent cannot reach the router" is_blocked "${node_address%.*}.1:80"
 check "agent cannot reach the node's SSH" is_blocked "$node_address:22"
 check "agent cannot reach the node's kubelet" is_blocked "$node_address:10250"

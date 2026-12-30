@@ -202,8 +202,8 @@ def test_page_with_the_key_is_kept_from_the_agents_containers(
     docker = container(canvas, "docker")
     pod_address = {"fieldRef": {"fieldPath": "status.podIP"}}
     assert {"name": "POD_IP", "valueFrom": pod_address} in docker["env"]
-    [*_, script] = docker["lifecycle"]["postStart"]["exec"]["command"]
-    assert '-d "$POD_IP" -p tcp --dport 8000 -j DROP' in script
+    # Ahead of the real one in the image's PATH
+    assert mounts(docker)["/usr/local/sbin/dockerd"] == "docker-start"
 
 
 def test_everything_is_blocked_unless_allowed(manifests: list[Manifest]) -> None:
