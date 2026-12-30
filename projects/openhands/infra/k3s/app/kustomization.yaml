@@ -10,6 +10,7 @@ resources:
   - canvas.yaml
   - login.yaml
   - ingress.yaml
+  - sandbox.yaml
 
 images:
   - name: agent-canvas

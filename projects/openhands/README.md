@@ -189,8 +189,8 @@ The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), a
 It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the inlets tunnel.
 
 1. Run `make k3s-setup`. It creates `.env.k3s` from `.env.host`, with new secrets.
-2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL.
-3. Run `make k3s-apply` for the DNS record. It shows the plan and asks first.
+2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the three [for sandboxes](#try-a-pull-request-in-a-sandbox).
+3. Run `make k3s-apply` for the DNS records. It shows the plan and asks first.
 4. Run `make k3s-deploy`, then `make k3s-verify`. The first download is about 2 GB.
 5. Run `make k3s-claude-login`, then `make k3s-copy-key`. Open the address, log in, and paste the key when OpenHands asks. It asks once per browser.
 
@@ -221,6 +221,27 @@ What to know:
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
+
+### Try a pull request in a sandbox
+
+The agent can leave the app it changed running at `https://sandbox-1.jwnwilson.co.uk`, `sandbox-2` or `sandbox-3`, and put the address in the pull request. You log in there with the same account as OpenHands.
+
+```
+You -> tunnel -> ingress-nginx -> sandbox-login (Auth0) -> port 8101 to 8103 in canvas-0 -> the app
+```
+
+To add them to an existing install:
+
+1. In Auth0, on the application's **URLs** tab, add these callback URLs:
+   - `https://sandbox-1.jwnwilson.co.uk/oauth2/callback`
+   - `https://sandbox-2.jwnwilson.co.uk/oauth2/callback`
+   - `https://sandbox-3.jwnwilson.co.uk/oauth2/callback`
+2. Run `make k3s-apply` for the DNS records.
+3. Run `make k3s-deploy`. This restarts OpenHands once. Then run `make k3s-verify`.
+
+A sandbox stops when OpenHands restarts, or when three newer ones have started. Its old link then shows an error or says it was replaced: ask the agent to start it again.
+
+A sandbox runs code that nobody has reviewed, so don't type real passwords or keys into one.
 
 ## Stop using the Hetzner server
 
