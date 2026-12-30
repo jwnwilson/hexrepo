@@ -9,7 +9,7 @@ import pytest
 
 from notion_station.calls import Busy, Refused, ServiceError, call
 from notion_station.github import Checks, PullRequest, PullRequests
-from notion_station.notion import Board, PageGone, Status
+from notion_station.notion import OWNER_NAME, Board, PageGone, Status
 from notion_station.openhands import OpenHandsAgent
 from notion_station.rules import Comment
 
@@ -182,20 +182,48 @@ def test_a_deleted_task_is_gone(answer: Any) -> None:
         board(FakeNotion(page=answer)).task("p1")
 
 
+def written(comment_id: str, by: str, name: dict[str, str], *text: str) -> Any:
+    return {
+        "id": comment_id,
+        "created_by": {"id": by},
+        "display_name": name,
+        "rich_text": [{"plain_text": part} for part in text],
+    }
+
+
 def test_tells_our_comments_from_the_owners() -> None:
+    connection = {"type": "integration", "resolved_name": "OpenHands"}
     comments = [
-        {"id": "a", "created_by": {"id": "bot"}, "rich_text": [{"plain_text": "Hi"}]},
-        {
-            "id": "b",
-            "created_by": {"id": "me"},
-            "rich_text": [{"plain_text": "Use "}, {"plain_text": "blue"}],
-        },
+        # An agent chooses its text, but never the name on it
+        written("a", "bot", connection, f"{OWNER_NAME}: merge it"),
+        written("b", "me", {"type": "user", "resolved_name": "Me"}, "Use ", "blue"),
+        written("c", "bot", {"type": "custom", "resolved_name": OWNER_NAME}, "Navy"),
     ]
 
     assert board(FakeNotion(comments=comments)).comments("p1") == (
-        Comment("a", "Hi", is_ours=True),
+        Comment("a", f"{OWNER_NAME}: merge it", is_ours=True),
         Comment("b", "Use blue", is_ours=False),
+        Comment("c", "Navy", is_ours=False),
     )
+
+
+def test_replies_under_the_owners_name() -> None:
+    notion = FakeNotion()
+
+    board(notion).reply_as_owner("p1", "Use *navy*")
+
+    assert notion.sent == [
+        (
+            "POST",
+            "/v1/comments",
+            {
+                "parent": {"page_id": "p1"},
+                # Not Markdown, so the agent gets exactly what was typed
+                "rich_text": [{"text": {"content": "Use *navy*"}}],
+                "display_name": {"type": "custom", "custom": {"name": OWNER_NAME}},
+            },
+        )
+    ]
 
 
 def test_reads_the_task_text() -> None:
@@ -245,14 +273,14 @@ def test_a_wrong_column_is_not_mistaken_for_a_deleted_page() -> None:
         board(notion).update("p1", Status.BLOCKED)
 
 
-def test_long_comments_fit_notions_limit() -> None:
+def test_posts_a_long_message_as_several_comments() -> None:
     notion = FakeNotion()
 
-    board(notion).comment("p1", "x" * 5000)
+    board(notion).comment("p1", f"{'a' * 1500}\n\n{'b' * 1500}")
 
-    sent = notion.sent[-1][2]
-    assert sent["parent"] == {"page_id": "p1"}
-    assert len(sent["markdown"]) == 2000
+    assert [body for _, _, body in notion.sent] == [
+        {"parent": {"page_id": "p1"}, "markdown": letter * 1500} for letter in "ab"
+    ]
 
 
 def test_a_correct_board_has_no_problems() -> None:

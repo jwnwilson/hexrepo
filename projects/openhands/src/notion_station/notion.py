@@ -10,11 +10,13 @@ from uuid import UUID
 import httpx
 
 from notion_station.calls import BadRequest, NotFound, ServiceError, call
+from notion_station.prompts import split_comment
 from notion_station.rules import Comment, Task
 
 API_URL = "https://api.notion.com"
 API_VERSION = "2026-12-01"
 MAX_TEXT = 2000  # Notion refuses longer text
+OWNER_NAME = "Owner (board)"  # On what the owner writes in our own task board
 STATUS = "Status"
 PULL_REQUEST = "Pull request"
 CONVERSATION = "Conversation"
@@ -152,7 +154,10 @@ class Board:
             params = {**params, "start_cursor": answer["next_cursor"]}
 
     def _comment(self, comment: Any) -> Comment:
-        is_ours = comment["created_by"]["id"] == self._our_id
+        name = comment["display_name"]
+        # Only we choose this name, so an agent can't pass as the owner
+        is_from_board = name["type"] == "custom" and name["resolved_name"] == OWNER_NAME
+        is_ours = comment["created_by"]["id"] == self._our_id and not is_from_board
         return Comment(comment["id"], _plain(comment["rich_text"]), is_ours)
 
     def read(self, page_id: str) -> str | None:
@@ -191,7 +196,16 @@ class Board:
             raise
 
     def comment(self, page_id: str, text: str) -> None:
-        body = {"parent": {"page_id": page_id}, "markdown": text[:MAX_TEXT]}
+        for part in split_comment(text, MAX_TEXT):
+            self._post_comment(page_id, {"markdown": part})
+
+    def reply_as_owner(self, page_id: str, text: str) -> None:
+        name = {"type": "custom", "custom": {"name": OWNER_NAME}}
+        content = {"rich_text": [{"text": {"content": text}}], "display_name": name}
+        self._post_comment(page_id, content)
+
+    def _post_comment(self, page_id: str, content: dict[str, Any]) -> None:
+        body = {"parent": {"page_id": page_id}, **content}
         self._call("POST", "/v1/comments", json=body)
 
     def problems(self) -> tuple[str, ...]:

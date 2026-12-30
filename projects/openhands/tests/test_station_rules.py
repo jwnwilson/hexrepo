@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notion_station.prompts import MAX_QUOTE, agent_comment
+from notion_station.prompts import MAX_QUOTE, agent_comment, split_comment
 from notion_station.rules import (
     MAX_TASKS_PER_DAY,
     TIME_LIMIT,
@@ -153,3 +153,22 @@ def test_texts_name_the_tool(tool: str) -> None:
     assert reason(reply, "finished", LATE) == reason(reply, None)
     comment = agent_comment("a" * (MAX_QUOTE + 1), "https://h/c", tool)
     assert comment.endswith(f"[Read the rest in {tool}](https://h/c)")
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("short", ("short",)),
+        ("one two\nthree\n\nfour five", ("one two\nthree", "four five")),
+        ("one two x\nthree four", ("one two x", "three four")),
+        ("one two three four", ("one two three", "four")),
+        ("x" * 40, ("x" * 16, "x" * 16, "x" * 8)),
+        # An early break would leave a comment of one word
+        ("Hi\n\none two three four", ("Hi\n\none two", "three four")),
+    ],
+    ids=["fits", "paragraph", "line", "word", "one long word", "early break"],
+)
+def test_splits_long_comments_where_a_reader_would(
+    text: str, parts: tuple[str, ...]
+) -> None:
+    assert split_comment(text, limit=16) == parts

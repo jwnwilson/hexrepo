@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-MAX_QUOTE = 1500
+MAX_QUOTE = 8000
 START_AGAIN = "To try again, update the task and set Status to To Do."
 REPLY_HERE = "Reply here to continue."
 CANNOT_READ = (
@@ -76,6 +76,19 @@ def reply_message(replies: Sequence[str], changed: tuple[str, str] | None) -> st
         "pull request again. End with a short message to the owner."
     )
     return "\n\n".join(parts)
+
+
+def split_comment(text: str, limit: int) -> tuple[str, ...]:
+    """Parts within the limit, cut between paragraphs, lines or words if possible."""
+    parts: tuple[str, ...] = ()
+    rest = text.strip()
+    while len(rest) > limit:
+        breaks = (rest.rfind(mark, 0, limit + 1) for mark in ("\n\n", "\n", " "))
+        # A break in the first half would leave a very short part
+        cut = next((at for at in breaks if at >= limit // 2), limit)
+        parts = (*parts, rest[:cut].rstrip())
+        rest = rest[cut:].lstrip()
+    return (*parts, rest) if rest else parts
 
 
 def agent_comment(message: str, conversation_url: str, tool_name: str) -> str:
