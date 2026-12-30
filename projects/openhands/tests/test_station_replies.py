@@ -140,13 +140,16 @@ def test_says_when_a_reply_could_not_be_sent(
     assert "send it again" in world.our_comments[-1]
 
 
-@pytest.mark.parametrize("bad", ["conversation", "comments"])
+@pytest.mark.parametrize("bad", ["conversation", "comments", "text"])
 def test_one_bad_task_does_not_hold_up_the_rest(
     world: World, service: Service, bad: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     world.add("p0", Status.BLOCKED, conversation_id="bad")
     world.tasks_by_id = dict(sorted(world.tasks_by_id.items()))
-    world.bad_tasks = {"bad" if bad == "conversation" else "p0"}
+    names = {"conversation": "bad", "comments": "p0", "text": "p0 text"}
+    world.bad_tasks = {names[bad]}
+    world.owner_says("Blue")
+    world.comments_on = {"p0"}
 
     service.run()
 

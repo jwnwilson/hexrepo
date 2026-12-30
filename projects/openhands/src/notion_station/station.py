@@ -105,15 +105,20 @@ class Station:
     def _answer(self, state: State, waiting: Sequence[Task]) -> bool:
         for task in waiting:
             known = state.records.get(task.page_id)
+            conversation = task.conversation_id
             try:
                 comments = self.board.comments(task.page_id)
+                replies = new_replies(comments, known.seen if known else None)
+                if not replies:
+                    continue
+                text = self.board.read(task.page_id)
+                if conversation and self.agent.status(conversation) is None:
+                    conversation = None
             except ServiceError as error:
-                logger.warning("Could not read a task's comments. %s", error)
+                logger.warning("Could not read a task's replies. %s", error)
                 continue
-            replies = new_replies(comments, known.seen if known else None)
-            if replies:
-                self._reply(state, task, comments, replies)
-                return True
+            self._reply(state, task, comments, replies, text, conversation)
+            return True
         return False
 
     def _reply(
@@ -122,14 +127,14 @@ class Station:
         task: Task,
         comments: Sequence[Comment],
         replies: Sequence[Comment],
+        text: str | None,
+        conversation: str | None,
     ) -> None:
         known = state.records.get(task.page_id)
-        text = self.board.read(task.page_id)
         old = known.digest if known else ""
         new = digest(task.title, text) if text else old
         record = Record(tuple(comment.id for comment in comments), new)
-        conversation = task.conversation_id
-        if not conversation or self.agent.status(conversation) is None:
+        if not conversation:
             self.board.update(task.page_id, Status.BLOCKED)
             self._say(task.page_id, prompts.GONE)
             self.store.save(state.remember(task.page_id, record))
@@ -236,9 +241,12 @@ class Station:
 
     def _was_dropped(self, run: Run) -> bool:
         try:
-            return self.board.task(run.page_id).status in CLOSED
+            status = self.board.task(run.page_id).status
         except PageGone:
             return True
+        # Before the launch, a new task is still To Do
+        is_restarted = status == Status.TO_DO and run.is_launched
+        return status in CLOSED or is_restarted
 
     def _has_arrived(self, run: Run, status: str | None) -> bool:
         """Whether a turn that was never marked as launched is running after all."""

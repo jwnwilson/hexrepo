@@ -151,6 +151,18 @@ def test_to_do_starts_a_task_again_from_nothing(world: World, service: Service) 
     assert world.status_of("p1") == Status.IN_PROGRESS
 
 
+def test_to_do_also_starts_a_running_task_again(world: World, service: Service) -> None:
+    service.run()
+    world.set_status("p1", Status.TO_DO)
+
+    service.run()
+    assert len(world.stopped) == 1
+
+    service.run()
+    assert len(world.sessions) == 2
+    assert world.status_of("p1") == Status.IN_PROGRESS
+
+
 def test_stops_starting_tasks_at_the_daily_limit(
     world: World, service: Service
 ) -> None:

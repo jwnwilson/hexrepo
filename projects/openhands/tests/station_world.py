@@ -42,6 +42,7 @@ class World:
     now: datetime = NOW
     is_full: bool = False
     bad_tasks: set[str] = field(default_factory=set)
+    comments_on: set[str] = field(default_factory=lambda: {"p1"})
     comment_list: list[Comment] = field(default_factory=list)
     links: dict[str, str] = field(default_factory=dict)
     pull: PullRequest | None = None
@@ -87,12 +88,12 @@ class World:
         return self.tasks_by_id[page_id]
 
     def read(self, page_id: str) -> str | None:
+        self._check(f"{page_id} text")
         return self.text
 
     def comments(self, page_id: str) -> tuple[Comment, ...]:
-        # Every comment is on p1, which is all these tests need
         self._check(page_id)
-        return tuple(self.comment_list) if page_id == "p1" else ()
+        return tuple(self.comment_list) if page_id in self.comments_on else ()
 
     def update(
         self,

@@ -116,11 +116,11 @@ class PullRequests:
         commit = f"{self._path}/commits/{pull.head}"
         # Read before the runs. A job that needs another only appears once that one
         # ends, but its suite stays open. Other apps can leave a suite open forever.
-        is_waiting = any(
-            suite["status"] != "completed"
+        suites = [
+            suite["status"]
             for suite in self._all(f"{commit}/check-suites", "check_suites")
             if suite["app"]["slug"] == ACTIONS
-        )
+        ]
         runs = tuple(self._all(f"{commit}/check-runs", "check_runs"))
         status = self._call("GET", f"{commit}/status")
         state = status["state"] if status["total_count"] else "success"
@@ -130,7 +130,10 @@ class PullRequests:
         ):
             return Checks.FAILED
         # Without any, they may not have appeared yet
-        if is_waiting or not runs or len(done) < len(runs) or state != "success":
+        has_actions = bool(suites) and set(suites) == {"completed"}
+        if not has_actions or not runs or len(done) < len(runs):
+            return Checks.RUNNING
+        if state != "success":
             return Checks.RUNNING
         return Checks.PASSED
 

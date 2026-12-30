@@ -459,6 +459,9 @@ def test_waits_for_jobs_github_has_not_created_yet(tmp_path: Path) -> None:
         # Other apps can leave one queued forever
         "check-suites": {"check_suites": [suite("queued", "cursor")]},
     }
+    assert github(tmp_path, **answers)[0].checks(PULL) is Checks.RUNNING
+
+    answers["check-suites"]["check_suites"].append(suite("completed"))
     assert github(tmp_path, **answers)[0].checks(PULL) is Checks.PASSED
 
     answers["check-suites"]["check_suites"].append(suite("in_progress"))
