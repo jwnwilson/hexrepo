@@ -4,6 +4,7 @@ import pytest
 
 from harness.settings import (
     APP_KEY_FILE,
+    NOTION,
     REQUIRED,
     SettingsError,
     find_missing,
@@ -157,3 +158,44 @@ def test_error_names_the_env_file_used(
 ) -> None:
     assert main([str(tmp_path), "--env-file", ".env.k3s"]) == 1
     assert "Missing in .env.k3s" in capsys.readouterr().err
+
+
+NOTION_ENV = {**ENV, "NOTION_TOKEN": "ntn_1", "NOTION_DATABASE_ID": "db"}
+
+
+def test_notion_file_exists_only_when_notion_is_set_up() -> None:
+    assert "notion.env" not in render_files(ENV)
+    assert "notion.env" not in render_files({**ENV, "NOTION_TOKEN": ""})
+    assert "notion.env" in render_files(NOTION_ENV)
+
+
+def test_notion_service_works_on_the_first_repository() -> None:
+    env = {**NOTION_ENV, "GITHUB_REPOSITORIES": "hexrepo, aipet"}
+
+    assert render_files(env)["notion.env"] == (
+        "NOTION_TOKEN=ntn_1\nNOTION_DATABASE_ID=db\n"
+        f"TASK_REPOSITORY=hexrepo\nUI_HOST={ENV['UI_HOST']}\n"
+    )
+
+
+def test_notion_token_is_in_no_other_file() -> None:
+    files = render_files(NOTION_ENV)
+
+    assert [name for name, text in files.items() if "ntn_1" in text] == ["notion.env"]
+
+
+@pytest.mark.parametrize("missing", NOTION)
+def test_notion_needs_all_its_settings(tmp_path: Path, missing: str) -> None:
+    key = tmp_path / APP_KEY_FILE
+    key.write_text("key")
+
+    with pytest.raises(SettingsError, match=missing):
+        write_staging({**NOTION_ENV, missing: ""}, key, tmp_path / "out")
+
+
+def test_notion_values_are_checked_too(tmp_path: Path) -> None:
+    key = tmp_path / APP_KEY_FILE
+    key.write_text("key")
+
+    with pytest.raises(SettingsError, match="NOTION_TOKEN"):
+        write_staging({**NOTION_ENV, "NOTION_TOKEN": "a b"}, key, tmp_path / "out")

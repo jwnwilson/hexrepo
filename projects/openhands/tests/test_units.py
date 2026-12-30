@@ -65,3 +65,53 @@ def test_token_refreshes_at_boot_and_well_before_it_expires() -> None:
     assert timer["Timer"]["OnBootSec"] == "15s"
     assert timer["Timer"]["OnUnitActiveSec"] == "30min"
     assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+@pytest.fixture(scope="module")
+def station() -> RawConfigParser:
+    return load_unit("notion-station.service")
+
+
+def test_notion_service_is_not_root_or_the_agent(station: RawConfigParser) -> None:
+    service = station["Service"]
+
+    assert service["DynamicUser"] == "yes"
+    assert "User" not in service
+    # Only to read the GitHub token
+    assert service["SupplementaryGroups"] == "agent"
+
+
+def test_notion_service_keeps_its_records_private(station: RawConfigParser) -> None:
+    service = station["Service"]
+
+    assert service["StateDirectory"] == "notion-station"
+    assert service["StateDirectoryMode"] == "0700"
+
+
+def test_notion_service_does_nothing_until_it_is_set_up(
+    station: RawConfigParser,
+) -> None:
+    assert station["Unit"]["ConditionPathExists"] == "/etc/harness/notion.env"
+
+
+def test_notion_is_checked_every_two_minutes() -> None:
+    timer = load_unit("notion-station.timer")
+
+    assert timer["Timer"]["OnCalendar"] == "*:0/2"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+def test_new_tasks_stay_off_until_someone_switches_them_on() -> None:
+    install = (HOST_DIR / "install.sh").read_text()
+
+    assert "/var/lib/notion-station" not in install
+    assert "rm -f /etc/harness/notion.env" in install
+
+
+def test_switching_tasks_on_first_creates_the_folder_for_the_switch() -> None:
+    makefile = (HOST_DIR.parents[1] / "Makefile").read_text()
+
+    # systemd creates the folder when the service first runs
+    assert (
+        "sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)" in makefile
+    )

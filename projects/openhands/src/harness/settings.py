@@ -23,6 +23,8 @@ REQUIRED = (
     "GITHUB_APP_INSTALLATION_ID",
     "GITHUB_REPOSITORIES",
 )
+# Optional, but only as a set
+NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID")
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
 # Whole addresses only, so a typo can't let in a whole domain
@@ -41,6 +43,23 @@ def find_missing(required: Sequence[str], env: Mapping[str, str]) -> tuple[str, 
 
 def find_unsafe(names: Sequence[str], env: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(name for name in names if UNSAFE_CHARACTERS.search(env.get(name, "")))
+
+
+def required_names(env: Mapping[str, str]) -> tuple[str, ...]:
+    has_notion = len(find_missing(NOTION, env)) < len(NOTION)
+    return (*REQUIRED, *NOTION) if has_notion else REQUIRED
+
+
+def _notion_files(env: Mapping[str, str]) -> dict[str, str]:
+    if find_missing(NOTION, env):
+        return {}
+    repository = env["GITHUB_REPOSITORIES"].split(",")[0].strip()
+    pairs = [
+        *((name, env[name]) for name in NOTION),
+        ("TASK_REPOSITORY", repository),
+        ("UI_HOST", env["UI_HOST"]),
+    ]
+    return {"notion.env": _env_file(pairs)}
 
 
 def split_emails(value: str) -> tuple[str, ...]:
@@ -91,15 +110,17 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
         "allowed-emails.txt": "".join(
             f"{email}\n" for email in split_emails(env["ALLOWED_EMAIL"])
         ),
+        **_notion_files(env),
     }
 
 
 def check(
     env: Mapping[str, str], app_key: Path, env_file: str = DEFAULT_ENV_FILE
 ) -> None:
-    if missing := find_missing(REQUIRED, env):
+    required = required_names(env)
+    if missing := find_missing(required, env):
         raise SettingsError(f"Missing in {env_file}: {', '.join(missing)}")
-    if unsafe := find_unsafe(REQUIRED, env):
+    if unsafe := find_unsafe(required, env):
         raise SettingsError(
             f"Remove spaces, quotes, $, # or \\ in: {', '.join(unsafe)}"
         )

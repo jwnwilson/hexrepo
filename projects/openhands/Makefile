@@ -1,5 +1,6 @@
 .PHONY: test lint setup secret protect-main check-settings up plan apply deploy verify \
 	status logs ssh claude-login claude-status destroy \
+	notion-check notion-resume notion-pause \
 	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
 	k3s-shell k3s-claude-login k3s-claude-status k3s-copy-key k3s-destroy
 
@@ -16,7 +17,7 @@ K3S_TF := terraform -chdir=infra/k3s/tf
 SSH = ssh ops@$$($(TF) output -raw server_ip)
 
 test:
-	uv run --frozen pytest --cov=harness --cov-fail-under=80
+	uv run --frozen pytest --cov=harness --cov=notion_station --cov-fail-under=80
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
 	$(K3S_TF) init -backend=false -input=false > /dev/null
@@ -62,10 +63,10 @@ verify:
 	./scripts/verify.sh
 
 status:
-	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer; sudo docker ps'
+	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer notion-station.timer; sudo docker ps'
 
 logs:
-	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token'
+	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u notion-station'
 
 ssh:
 	@$(SSH)
@@ -83,6 +84,27 @@ claude-login:
 
 claude-status:
 	@$(SSH) '$(CLAUDE) auth status --text'
+
+NOTION_CHECK = sudo systemd-run --quiet --pipe --wait -p DynamicUser=yes \
+	-p SupplementaryGroups=agent -p EnvironmentFile=/etc/harness/notion.env \
+	-p EnvironmentFile=/etc/harness/canvas.env -E PYTHONPATH=/opt/harness/src \
+	/usr/bin/python3 -m notion_station.main --check
+NOTION_SWITCH = /var/lib/notion-station/on
+
+# Tests the connections and lists the Ready tasks. Changes nothing.
+notion-check:
+	@$(SSH) '$(NOTION_CHECK)'
+
+# Lets the server start Ready tasks. Runs the service once first, because that
+# creates the folder the switch is in.
+notion-resume: notion-check
+	@$(SSH) 'sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)'
+	@echo "On. Ready tasks start within two minutes."
+
+# Starts no more tasks. One that is already running carries on.
+notion-pause:
+	@$(SSH) 'sudo rm -f $(NOTION_SWITCH)'
+	@echo "Paused."
 
 # Deletes the server and its backups. Forgets its SSH identity too, because
 # Hetzner may give the next server the same address.
