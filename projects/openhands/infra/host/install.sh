@@ -8,6 +8,7 @@ CLAUDE_CODE_VERSION=2.1.352
 UV_VERSION=0.9.24
 NODE_MAJOR=24
 AGENT_UID=1100
+BOARD_LOGIN_UID=65532
 SWAP_SIZE=4G
 
 RELEASE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -52,7 +53,7 @@ install_packages() {
     "https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main"
   apt-get update -q
   apt-get install -qy git gh nodejs unattended-upgrades \
-    python3-cryptography python3-httpx python3-jwt \
+    python3-cryptography python3-fastapi python3-httpx python3-jwt python3-uvicorn \
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
     docker-ce-rootless-extras dbus-user-session slirp4netns uidmap
 }
@@ -75,7 +76,8 @@ install_code() {
   chmod -R u=rwX,go=rX /opt/harness
   install -m 0755 "$HOST_DIR/git-credential-harness" "$HOST_DIR/gh" /usr/local/bin/
   install -m 0644 "$HOST_DIR/gitconfig" /etc/gitconfig
-  install -m 0644 "$HOST_DIR"/*.service "$HOST_DIR"/*.timer /etc/systemd/system/
+  install -m 0644 "$HOST_DIR"/*.service "$HOST_DIR"/*.socket "$HOST_DIR"/*.timer \
+    /etc/systemd/system/
 }
 
 install_agent_instructions() {
@@ -102,19 +104,38 @@ install_agent_tools() {
     "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
 }
 
+# Neither starts without the Notion settings
+start_task_board() {
+  # systemd only gives a socket to a user with a name
+  id board-login > /dev/null 2>&1 ||
+    useradd --system --no-create-home --shell /usr/sbin/nologin --uid "$BOARD_LOGIN_UID" board-login
+  # Both at once, or a request in between would start the service again, and
+  # systemd won't start a socket whose service runs
+  systemctl stop task-board.socket task-board.service
+  systemctl enable --now task-board.socket
+}
+
+install_apps() {
+  local apps=(chat-extras)
+  if [[ -f /etc/harness/notion.env ]]; then apps+=(task-board); fi
+  systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
+    -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.canvas_app "${apps[@]}" ||
+    echo "The chat extras or the task board page were not installed. Run the deploy again to retry." >&2
+}
+
 start_services() {
   systemctl daemon-reload
   systemctl enable --now github-token.timer
   systemctl enable agent-canvas.service
   systemctl restart agent-canvas.service
+  start_task_board ||
+    echo "The task board did not start. Run the deploy again to retry." >&2
   # Recreated each time, so a changed email list always takes effect
   docker compose --env-file /etc/harness/edge.env -f /opt/harness/edge/compose.yaml \
     up -d --quiet-pull --force-recreate --remove-orphans
   # Takes no new tasks until "make notion-resume"
   systemctl enable --now notion-station.timer
-  systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
-    -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.canvas_app ||
-    echo "Chat extras were not installed. Run the deploy again to retry." >&2
+  install_apps
   systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
     -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.weekly_review --day monday ||
     echo "The weekly skills review was not scheduled. Run the deploy again to retry." >&2

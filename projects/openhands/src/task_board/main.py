@@ -2,11 +2,13 @@
 Notion token, which the agent must not get."""
 
 import logging
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
@@ -17,6 +19,7 @@ from notion_station.state import Store
 from task_board.api import create_app
 
 PORT = 8010
+SYSTEMD_SOCKET = 3  # The number systemd always gives the first one
 NOTION_TIMEOUT_SECONDS = 15  # Someone is waiting
 SETTINGS_FOLDER = Path("/etc/notion")
 
@@ -30,12 +33,15 @@ class Settings:
     view_id: str
 
 
+def _read(folder: Path, name: str) -> str:
+    """From systemd on Hetzner, and from a mounted secret on the cluster."""
+    return os.environ.get(name) or (folder / name).read_text().strip()
+
+
 def read_settings(folder: Path) -> Settings | None:
     names = ("NOTION_TOKEN", "NOTION_DATABASE_ID", "NOTION_VIEW_ID")
     try:
-        token, database_id, view_id = (
-            (folder / name).read_text().strip() for name in names
-        )
+        token, database_id, view_id = (_read(folder, name) for name in names)
     except FileNotFoundError:
         return None
     except OSError as error:
@@ -58,7 +64,7 @@ def answerer(settings_folder: Path, state_folder: Path) -> Callable[[object], Js
     is_on = Store(state_folder).is_switched_on
 
     def answer(request: object) -> Json:
-        # Each time, so that new settings work without a restart
+        # Each time, so that a new secret on the cluster works without a restart
         settings = read_settings(settings_folder)
         if settings is None:
             return problem("unavailable", NOT_SET_UP)
@@ -68,12 +74,18 @@ def answerer(settings_folder: Path, state_folder: Path) -> Callable[[object], Js
     return answer
 
 
+def listener(environment: Mapping[str, str]) -> dict[str, Any]:
+    if environment.get("LISTEN_FDS"):
+        return {"fd": SYSTEMD_SOCKET}
+    # Only pods can reach it, and the network policy only lets the login in
+    return {"host": "0.0.0.0", "port": PORT}
+
+
 def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     answer = answerer(SETTINGS_FOLDER, Path(setting("STATE_DIRECTORY")))
     app = create_app(answer, origin=f"https://{setting('UI_HOST')}")
-    # Only pods can reach it, and the network policy only lets the login in
-    uvicorn.run(app, host="0.0.0.0", port=PORT, access_log=False, server_header=False)
+    uvicorn.run(app, **listener(os.environ), access_log=False, server_header=False)
 
 
 if __name__ == "__main__":

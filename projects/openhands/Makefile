@@ -73,10 +73,10 @@ verify:
 	./scripts/verify.sh
 
 status:
-	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer notion-station.timer; sudo docker ps'
+	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer notion-station.timer task-board.socket; sudo docker ps'
 
 logs:
-	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u notion-station'
+	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u notion-station -u task-board'
 
 ssh:
 	@$(SSH)
