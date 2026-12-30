@@ -1,5 +1,6 @@
 """Starts, checks and stops sessions in OpenHands."""
 
+import re
 from typing import Any
 
 import httpx
@@ -7,6 +8,8 @@ import httpx
 from harness.agent_profile import PROFILES
 from notion_station.calls import NotFound, ServiceError, call
 
+# Replies that only the OpenHands chat shows. See infra/agent/CLAUDE.md.
+SUGGESTIONS = re.compile(r"<!-- suggestions: (?:(?!-->).)*-->\s*\Z")
 CONVERSATIONS = "/api/conversations"
 
 
@@ -51,5 +54,5 @@ class Agent:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"
         match self._call("GET", path):
             case {"response": str(message)}:
-                return message.strip()
+                return SUGGESTIONS.sub("", message).strip()
         raise ServiceError("OpenHands sent an unexpected last message")
