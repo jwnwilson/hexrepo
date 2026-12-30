@@ -1,0 +1,209 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: roam
+spec:
+  selector: {app: roam}
+  ports:
+    - {port: 8799, targetPort: http}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: roam
+spec:
+  serviceName: roam
+  replicas: 1
+  selector:
+    matchLabels: {app: roam}
+  template:
+    metadata:
+      labels: {app: roam}
+      annotations: {pi-roam/secrets: SET_BY_DEPLOY}
+    spec:
+      # Every user in this pod, root included, is an ordinary one on the node.
+      # Docker below depends on it. Never run it privileged without this.
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: desktop-worker-01
+      tolerations:
+        - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+
+      initContainers:
+        # The network policy takes about a second to reach a new pod. This waits
+        # until it has, and for ever if the policy is missing.
+        - name: guard
+          image: docker-rootless
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w 3 api.github.com 443 &&
+                ! nc -z -w 2 "$KUBERNETES_SERVICE_HOST" 443 &&
+                ! nc -z -w 2 "$NODE_ADDRESS" 22; do
+                echo "Waiting for the network policy"
+                sleep 1
+              done
+          env:
+            - name: NODE_ADDRESS
+              valueFrom:
+                fieldRef: {fieldPath: status.hostIP}
+          securityContext: &locked
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+
+      containers:
+        # `args`, not `command`, which would skip the image's init
+        - name: roam
+          image: pi-roam
+          args:
+            - pi-roam
+            - server
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8799"
+            - --public-host
+            - roam.jwnwilson.co.uk
+          env:
+            - {name: DOCKER_HOST, value: "unix:///run/docker-agent/docker.sock"}
+          ports:
+            - {name: http, containerPort: 8799}
+          startupProbe:
+            httpGet: &healthy
+              path: /healthz
+              port: http
+              # Pi Roam refuses requests that name the pod's address
+              httpHeaders:
+                - {name: Host, value: localhost}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *healthy
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *healthy
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          securityContext: *locked
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "4", memory: 5Gi}
+          volumeMounts:
+            - {name: state, mountPath: /home/pi, subPath: home}
+            - {name: state, mountPath: /home/pi/projects, subPath: projects}
+            - {name: tmp, mountPath: /tmp}
+            - {name: docker-socket, mountPath: /run/docker-agent}
+            - {name: github-token, mountPath: /run/harness, readOnly: true}
+            - {name: claude-key, mountPath: /etc/roam-key, readOnly: true}
+
+        # Rootless Docker for the agent. "Privileged" only counts inside the
+        # user namespace, and Docker itself runs as the agent's own user.
+        - name: docker
+          image: docker-rootless
+          args:
+            - dockerd
+            - --host=unix:///run/docker-agent/docker.sock
+            - --data-root=/data/docker
+          env:
+            - {name: DOCKER_TLS_CERTDIR, value: ""}
+            - {name: HOME, value: /home/openhands}
+            - {name: XDG_RUNTIME_DIR, value: /run/docker-agent}
+            - {name: DOCKERD_ROOTLESS_ROOTLESSKIT_MTU, value: "1450"}
+          securityContext:
+            privileged: true
+            runAsUser: 10001
+            runAsGroup: 10001
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "4", memory: 4Gi}
+          volumeMounts:
+            - {name: docker, mountPath: /data}
+            # The name in Docker's user list, which OpenHands shares
+            - {name: docker-home, mountPath: /home/openhands}
+            # The same path as in roam, or Compose would mount empty folders
+            - {name: state, mountPath: /home/pi/projects, subPath: projects}
+            - {name: docker-socket, mountPath: /run/docker-agent}
+            - {name: docker-ids, mountPath: /etc/passwd, subPath: passwd}
+            - {name: docker-ids, mountPath: /etc/group, subPath: group}
+            - {name: docker-ids, mountPath: /etc/subuid, subPath: subid}
+            - {name: docker-ids, mountPath: /etc/subgid, subPath: subid}
+
+        # Keeps the GitHub App's key away from the agent, which only gets the
+        # one-hour token
+        - name: github-token
+          image: agent-canvas
+          command:
+            - sh
+            - -c
+            - |
+              trap 'exit 0' TERM
+              while true; do
+                if python3 -m harness.github_token; then pause=1800; else pause=60; fi
+                sleep "$pause" & wait $!
+              done
+          envFrom:
+            - secretRef: {name: github-app}
+          env:
+            - {name: PYTHONPATH, value: /opt/harness/src}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          securityContext:
+            runAsUser: 10002
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - {name: github-token, mountPath: /run/harness}
+            - {name: harness-src, mountPath: /opt/harness/src/harness}
+            - {name: app-key, mountPath: /etc/harness, readOnly: true}
+
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: docker-socket
+          emptyDir: {}
+        - name: docker-home
+          emptyDir: {}
+        - name: github-token
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: harness-src
+          configMap: {name: harness-src}
+        - name: docker-ids
+          configMap: {name: docker-ids}
+        - name: claude-key
+          secret: {secretName: roam, defaultMode: 0440}
+        - name: app-key
+          secret: {secretName: github-app-key, defaultMode: 0440}
+
+  # Folders on the node's own disk. Deleting a claim deletes what it holds.
+  volumeClaimTemplates:
+    - metadata: {name: state}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 150Gi}}
+    - metadata: {name: docker}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 100Gi}}

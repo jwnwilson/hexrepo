@@ -11,6 +11,7 @@ from harness.settings import (
     find_unsafe,
     main,
     render_files,
+    required_names,
     write_staging,
 )
 
@@ -199,3 +200,35 @@ def test_notion_values_are_checked_too(tmp_path: Path) -> None:
 
     with pytest.raises(SettingsError, match="NOTION_TOKEN"):
         write_staging({**NOTION_ENV, "NOTION_TOKEN": "a b"}, key, tmp_path / "out")
+
+
+ROAM_ENV = {
+    **{name: f"value-{name.lower()}" for name in required_names({}, "roam")},
+    "ALLOWED_EMAIL": "me@example.com",
+}
+
+
+def test_openhands_is_the_default_service() -> None:
+    assert required_names(ENV) == REQUIRED
+    assert render_files(ENV) == render_files(ENV, "openhands")
+
+
+def test_roam_gets_a_claude_key_instead_of_the_openhands_key() -> None:
+    files = render_files(ROAM_ENV, "roam")
+
+    assert "LOCAL_BACKEND_API_KEY" not in ROAM_ENV
+    assert "canvas.env" not in files
+    assert files["roam.env"] == "ANTHROPIC_API_KEY=value-anthropic_api_key\n"
+    assert [n for n, text in files.items() if "anthropic" in text] == ["roam.env"]
+
+
+def test_roam_needs_a_claude_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {**ROAM_ENV, "ANTHROPIC_API_KEY": ""}
+    (tmp_path / ".env.roam").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+    (tmp_path / APP_KEY_FILE).write_text("key")
+    args = [str(tmp_path), "--env-file", ".env.roam", "--service", "roam"]
+
+    assert main(args) == 1
+    assert "Missing in .env.roam: ANTHROPIC_API_KEY" in capsys.readouterr().err

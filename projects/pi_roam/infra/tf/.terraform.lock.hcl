@@ -1,0 +1,1 @@
+../../../openhands/infra/k3s/tf/.terraform.lock.hcl

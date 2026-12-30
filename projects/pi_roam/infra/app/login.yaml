@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: login
+spec:
+  selector: {app: login}
+  ports:
+    - {port: 4180, targetPort: http}
+---
+# Runs on a Raspberry Pi, away from the agent. Settings match
+# projects/openhands/infra/k3s/app/login.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: login
+spec:
+  selector:
+    matchLabels: {app: login}
+  template:
+    metadata:
+      labels: {app: login}
+      annotations: {pi-roam/secrets: SET_BY_DEPLOY}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: oauth2-proxy
+          image: oauth2-proxy
+          # Addresses and secrets
+          envFrom:
+            - secretRef: {name: login}
+          env:
+            - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180"}
+            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://roam:8799"}
+            - {name: OAUTH2_PROXY_REVERSE_PROXY, value: "true"}
+            # Only pods, and the network policy only lets ingress-nginx in
+            - {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 10.42.0.0/16}
+            - {name: OAUTH2_PROXY_PROVIDER, value: oidc}
+            - {name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256}
+            - name: OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE
+              value: /etc/oauth2-proxy/allowed-emails.txt
+            - {name: OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL, value: "false"}
+            - {name: OAUTH2_PROXY_COOKIE_NAME, value: __Host-harness}
+            - {name: OAUTH2_PROXY_COOKIE_SECURE, value: "true"}
+            - {name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax}
+            - {name: OAUTH2_PROXY_COOKIE_EXPIRE, value: 168h}
+            # No OAUTH2_PROXY_API_ROUTES: it answers 401, which Pi Roam's page
+            # takes as "signed out", so the browser would lose its sign-in
+            - {name: OAUTH2_PROXY_UPSTREAM_TIMEOUT, value: 10m}
+          ports:
+            - {name: http, containerPort: 4180}
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 30
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          volumeMounts:
+            - {name: emails, mountPath: /etc/oauth2-proxy, readOnly: true}
+      volumes:
+        - name: emails
+          secret: {secretName: login-emails}
