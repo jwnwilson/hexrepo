@@ -1,0 +1,160 @@
+name: Aipet Test & Deploy
+
+on:
+  # Deploys main even if nothing changed, for example to use a new GitHub secret.
+  # Still waits for approval. On any other branch it only runs the tests.
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - projects/aipet/**
+      - .github/workflows/aipet.yaml
+  pull_request:
+    branches: [ main ]
+    paths:
+      - projects/aipet/**
+      - .github/workflows/aipet.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  # Each run on main gets its own group, so a deploy is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: projects/aipet
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        package_json_file: projects/aipet/package.json
+    - name: Setup node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 18  # The same as apps/server/Dockerfile
+        cache: pnpm
+        cache-dependency-path: projects/aipet/pnpm-lock.yaml
+    - run: pnpm install --frozen-lockfile --filter server
+    - run: pnpm --filter server test
+    - run: pnpm --filter server build
+  client:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        package_json_file: projects/aipet/package.json
+    - name: Setup node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20
+        cache: pnpm
+        cache-dependency-path: projects/aipet/pnpm-lock.yaml
+    - run: pnpm install --frozen-lockfile --filter client
+    - run: pnpm --filter client test
+    - run: pnpm --filter client build
+  # One job, so there is one approval. Uses production credentials.
+  deploy:
+    needs: [ server, client ]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-aipet
+      cancel-in-progress: false
+    env:
+      IMAGE: ${{ vars.AWS_ACCOUNT }}.dkr.ecr.us-east-1.amazonaws.com/aipet-server
+      # From `terraform output` in infra/tf/aws/environment
+      CLIENT_BUCKET: aipet-client
+      CLIENT_DISTRIBUTION: E16XVP3NPLFZIW
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    # First, so that an expired login stops the deploy before anything changes
+    - name: Log in to the cluster
+      env:
+        KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      run: |
+        mkdir -p ~/.kube
+        (umask 077 && base64 -d <<< "$KUBE_CONFIG" > ~/.kube/config)
+        kubectl get deployment aipet-server
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: us-east-1
+    - name: Log in to ECR
+      uses: aws-actions/amazon-ecr-login@v2
+    - name: Set up QEMU, to build for the Raspberry Pis
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: arm64
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+    - name: Build and push the server
+      uses: docker/build-push-action@v5
+      with:
+        context: projects/aipet
+        file: projects/aipet/apps/server/Dockerfile
+        platforms: linux/amd64,linux/arm64
+        push: true
+        tags: |
+          ${{ env.IMAGE }}:${{ github.sha }}
+          ${{ env.IMAGE }}:latest
+        cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+        cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
+    - name: Update the server's secrets
+      env:
+        AIPET_ANTHROPIC_API_KEY: ${{ secrets.AIPET_ANTHROPIC_API_KEY }}
+        AIPET_LLM_URL: ${{ secrets.AIPET_LLM_URL }}
+        AIPET_LLM_INFER_PATH: ${{ secrets.AIPET_LLM_INFER_PATH }}
+        AIPET_AUTH0_DOMAIN: ${{ secrets.AIPET_AUTH0_DOMAIN }}
+        AIPET_AUTH0_M2M_CLIENT_ID: ${{ secrets.AIPET_AUTH0_M2M_CLIENT_ID }}
+        AIPET_AUTH0_M2M_CLIENT_SECRET: ${{ secrets.AIPET_AUTH0_M2M_CLIENT_SECRET }}
+        AIPET_AUTH0_M2M_AUDIENCE: ${{ secrets.AIPET_AUTH0_M2M_AUDIENCE }}
+      run: |
+        ../raspberry_kube/scripts/app-secret.sh to-cluster aipet-server-secrets AIPET \
+          anthropic-api-key aipet-llm-url aipet-llm-infer-path auth0-domain \
+          auth0-m2m-client-id auth0-m2m-client-secret auth0-m2m-audience
+    - name: Deploy the server
+      run: |
+        version=$(kubectl get secret aipet-server-secrets -o jsonpath='{.metadata.resourceVersion}')
+        sed -i "s|<IMAGE>|$IMAGE:$GITHUB_SHA|; s|<SECRET_VERSION>|$version|" infra/k3s/app/deployment.yaml
+        kubectl apply -f infra/k3s/app
+        kubectl rollout status deployment/aipet-server --timeout=300s
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        package_json_file: projects/aipet/package.json
+    - name: Setup node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20
+    - name: Build the client
+      env:
+        VITE_SERVER_URL: https://aipet-api-v2.jwnwilson.co.uk
+      run: |
+        pnpm install --frozen-lockfile --filter client
+        pnpm --filter client build
+    - name: Deploy the client
+      run: |
+        aws s3 sync apps/client/dist "s3://$CLIENT_BUCKET" --delete \
+          --cache-control "public,max-age=31536000,immutable" --exclude "*.html"
+        aws s3 sync apps/client/dist "s3://$CLIENT_BUCKET" --delete \
+          --cache-control "no-cache" --include "*.html"
+        aws cloudfront create-invalidation --distribution-id "$CLIENT_DISTRIBUTION" --paths "/*"

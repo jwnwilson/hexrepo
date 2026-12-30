@@ -25,3 +25,14 @@ regexes = [
   '''^\s*SESSION_SECRET=b01282a3-36a5-4d90-b681-5c61402f3207\s*$''',
 ]
 paths = ['''projects/(aipet_be|fastapi_admin|job_finder_9000)/env/(docker|local|bastion)\.env$''']
+
+[[allowlists]]
+description = "Names of quests in the game, not keys"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+regexes = [
+  '''^\s*key: "LH_DANGEROUS_ERRANDS_01", // unique id\s*$''',
+  '''^\s*key: "LH_DANGEROUS_ERRANDS_03", // unique id\s*$''',
+]
+paths = ['''projects/aipet/apps/server/src/data/QuestsDB\.ts$''']
