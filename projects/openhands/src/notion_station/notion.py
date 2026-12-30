@@ -111,10 +111,14 @@ class Board:
             },
             "sorts": [{"timestamp": "created_time", "direction": "ascending"}],
         }
+        # Notion only gives the title unless asked for more
+        columns = {"filter_properties": ["title", STATUS, CONVERSATION]}
         cursor: dict[str, str] = {}
         while True:
             body = {**query, **cursor}
-            found = self._call("POST", f"{self._source}/query", json=body)
+            found = self._call(
+                "POST", f"{self._source}/query", params=columns, json=body
+            )
             yield from found["results"]
             if not found["has_more"]:
                 return
