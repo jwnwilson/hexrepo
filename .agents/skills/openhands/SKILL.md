@@ -9,7 +9,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 
 - **Working on Pi Roam?** Read [pi-roam.md](references/pi-roam.md) as well as this page.
 - **Touching the cluster?** Use the `k3s` skill too. Its rules apply.
-- **Running inside OpenHands?** You can't deploy or reach the cluster. Open a pull request for the owner to deploy.
+- **Running inside OpenHands?** You can't deploy. On the cluster you can read it with `kubectl`: see the `k3s` skill. Open a pull request for the owner to deploy.
 
 ## Two separate installs
 
@@ -33,6 +33,7 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | Container in `canvas-0` | Purpose |
 |---|---|
 | `guard` | Runs first. Holds the pod back until the network block works |
+| `kubectl` | Runs second. Downloads `kubectl` for the agent, and checks it |
 | `canvas` | OpenHands, the agent itself, and the sandboxes it starts on ports 8101 to 8103 |
 | `docker` | Rootless Docker for the agent's builds and tests |
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
@@ -43,9 +44,10 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 The agent runs code it wrote itself, so these limit what a mistake or a malicious instruction can do. If one is in the way, explain the problem to the owner. Don't weaken it to make something work.
 
 - `hostUsers: false` stays on the `canvas` pod. The `docker` container is privileged, which is only safe with it.
-- No container in that pod runs as root, or gets a Kubernetes service account token.
+- No container in that pod runs as root. Only `canvas` gets a Kubernetes login, as the service account `agent`.
+- That account only reads, and never secrets or `pi-roam`. What it may do is in `projects/raspberry_kube/infra/agent-access`, and `tests/test_agent_access.py` checks it.
 - The GitHub App's key, the Notion settings and the login secrets are never mounted in `canvas` or `docker`.
-- The network policies block the home network, other pods and the Kubernetes API.
+- The network policies block the home network and other pods. The one exception is the Kubernetes API's own port.
 - The sandboxes' login (`sandbox.yaml`) reaches only ports 8101 to 8103, never OpenHands, and has its own cookie secret.
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
 - Images are pinned by version and digest.
@@ -80,7 +82,8 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 
 | Problem | Likely cause |
 |---|---|
-| `canvas-0` stays at `Init:0/1` | `guard` waits until GitHub answers and the home network doesn't. Check `kubectl get networkpolicy -n openhands`, then the internet and DNS. It retries by itself |
+| `canvas-0` stays at `Init:0/2` | `guard` waits until GitHub answers and the home network doesn't. Check `kubectl get networkpolicy -n openhands`, then the internet and DNS. It retries by itself |
+| `canvas-0` stays at `Init:1/2` | It can't download `kubectl` from `dl.k8s.io`. Run `kubectl logs -n openhands canvas-0 -c kubectl`. It retries by itself |
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |

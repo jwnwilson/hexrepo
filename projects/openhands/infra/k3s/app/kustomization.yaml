@@ -63,6 +63,9 @@ configMapGenerator:
       - ../../host/gh
       - ../../host/git-credential-harness
       - ../../host/gitconfig
+  - name: install-kubectl
+    files:
+      - install-kubectl.sh
   - name: docker-ids
     files:
       - ids/passwd

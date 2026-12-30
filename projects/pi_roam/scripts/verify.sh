@@ -11,16 +11,10 @@ ui_host=$(./scripts/setting.sh UI_HOST) || exit 1
 failures=0
 
 # Looked up, because this repo is public
-address_of() { # node selector...
-  kubectl get nodes "$@" -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' |
-    cut -d ' ' -f 1
-}
-node_address=$(address_of -l "kubernetes.io/hostname=$NODE")
-control_plane=$(address_of -l node-role.kubernetes.io/control-plane)
-cluster_api=$(kubectl get service kubernetes -n default -o jsonpath='{.spec.clusterIP}')
-for address in "$node_address" "$control_plane" "$cluster_api"; do
-  [[ "$address" =~ ^[0-9.]+$ ]] || { echo "Can't look up the cluster's addresses" >&2; exit 1; }
-done
+node_address=$(kubectl get node "$NODE" \
+  -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' | cut -d ' ' -f 1)
+kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh) || exit 1
+[[ "$node_address" =~ ^[0-9.]+$ ]] || { echo "Can't look up $NODE's address" >&2; exit 1; }
 router=${node_address%.*}.1
 
 check() { # description, command...
@@ -87,7 +81,13 @@ check "agent has its own Docker" in_pod roam "docker info"
 check "Docker sees the agent's projects" in_pod roam \
   "f=\$(mktemp -p ~/projects) && docker run --rm -v ~/projects:/p $PROBE_IMAGE test -f /p/\$(basename \$f); r=\$?; rm -f \$f; exit \$r"
 check "agent cannot see the GitHub App's key" in_pod roam "! ls /etc/harness"
-check "agent has no Kubernetes login" in_pod roam "! ls /var/run/secrets/kubernetes.io"
+check "agent can sign in to Kubernetes" in_pod roam \
+  "kubectl auth whoami | grep -q system:serviceaccount:$NAMESPACE:agent"
+check "agent cannot read Kubernetes secrets" in_pod roam \
+  "test \"\$(kubectl auth can-i get secrets -n $NAMESPACE)\" = no"
+for name in docker github-token; do
+  check "$name has no Kubernetes login" in_pod "$name" "! ls /var/run/secrets/kubernetes.io"
+done
 check "agent is not root" in_pod roam "test \$(id -u) = 10001"
 check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"
@@ -95,7 +95,8 @@ check "agent's Docker cannot change the node" as_docker_root \
   "! ( : >> /proc/sys/kernel/panic ) 2> /dev/null"
 check "agent cannot reach the router" is_blocked "$router" 80
 check "agent cannot reach the node's SSH" is_blocked "$node_address" 22
-check "agent cannot reach the Kubernetes API" is_blocked "$control_plane" 6443
-check "agent cannot reach the API inside the cluster" is_blocked "$cluster_api" 443
+check "agent cannot reach the node's kubelet" is_blocked "$node_address" 10250
+check "agent cannot reach the control plane's SSH" is_blocked "$kubernetes_api" 22
+check "agent cannot reach the control plane's kubelet" is_blocked "$kubernetes_api" 10250
 
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }

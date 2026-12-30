@@ -24,6 +24,8 @@ if ! kubectl get node "$NODE" > /dev/null; then
   exit 1
 fi
 
+kubernetes_api=$(./scripts/kubernetes-api-address.sh)
+
 save_secret() { # name, source...
   kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
     kubectl apply -f -
@@ -47,7 +49,7 @@ if [[ -f "$secrets/notion.env" ]]; then
 else
   kubectl delete secret notion -n "$NAMESPACE" --ignore-not-found
 fi
-kubectl apply -f - < "$staging/app.yaml"
+sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 
 # Pods only read these secrets when they start
 if [[ "$saved" == *configured* ]]; then

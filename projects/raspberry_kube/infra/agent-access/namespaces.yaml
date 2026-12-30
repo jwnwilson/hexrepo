@@ -1,0 +1,56 @@
+# One for each namespace the agents may read. Kubernetes' own "view" role covers
+# workloads, logs and settings, but no secrets.
+#
+# Never add pi-roam: its logs can hold a link that signs in as the owner. Leave
+# out cattle-* and fleet-* too, because Rancher controls the cluster from there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-view
+  namespace: cert-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - {kind: ServiceAccount, name: agent, namespace: openhands}
+  - {kind: ServiceAccount, name: agent, namespace: pi-roam}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-view
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - {kind: ServiceAccount, name: agent, namespace: openhands}
+  - {kind: ServiceAccount, name: agent, namespace: pi-roam}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-view
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - {kind: ServiceAccount, name: agent, namespace: openhands}
+  - {kind: ServiceAccount, name: agent, namespace: pi-roam}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-view
+  namespace: openhands
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - {kind: ServiceAccount, name: agent, namespace: openhands}
+  - {kind: ServiceAccount, name: agent, namespace: pi-roam}

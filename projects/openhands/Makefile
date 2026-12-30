@@ -31,7 +31,7 @@ lint:
 	uv run --frozen ruff format --check .
 	uv run --frozen mypy src tests
 	shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness \
-		infra/k3s/app/notion-station.sh
+		infra/k3s/app/*.sh ../raspberry_kube/scripts/*.sh
 
 # Whether a release of OpenHands still has what our App relies on
 check-canvas:

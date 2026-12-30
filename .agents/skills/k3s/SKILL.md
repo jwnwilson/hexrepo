@@ -7,7 +7,7 @@ description: Use when working with the home Kubernetes (K3s, k3, Rancher) cluste
 
 K3s on machines at the owner's home, managed with Rancher. The `kubectl` context is `local`.
 
-**Inside OpenHands or Pi Roam you have no cluster access, on purpose.** Don't look for credentials or a way round the network block. Change the files, open a pull request, and say in it what the owner must run.
+**Inside OpenHands or Pi Roam on this cluster, `kubectl` can read but not change anything.** It works without setup, and sees nodes and the namespaces in [agent-access](../../../projects/raspberry_kube/infra/agent-access/namespaces.yaml). Secrets, `pi-roam` and Rancher's namespaces are refused on purpose. Don't look for other credentials or a way round a refusal. To change something, change the files, open a pull request, and say in it what the owner must run. If everything is refused, the owner has switched the access off.
 
 ## Rules
 

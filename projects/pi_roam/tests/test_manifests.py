@@ -124,13 +124,26 @@ def test_nothing_runs_as_root(manifests: list[Manifest]) -> None:
             assert item["securityContext"]["runAsUser"] >= 1000, item["name"]
 
 
-def test_pods_get_nothing_from_the_host_or_kubernetes(
+def test_pods_get_nothing_from_the_host(
     manifests: list[Manifest],
 ) -> None:
     for pod in pod_specs(manifests):
         assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod)
         assert not any("hostPath" in volume for volume in pod["volumes"])
+
+
+def test_only_the_agent_gets_the_kubernetes_login(
+    manifests: list[Manifest], roam: Manifest
+) -> None:
+    for pod in pod_specs(manifests):
         assert pod["automountServiceAccountToken"] is False
+        logins = {v["name"] for v in pod["volumes"] if "projected" in v}
+        holders = {
+            c["name"]
+            for c in containers(pod)
+            if logins & {name for name, _ in mounts(c).values()}
+        }
+        assert holders == ({"roam"} if pod == roam else set())
 
 
 def test_every_container_has_limits(manifests: list[Manifest]) -> None:
@@ -144,8 +157,8 @@ def test_guard_runs_first(roam: Manifest) -> None:
     script = guard["command"][-1]
 
     assert guard["name"] == "guard"
-    assert '! nc -z -w 2 "$KUBERNETES_SERVICE_HOST" 443' in script
     assert '! nc -z -w 2 "$NODE_ADDRESS" 22' in script
+    assert '! nc -z -w 2 "$NODE_ADDRESS" 10250' in script
 
 
 def test_pi_roam_keeps_the_images_init(roam: Manifest) -> None:
@@ -235,13 +248,19 @@ def test_only_the_login_can_reach_pi_roam(manifests: list[Manifest]) -> None:
     ]
 
 
-def test_agent_cannot_reach_private_networks(manifests: list[Manifest]) -> None:
-    dns, internet = find(manifests, "NetworkPolicy", "roam")["spec"]["egress"]
+def test_agent_only_reaches_the_kubernetes_api_on_private_networks(
+    manifests: list[Manifest],
+) -> None:
+    policy = find(manifests, "NetworkPolicy", "roam")["spec"]
+    dns, internet, kubernetes = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
     assert destination["ipBlock"]["cidr"] == "0.0.0.0/0"
     assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+    (api,) = kubernetes["to"]
+    assert api == {"ipBlock": {"cidr": "KUBERNETES_API/32"}}
+    assert kubernetes["ports"] == [{"port": 6443, "protocol": "TCP"}]
 
 
 def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:
