@@ -26,6 +26,7 @@ check() { # description, command...
 
 status_of() { curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$ui_host$1"; }
 needs_login() { [[ $(status_of "$1") =~ ^(302|401|403)$ ]]; }
+url_needs_login() { [[ $(curl -s -o /dev/null -m 15 -w '%{http_code}' "$1") =~ ^(302|401|403)$ ]]; }
 # Commands run inside the pod, negations included, so a lost connection fails
 in_pod() { # container, script
   kubectl exec -n "$NAMESPACE" canvas-0 -c "$1" -- sh -c "$2"
@@ -42,7 +43,8 @@ is_blocked() { # address:port. GitHub first, to prove the network itself works
 others_cannot_reach_openhands() {
   kubectl exec -n default deploy/ingress-nginx-controller -- sh -c \
     "curl -fsS -m 5 http://login.$NAMESPACE:4180/ping &&
-      { curl -s -m 5 http://canvas.$NAMESPACE:8000/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
+      { curl -s -m 5 http://canvas.$NAMESPACE:8000/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; } &&
+      { curl -s -m 5 http://sandbox.$NAMESPACE:8101/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
 }
 
 # After a first install, the certificate can need a few minutes
@@ -56,11 +58,16 @@ for path in / /api/settings /api/automation/v1 /vscode/ /sockets; do
   check "$path needs login" needs_login "$path"
 done
 
+for number in 1 2 3; do
+  sandbox=https://sandbox-$number.${ui_host#*.}/
+  check "$sandbox needs login" url_needs_login "$sandbox"
+done
+
 check "OpenHands accepts its public name" in_pod canvas \
   "curl -fsS -o /dev/null -H 'Host: $ui_host' http://127.0.0.1:8000/"
 check "OpenHands still needs its own key" in_pod canvas \
   "test \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: $ui_host' http://127.0.0.1:8000/api/settings) = 401"
-check "other pods cannot reach OpenHands" others_cannot_reach_openhands
+check "other pods cannot reach OpenHands or a sandbox" others_cannot_reach_openhands
 
 check "agent has a GitHub token" in_pod canvas "test -s /run/harness/github-token"
 check "agent has its own Docker" in_pod canvas "docker info"

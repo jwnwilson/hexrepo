@@ -68,6 +68,9 @@ spec:
             - {name: CLAUDE_CONFIG_DIR, value: /home/openhands/.claude}
             # In seconds. The weekly skills review needs more than the default 30 minutes
             - {name: AUTOMATION_MAX_RUN_DURATION, value: "3600"}
+            # Lead to ports 8101 to 8103 here, through the login in sandbox.yaml
+            - name: SANDBOX_URLS
+              value: https://sandbox-1.jwnwilson.co.uk,https://sandbox-2.jwnwilson.co.uk,https://sandbox-3.jwnwilson.co.uk
             # Without this second name, the API answers without the key
             - name: OH_SESSION_API_KEYS_0
               valueFrom:
