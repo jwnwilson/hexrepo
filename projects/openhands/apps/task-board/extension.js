@@ -2784,8 +2784,9 @@ var ATTRIBUTES = String.raw`(?:\s(?:"[^"]*"|[^"<>])*)?`;
 var opening = (names) => new RegExp(String.raw`^<(${names.join("|")})(${ATTRIBUTES})>`);
 var IS_INLINE = opening(INLINE);
 var IS_BLOCK = opening(BLOCK);
-var NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*(?:\n|(<(?:${BLOCK.join("|")})[\s/>]))`);
+var NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*(?:\n|(<(?:${BLOCK.join("|")})[\s/>]))`, "g");
 var MAX_DEPTH = 50;
+var MAX_FALSE_STARTS = 20;
 var ESCAPED = String.raw`\\[\s\S]`;
 var FENCED = String.raw`(\x60{3,})[\s\S]*?\1`;
 var TICKED = String.raw`(?<!\x60)(\x60{1,2})(?!\x60)[^\n]*?[^\x60\n]\2(?!\x60)`;
@@ -2835,13 +2836,19 @@ var inline = {
     return { type: "notion", ...tag, tokens: tag.body ? tokens : [] };
   }
 };
+function nextBlock(source) {
+  let tries = 0;
+  for (const { 0: found, 1: start, index } of source.matchAll(NEXT_BLOCK)) {
+    tries += 1;
+    if (!start || tries > MAX_FALSE_STARTS) return void 0;
+    if (tagAt(source.slice(index + found.length - start.length), IS_BLOCK)) return index;
+  }
+  return void 0;
+}
 var block = {
   name: "notionBlock",
   level: "block",
-  start: (source) => {
-    const found = NEXT_BLOCK.exec(source);
-    return found?.[1] ? found.index : void 0;
-  },
+  start: nextBlock,
   tokenizer(source) {
     const margin = /^[ \t]*/.exec(source)[0];
     const tag = tagAt(source.slice(margin.length), IS_BLOCK);

@@ -64,8 +64,8 @@ test("draws Notion's dates", async () => {
   assert.match(prose.textContent, /15.* to .*16.* 09:30/);
 });
 
-for (const text of ["<callout>".repeat(8_000), "<code>".repeat(8_000), '<b x="'.repeat(8_000), "<b>".repeat(30_000) + "</b>", "<callout>\n".repeat(10_000) + "</callout>"]) {
-  test(`odd tags don't hold up the page: ${text.slice(0, 12)}`, async () => {
+for (const text of ["<callout>".repeat(8_000), "<code>".repeat(8_000), '<b x="'.repeat(8_000), "<b>".repeat(30_000) + "</b>", "<callout>\n".repeat(10_000) + "</callout>", "<h1>x\n<h2>y\n<toggle>\n".repeat(2_000)]) {
+  test(`odd tags don't hold up the page: ${JSON.stringify(text.slice(0, 12))}`, async () => {
     const from = performance.now();
     await drawn(text);
     assert.ok(performance.now() - from < 2_000);

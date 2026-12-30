@@ -14,9 +14,11 @@ const opening = (names) => new RegExp(String.raw`^<(${names.join("|")})(${ATTRIB
 const IS_INLINE = opening(INLINE);
 const IS_BLOCK = opening(BLOCK);
 // Looks no further than the end of the paragraph, which an empty line is
-const NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*(?:\n|(<(?:${BLOCK.join("|")})[\s/>]))`);
+const NEXT_BLOCK = new RegExp(String.raw`\n[ \t]*(?:\n|(<(?:${BLOCK.join("|")})[\s/>]))`, "g");
 
-const MAX_DEPTH = 50; // Of one tag inside itself, or odd text could hold up the page for a minute
+// Without these limits, odd text could hold up the page for a minute
+const MAX_DEPTH = 50; // Of one tag inside itself
+const MAX_FALSE_STARTS = 20; // In one paragraph
 const ESCAPED = String.raw`\\[\s\S]`;
 const FENCED = String.raw`(\x60{3,})[\s\S]*?\1`;
 const TICKED = String.raw`(?<!\x60)(\x60{1,2})(?!\x60)[^\n]*?[^\x60\n]\2(?!\x60)`;
@@ -77,13 +79,21 @@ const inline = {
   },
 };
 
+/** Where a paragraph stops for a block. One that never ends is part of the paragraph. */
+function nextBlock(source) {
+  let tries = 0;
+  for (const { 0: found, 1: start, index } of source.matchAll(NEXT_BLOCK)) {
+    tries += 1;
+    if (!start || tries > MAX_FALSE_STARTS) return undefined;
+    if (tagAt(source.slice(index + found.length - start.length), IS_BLOCK)) return index;
+  }
+  return undefined;
+}
+
 const block = {
   name: "notionBlock",
   level: "block",
-  start: (source) => {
-    const found = NEXT_BLOCK.exec(source);
-    return found?.[1] ? found.index : undefined;
-  },
+  start: nextBlock,
   tokenizer(source) {
     const margin = /^[ \t]*/.exec(source)[0];
     const tag = tagAt(source.slice(margin.length), IS_BLOCK);
