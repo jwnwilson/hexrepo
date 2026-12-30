@@ -1,7 +1,6 @@
-"""Lists what CI must test, deploy and validate for a change.
+"""Lists what CI must test and validate for a change.
 
 Usage, from the root of the repo: python3 tools/ci/changed_targets.py HEAD^1 HEAD
-For a manual deploy, which doesn't need a change: changed_targets.py --deployed
 Prints one `name=<JSON list>` line per list, ready for $GITHUB_OUTPUT.
 Uses only the standard library, so CI needn't install anything to run it.
 """
@@ -14,12 +13,10 @@ from pathlib import Path
 
 # job_finder_9000 is left out: it isn't deployed, and its own tests fail
 PROJECTS = ("projects/monitor", "projects/fastapi_admin", "projects/aipet_be")
-# The owner disabled monitor and fastapi_admin, so CI tests them but never deploys them
-DEPLOYED_PROJECTS = ("projects/aipet_be",)
 # libs/cache and libs/search have never been in CI
 TESTED_LIBS = ("libs/api", "libs/cloud", "libs/db", "libs/log", "libs/task")
 
-# A change here can break any test, but gives no reason to deploy
+# A change here can break any test
 SHARED_BY_TESTS = (
     ".github/actions/",
     ".github/workflows/be_projects.yaml",
@@ -99,23 +96,11 @@ def find_targets(root: Path, changed: list[str]) -> dict[str, list[str]]:
         "test_projects": list(PROJECTS)
         if test_everything
         else affected(root, PROJECTS, changed),
-        "deploy_projects": affected(root, DEPLOYED_PROJECTS, changed),
         "test_libs": list(TESTED_LIBS)
         if test_everything
         else affected(root, TESTED_LIBS, changed),
         "changed_libs": [lib for lib in TESTED_LIBS if has_changes(lib, changed)],
         "terraform_roots": terraform_roots(root, changed),
-    }
-
-
-def deployed_targets() -> dict[str, list[str]]:
-    """Every project CI deploys, whether or not it changed."""
-    return {
-        "test_projects": list(DEPLOYED_PROJECTS),
-        "deploy_projects": list(DEPLOYED_PROJECTS),
-        "test_libs": [],
-        "changed_libs": [],
-        "terraform_roots": [],
     }
 
 
@@ -128,12 +113,9 @@ def changed_files(base: str, head: str) -> list[str]:
 
 def main() -> None:
     arguments = sys.argv[1:]
-    if arguments == ["--deployed"]:
-        targets = deployed_targets()
-    elif len(arguments) == 2:
-        targets = find_targets(Path.cwd(), changed_files(*arguments))
-    else:
-        sys.exit("Usage: changed_targets.py <base commit> <head commit> | --deployed")
+    if len(arguments) != 2:
+        sys.exit("Usage: changed_targets.py <base commit> <head commit>")
+    targets = find_targets(Path.cwd(), changed_files(*arguments))
     for name, folders in targets.items():
         print(f"{name}={json.dumps(folders)}")
 
