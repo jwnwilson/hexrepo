@@ -38,8 +38,20 @@ in_pod() { # container, script
 as_docker_root() {
   in_pod canvas "docker run --rm --privileged --pid=host --network=host $PROBE_IMAGE sh -c '$1'"
 }
-is_blocked() { # address:port. GitHub first, to prove the network itself works
-  as_docker_root "nc -z -w 5 api.github.com 443 && ! nc -z -w 5 ${1%:*} ${1#*:}"
+# GitHub first, to prove the network itself works. Each outcome has its own exit
+# code, so a network blip doesn't look like a hole in the block.
+NO_NETWORK=3
+REACHED=4
+check_blocked() { # name, address:port
+  as_docker_root "nc -z -w 5 api.github.com 443 || exit $NO_NETWORK
+    nc -z -w 5 ${2%:*} ${2#*:} && exit $REACHED; exit 0" > /dev/null 2>&1
+  case $? in
+    0) echo "ok    agent cannot reach $1"; return ;;
+    "$REACHED") echo "FAIL  agent reached $1, which should be blocked" ;;
+    "$NO_NETWORK") echo "FAIL  could not check $1: GitHub did not answer, so the network may be down. Run again" ;;
+    *) echo "FAIL  could not check $1: kubectl or Docker failed" ;;
+  esac
+  failures=$((failures + 1))
 }
 # In curl, 7 is "refused" and 28 is "timed out". Reaching the login first proves
 # that the network itself works.
@@ -97,13 +109,13 @@ check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"
 check "agent's Docker cannot change the node" as_docker_root \
   "! ( : >> /proc/sys/kernel/panic ) 2> /dev/null"
-check "agent's containers cannot load the page with the key" is_blocked "$pod_address:8000"
-check "nor through its service" is_blocked "$service_address:8000"
-check "agent cannot reach the router" is_blocked "${node_address%.*}.1:80"
-check "agent cannot reach the node's SSH" is_blocked "$node_address:22"
-check "agent cannot reach the node's kubelet" is_blocked "$node_address:10250"
-check "agent cannot reach the control plane's SSH" is_blocked "$kubernetes_api:22"
-check "agent cannot reach the control plane's kubelet" is_blocked "$kubernetes_api:10250"
+check_blocked "the page with the key" "$pod_address:8000"
+check_blocked "that page through its service" "$service_address:8000"
+check_blocked "the router" "${node_address%.*}.1:80"
+check_blocked "the node's SSH" "$node_address:22"
+check_blocked "the node's kubelet" "$node_address:10250"
+check_blocked "the control plane's SSH" "$kubernetes_api:22"
+check_blocked "the control plane's kubelet" "$kubernetes_api:10250"
 
 # Running first, or "cannot reach" would prove nothing
 check "task board is running" kubectl rollout status -n "$NAMESPACE" deployment/board --timeout=10s
@@ -111,6 +123,6 @@ check "task board can read its Notion settings" kubectl exec -n "$NAMESPACE" dep
   sh -c "! test -e /etc/notion/NOTION_TOKEN || test -r /etc/notion/NOTION_TOKEN"
 check "task board can save the chosen view" kubectl exec -n "$NAMESPACE" deploy/board -- test -w /var/lib/notion-view
 board_address=$(kubectl get service board -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
-check "agent cannot reach the task board" is_blocked "$board_address:8010"
+check_blocked "the task board" "$board_address:8010"
 
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }
