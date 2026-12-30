@@ -269,6 +269,14 @@ def test_a_board_that_does_not_start_does_not_fail_the_deploy(cluster: Path) -> 
     assert "harness.weekly_review" in calls(cluster)
 
 
+def test_a_board_that_does_not_start_does_not_fail_the_deploy(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh", BOARD_EXIT="1")
+
+    assert result.returncode == 0
+    assert "The task board did not start" in result.stderr
+    assert "harness.weekly_review" in calls(cluster)
+
+
 def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
     saved = "metadata:\n  name: notion\n"
     run(cluster, "k3s-deploy.sh")
