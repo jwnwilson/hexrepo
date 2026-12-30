@@ -43,7 +43,7 @@ Libraries never import from `projects/`. They depend on each other as `api -> db
 
 **Django Ninja** (`aipet_be`, `job_finder_9000`). Under `src/apps/<app>`: `controllers/` (HTTP only) -> `services/` -> `domain/`, with `models/` and `migrations/`. External clients go in `src/adaptor/`. Register controllers in `src/main/api.py`.
 
-Others: `aipet_fe` is React, Vite and Babylon.js. `aipet` is a newer, separate game: a pnpm workspace with a Colyseus server on K3s and a Babylon.js client, and its own workflow. `openhands`, `pi_roam` and `raspberry_kube` have their own skills. `job_finder_9000` isn't deployed or in CI, and its tests fail.
+Others: `aipet_fe` is React, Vite and Babylon.js. `aipet` is a newer, separate game: a pnpm workspace with a Colyseus server on K3s and a Babylon.js client, and its own workflow. `llm_training_service` trains and serves models: FastAPI, Temporal and a React UI, with `domain`, `adapters` and `interactors` directly under `src`, and two workflows of its own. `openhands`, `pi_roam` and `raspberry_kube` have their own skills. `job_finder_9000` isn't deployed or in CI, and its tests fail.
 
 ### Add a CRUD resource to a FastAPI project
 
@@ -131,6 +131,7 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 | `*.tf` | `terraform validate` on that folder, or all of them for a shared module |
 | `projects/aipet_fe` | Build only. It has no tests |
 | `projects/aipet` | Server and client tests and builds |
+| `projects/llm_training_service` | Unit and integration tests, or only the UI's tests for a change in `ui`. A deploy of the service trains models on rented GPUs |
 | `tools/hextech`, `templates` | The CLI and template tests |
 | `tools/ci`, `.github/actions`, `tools/bash_scripts` | Everything that depends on them. Keep these in their own pull request, except when adding a project |
 | Docs and skills | Secret scan only |

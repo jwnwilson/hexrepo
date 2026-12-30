@@ -1,0 +1,177 @@
+name: LLM Training Service Test & Deploy
+
+# The web UI has its own workflow, because this deploy trains real models to
+# test itself, which takes half an hour and rents GPUs
+on:
+  # Deploys main even if nothing changed, for example to use a new GitHub secret.
+  # Still waits for approval. On any other branch it only runs the tests.
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: &paths
+      - projects/llm_training_service/**
+      - '!projects/llm_training_service/ui/**'
+      - '!projects/llm_training_service/**/*.md'
+      - '!projects/llm_training_service/infra/tf/**'
+      - .github/workflows/llm_training_service.yaml
+  pull_request:
+    branches: [ main ]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  # Each run on main gets its own group, so a deploy is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: projects/llm_training_service
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+        cache-dependency-glob: projects/llm_training_service/uv.lock
+    - run: uv sync --frozen --extra dev --extra inference --extra training
+    - run: uv run --no-sync pytest tests/unit/ -v
+    - name: Check the scripts
+      run: shellcheck scripts/*.sh
+  # Skips the tests that need the real model, which are in the deploy job
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+        cache-dependency-glob: projects/llm_training_service/uv.lock
+        # Its own cache: a llama-cpp-python built for another runner's CPU crashes
+        cache-suffix: integration-native-off
+    - name: Install
+      run: CMAKE_ARGS="-DGGML_NATIVE=OFF" uv sync --frozen --extra dev --extra inference --extra training
+    - name: Cache llama.cpp
+      uses: actions/cache@v4
+      id: cache-llama
+      with:
+        path: projects/llm_training_service/llama.cpp
+        key: llama-cpp-${{ runner.os }}-${{ hashFiles('projects/llm_training_service/Makefile') }}
+    - name: Build llama.cpp
+      if: steps.cache-llama.outputs.cache-hit != 'true'
+      run: |
+        sudo apt-get install -y cmake build-essential
+        make setup-llama
+    - run: uv run --no-sync pytest tests/integration/ -v --timeout=120
+      timeout-minutes: 30
+  # One job, so there is one approval. Uses production credentials.
+  deploy:
+    needs: [ unit, integration ]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-llm-training-service
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write  # To use the AWS role
+    env:
+      REGISTRY: ${{ vars.AWS_ACCOUNT }}.dkr.ecr.us-east-1.amazonaws.com
+    steps:
+    - name: Free disk space for the PyTorch images
+      working-directory: /
+      run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    # First, so that an expired login stops the deploy before anything changes
+    - name: Log in to the cluster
+      env:
+        KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      run: |
+        mkdir -p ~/.kube
+        (umask 077 && base64 -d <<< "$KUBE_CONFIG" > ~/.kube/config)
+        kubectl get deployment llm-api temporal-worker
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT }}:role/llm-api-github-actions
+        aws-region: us-east-1
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+        cache-dependency-glob: projects/llm_training_service/uv.lock
+        cache-suffix: real-model
+    - name: Test with the real model
+      env:
+        AWS_S3_BUCKET: ${{ secrets.LLM_AWS_S3_BUCKET }}
+        LLM_API_TEST_MODEL_PATH: models/test_model.gguf
+      run: |
+        CMAKE_ARGS="-DGGML_NATIVE=OFF" uv sync --frozen --extra dev --extra inference
+        PYTHONPATH=src uv run --no-sync python -m interactors.cli.model.download_model \
+          --s3-key model/llm-test.gguf --dest "$LLM_API_TEST_MODEL_PATH"
+        uv run --no-sync pytest tests/integration/test_real_inference.py -v --timeout=120
+        rm -rf .venv models/test_model.gguf
+    - name: Log in to ECR
+      uses: aws-actions/amazon-ecr-login@v2
+    - name: Log in to ECR Public
+      uses: aws-actions/amazon-ecr-login@v2
+      with:
+        registry-type: public
+    - name: Set up QEMU, to build for the Raspberry Pis
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: arm64
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+    - name: Build and push the images
+      run: scripts/build-images.sh "$REGISTRY" "$GITHUB_SHA"
+    - name: Update the secrets
+      env:
+        LLM_AWS_S3_BUCKET: ${{ secrets.LLM_AWS_S3_BUCKET }}
+        LLM_AWS_ACCESS_KEY_ID: ${{ secrets.LLM_AWS_ACCESS_KEY_ID }}
+        LLM_AWS_SECRET_ACCESS_KEY: ${{ secrets.LLM_AWS_SECRET_ACCESS_KEY }}
+        LLM_KAGGLE_USERNAME: ${{ secrets.LLM_KAGGLE_USERNAME }}
+        LLM_KAGGLE_KEY: ${{ secrets.LLM_KAGGLE_KEY }}
+        LLM_KAGGLE_AWS_ACCESS_KEY_ID: ${{ secrets.LLM_KAGGLE_AWS_ACCESS_KEY_ID }}
+        LLM_KAGGLE_AWS_SECRET_ACCESS_KEY: ${{ secrets.LLM_KAGGLE_AWS_SECRET_ACCESS_KEY }}
+        LLM_RUNPOD_API_KEY: ${{ secrets.LLM_RUNPOD_API_KEY }}
+        LLM_VAST_API_KEY: ${{ secrets.LLM_VAST_API_KEY }}
+        LLM_CORS_ORIGINS: ${{ secrets.LLM_CORS_ORIGINS }}
+        LLM_AUTH0_DOMAIN: ${{ secrets.LLM_AUTH0_DOMAIN }}
+        LLM_AUTH0_AUDIENCE: ${{ secrets.LLM_AUTH0_AUDIENCE }}
+        LLM_AUTH0_CLIENT_ID: ${{ secrets.LLM_AUTH0_CLIENT_ID }}
+        LLM_AUTH0_MGMT_CLIENT_ID: ${{ secrets.LLM_AUTH0_MGMT_CLIENT_ID }}
+        LLM_AUTH0_MGMT_CLIENT_SECRET: ${{ secrets.LLM_AUTH0_MGMT_CLIENT_SECRET }}
+        LLM_POSTGRES_USER: ${{ secrets.LLM_POSTGRES_USER }}
+        LLM_POSTGRES_PASSWORD: ${{ secrets.LLM_POSTGRES_PASSWORD }}
+        LLM_POSTGRES_DB: ${{ secrets.LLM_POSTGRES_DB }}
+        LLM_DATABASE_URL: ${{ secrets.LLM_DATABASE_URL }}
+      run: |
+        ../raspberry_kube/scripts/app-secret.sh to-cluster llm-api-secrets LLM \
+          aws-s3-bucket aws-access-key-id aws-secret-access-key \
+          kaggle-username kaggle-key kaggle-aws-access-key-id kaggle-aws-secret-access-key \
+          runpod-api-key vast-api-key cors-origins \
+          auth0-domain auth0-audience auth0-client-id auth0-mgmt-client-id auth0-mgmt-client-secret
+        ../raspberry_kube/scripts/app-secret.sh to-cluster llm-api-db-secret LLM \
+          postgres-user postgres-password postgres-db database-url
+    - name: Deploy
+      run: scripts/deploy.sh "$REGISTRY" "$GITHUB_SHA"
+    - name: Train and use a small model on each backend
+      env:
+        API_URL: https://llm-api.jwnwilson.co.uk
+        AUTH0_DOMAIN: ${{ secrets.LLM_AUTH0_DOMAIN }}
+        AUTH0_MGMT_CLIENT_ID: ${{ secrets.LLM_AUTH0_MGMT_CLIENT_ID }}
+        AUTH0_MGMT_CLIENT_SECRET: ${{ secrets.LLM_AUTH0_MGMT_CLIENT_SECRET }}
+        AUTH0_AUDIENCE: ${{ secrets.LLM_AUTH0_AUDIENCE }}
+      run: uv run --no-project --with httpx python scripts/smoke_test_all.py

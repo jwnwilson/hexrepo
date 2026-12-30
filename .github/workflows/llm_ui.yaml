@@ -1,0 +1,79 @@
+name: LLM UI Test & Deploy
+
+on:
+  # Deploys main even if nothing changed. Still waits for approval.
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: &paths
+      - projects/llm_training_service/ui/**
+      - .github/workflows/llm_ui.yaml
+  pull_request:
+    branches: [ main ]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  # Each run on main gets its own group, so a deploy is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: projects/llm_training_service/ui
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: projects/llm_training_service/ui/package-lock.json
+    - run: npm ci
+    - run: npm test -- --run
+    - run: npm run build
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-llm-ui
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write  # To use the AWS role
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Build
+      env:
+        VITE_API_URL: https://llm-api.jwnwilson.co.uk
+        VITE_AUTH0_DOMAIN: ${{ secrets.LLM_AUTH0_DOMAIN }}
+        VITE_AUTH0_CLIENT_ID: ${{ secrets.LLM_AUTH0_CLIENT_ID }}
+        VITE_AUTH0_AUDIENCE: ${{ secrets.LLM_AUTH0_AUDIENCE }}
+      run: |
+        : "${VITE_AUTH0_DOMAIN:?}" "${VITE_AUTH0_CLIENT_ID:?}" "${VITE_AUTH0_AUDIENCE:?}"
+        npm ci
+        npm run build
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT }}:role/llm-api-github-actions
+        aws-region: us-east-1
+    # The names come from `terraform output` in infra/tf/aws/environment
+    - name: Deploy
+      run: |
+        aws s3 sync dist s3://llm-api-ui --delete
+        aws cloudfront create-invalidation --distribution-id E3OABEP852BHUZ --paths "/*"

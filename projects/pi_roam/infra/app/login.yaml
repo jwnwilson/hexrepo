@@ -37,6 +37,8 @@ spec:
             - {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 10.42.0.0/16}
             - {name: OAUTH2_PROXY_PROVIDER, value: oidc}
             - {name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256}
+            # Without this, Auth0 lets someone who just logged out straight back in
+            - {name: OAUTH2_PROXY_PROMPT, value: login}
             - name: OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE
               value: /etc/oauth2-proxy/allowed-emails.txt
             - {name: OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL, value: "false"}

@@ -1,0 +1,133 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-api
+  labels:
+    app: llm-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: llm-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: llm-api
+      annotations:
+        # The deploy fills it in, so a changed secret restarts the pods
+        secret-version: "<SECRET_VERSION>"
+    spec:
+      imagePullSecrets:
+        - name: ecr-credentials
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      serviceAccountName: llm-api
+      containers:
+        - name: llm-api
+          image: <ECR_PROXY_IMAGE>
+          ports:
+            - containerPort: 8000
+          env:
+            # The proxy serves no model itself: trained models (SmolLM and Laya) run in
+            # per-instance pods behind /api/inferences/{id}/infer.
+            - name: INFERENCE_DISABLED
+              value: "true"
+            - name: K8S_MOCK
+              value: "false"
+            - name: K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: INFERENCE_WORKER_IMAGE
+              value: <ECR_INFERENCE_IMAGE>
+            - name: MODEL_PATH
+              value: /app/models/model.gguf
+            - name: MODEL_S3_KEY
+              value: models/test_model.gguf.gz
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: aws-s3-bucket
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: aws-access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: aws-secret-access-key
+            - name: CORS_ORIGINS
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: cors-origins
+            - name: AUTH0_DOMAIN
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: auth0-domain
+            - name: AUTH0_AUDIENCE
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: auth0-audience
+            - name: AUTH0_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: auth0-client-id
+            - name: AUTH0_MGMT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: auth0-mgmt-client-id
+            - name: AUTH0_MGMT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: auth0-mgmt-client-secret
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-db-secret
+                  key: database-url
+            - name: TEMPORAL_HOST
+              value: temporal:7233
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 30
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 30
+            failureThreshold: 10
