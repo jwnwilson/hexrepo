@@ -1,5 +1,5 @@
 name: 'Changed targets'
-description: 'Lists what to test, deploy and validate. Check out with fetch-depth: 2 first'
+description: 'Lists what to test, deploy and validate. A manual run selects every deployed project. Check out with fetch-depth: 2 first'
 outputs:
   test_projects:
     description: 'Projects to test, as a JSON list'
@@ -26,4 +26,7 @@ runs:
     - id: find
       name: Find changed targets
       shell: bash
-      run: python3 tools/ci/changed_targets.py HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
+      env:
+        RANGE: ${{ github.event_name == 'workflow_dispatch' && '--deployed' || 'HEAD^1 HEAD' }}
+      # RANGE is unquoted so that it splits into arguments
+      run: python3 tools/ci/changed_targets.py $RANGE | tee -a "$GITHUB_OUTPUT"
