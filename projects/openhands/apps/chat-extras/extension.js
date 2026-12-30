@@ -157,7 +157,8 @@ function followImages(host, id, getVersion, onReady) {
   let isStopped = false;
   // After a failure, wait for another message before asking again
   let failedAt = null;
-  let renewal = null;
+  let isRenewing = false;
+  const waiting = new Set();
   const retried = new WeakSet();
 
   // Sets the cookie that lets the page load files from a workspace
@@ -181,12 +182,13 @@ function followImages(host, id, getVersion, onReady) {
 
   const sync = () => {
     if (isStopped || isAsking) return;
+    if (waiting.size > 0 && countMessages() !== failedAt) renew();
     const images = [...document.querySelectorAll(`${AGENT_MESSAGE} img`)]
       .map((image) => ({ image, src: image.getAttribute("src") ?? "" }))
       .filter(({ src }) => mayNeedWorkspace(src));
     if (images.length === 0) return;
     if (workingDir === null) {
-      const messageCount = document.querySelectorAll(AGENT_MESSAGE).length;
+      const messageCount = countMessages();
       if (messageCount !== failedAt) ask(messageCount);
       return;
     }
@@ -196,21 +198,42 @@ function followImages(host, id, getVersion, onReady) {
     }
   };
 
-  // OpenHands forgets who may load images when it restarts. Tries each image
-  // once more, so that a missing file can't cause a loop.
-  const onError = async ({ target: image }) => {
-    if (!image.matches?.(`${AGENT_MESSAGE} img`) || retried.has(image)) return;
-    const src = image.getAttribute("src") ?? "";
-    if (!src.startsWith(imageUrl(id, ""))) return;
-    retried.add(image);
+  const isShown = (src) => src.startsWith(imageUrl(id, ""));
+  const countMessages = () => document.querySelectorAll(AGENT_MESSAGE).length;
+
+  // OpenHands forgets who may load images when it restarts. Each image gets
+  // one more try, so that a missing file can't cause a loop.
+  const renew = async () => {
+    if (isRenewing) return;
+    isRenewing = true;
+    const messageCount = countMessages();
     try {
-      renewal ??= openWorkspace().finally(() => (renewal = null));
-      await renewal;
-      const isSame = image.getAttribute("src") === src;
-      if (!isStopped && isSame) image.setAttribute("src", `${src}&retry=1`);
+      await openWorkspace();
+      if (!isStopped) retryWaiting();
     } catch (error) {
+      failedAt = messageCount;
       report("could not open the workspace for images again", error);
     }
+    isRenewing = false;
+  };
+
+  const retryWaiting = () => {
+    const images = [...waiting];
+    waiting.clear();
+    for (const image of images) {
+      // The page may have redrawn it. Then sync changes the address instead.
+      const src = image.getAttribute("src") ?? "";
+      if (!isShown(src)) continue;
+      retried.add(image);
+      image.setAttribute("src", `${src}${src.includes("?") ? "&" : "?"}retry=1`);
+    }
+  };
+
+  const onError = ({ target: image }) => {
+    if (!image.matches?.(`${AGENT_MESSAGE} img`) || retried.has(image)) return;
+    if (!isShown(image.getAttribute("src") ?? "")) return;
+    waiting.add(image);
+    renew();
   };
   // These events don't bubble, so this has to catch them on the way down
   document.addEventListener("error", onError, true);

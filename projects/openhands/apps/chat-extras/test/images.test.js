@@ -184,3 +184,53 @@ test("does not retry an image after moving to another conversation", async () =>
 
   assert.equal(image.getAttribute("src"), before);
 });
+
+test("retries an image the page redrew while access was renewed", async () => {
+  const image = addImage("out/a.png");
+  await settle();
+  let allow;
+  host.request = () => new Promise((resolve) => (allow = resolve));
+  failToLoad(image);
+  await settle();
+
+  host.emit("c1", userSays("Something new"));
+  image.setAttribute("src", "out/a.png");
+  await settle();
+  const redrawn = image.getAttribute("src");
+  failToLoad(image);
+  allow();
+  await settle();
+
+  assert.equal(shownPath(image), SHOWN);
+  assert.notEqual(image.getAttribute("src"), redrawn);
+});
+
+test("retries at the next message when access could not be renewed", async () => {
+  mock.method(console, "error", () => {});
+  const image = addImage("out/a.png");
+  await settle();
+  const before = image.getAttribute("src");
+  host.request = () => Promise.reject(new Error("offline"));
+  failToLoad(image);
+  await settle();
+  page.addMessage("user", "typing");
+  await settle();
+  assert.equal(signIns(), 2);
+  assert.equal(image.getAttribute("src"), before);
+
+  host.request = async () => {};
+  page.addMessage("agent", "More");
+  await settle();
+
+  assert.equal(signIns(), 3);
+  assert.notEqual(image.getAttribute("src"), before);
+});
+
+test("retries an address that has no query", async () => {
+  const image = addImage(SHOWN);
+
+  failToLoad(image);
+  await settle();
+
+  assert.equal(image.getAttribute("src"), `${SHOWN}?retry=1`);
+});
