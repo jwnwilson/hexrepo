@@ -1,17 +1,22 @@
 """Starts, checks and stops sessions in OpenHands."""
 
 import re
+from datetime import datetime
 from typing import Any
 
 import httpx
 
 from harness.agent_profile import PROFILES
-from notion_station.calls import NotFound, ServiceError, call
+from notion_station.calls import Full, NotFound, ServiceError, call
 
 # Replies that only the OpenHands chat shows. See infra/agent/CLAUDE.md.
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
 SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 CONVERSATIONS = "/api/conversations"
+
+
+def _message(text: str) -> dict[str, Any]:
+    return {"role": "user", "content": [{"type": "text", "text": text}]}
 
 
 class Agent:
@@ -40,12 +45,28 @@ class Agent:
             "conversation_id": conversation_id,
             "agent_profile_id": self.profile_id(),
             "workspace": {"kind": "LocalWorkspace", "working_dir": folder},
-            "initial_message": {
-                "role": "user",
-                "content": [{"type": "text", "text": prompt}],
-            },
+            "initial_message": _message(prompt),
         }
         self._call("POST", CONVERSATIONS, json=body)
+
+    def send(self, conversation_id: str, text: str) -> None:
+        path = f"{CONVERSATIONS}/{conversation_id}"
+        try:
+            self._call("POST", f"{path}/events", json={**_message(text), "run": True})
+        except Full:
+            # OpenHands saved the message, so sending it again would repeat it
+            self._call("POST", f"{path}/run")
+
+    def has_message(self, conversation_id: str, text: str, since: datetime) -> bool:
+        params = {
+            "source": "user",
+            "kind": "MessageEvent",
+            "timestamp__gte": since.isoformat(),
+        }
+        path = f"{CONVERSATIONS}/{conversation_id}/events/search"
+        found = self._call("GET", path, params=params)["items"]
+        contents = (event["llm_message"]["content"] for event in found)
+        return any(part.get("text") == text for parts in contents for part in parts)
 
     def stop(self, conversation_id: str) -> None:
         # "pause" would let the current step finish, which can be the whole task

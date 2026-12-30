@@ -17,7 +17,27 @@ class BadRequest(ServiceError):
     pass
 
 
-ERRORS: dict[int, type[ServiceError]] = {404: NotFound, 400: BadRequest}
+class Refused(ServiceError):
+    """Trying again won't help."""
+
+
+class Busy(ServiceError):
+    pass
+
+
+class Full(ServiceError):
+    pass
+
+
+ERRORS: dict[int, type[ServiceError]] = {
+    400: BadRequest,
+    403: Refused,
+    404: NotFound,
+    405: Refused,
+    409: Busy,
+    422: Refused,
+    429: Full,
+}
 
 
 def call(

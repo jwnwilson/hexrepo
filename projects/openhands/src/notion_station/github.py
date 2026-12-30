@@ -1,5 +1,11 @@
-"""Finds the pull request for a task, instead of trusting what the agent says."""
+"""Finds, checks and merges the pull request for a task.
 
+Asks GitHub, instead of trusting what the agent says.
+"""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from enum import Enum, auto
 from functools import cached_property
 from itertools import count
 from pathlib import Path
@@ -10,6 +16,23 @@ import httpx
 from notion_station.calls import ServiceError, call
 
 PAGE_SIZE = 100  # GitHub's maximum
+PASSED = frozenset({"success", "neutral", "skipped"})
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    url: str
+    head: str
+    is_draft: bool
+    is_merged: bool
+    is_open: bool
+
+
+class Checks(Enum):
+    PASSED = auto()
+    RUNNING = auto()
+    FAILED = auto()
 
 
 class PullRequests:
@@ -18,7 +41,7 @@ class PullRequests:
         self._name = name
         self._token_path = token_path
 
-    def _get(self, path: str, **params: str) -> Any:
+    def _call(self, method: str, path: str, **options: Any) -> Any:
         try:
             token = self._token_path.read_text().strip()
         except OSError as error:
@@ -26,28 +49,81 @@ class PullRequests:
                 f"Cannot read the GitHub token: {type(error).__name__}"
             ) from None
         headers = {"Authorization": f"Bearer {token}"}
-        return call(self._client, "GitHub", "GET", path, headers=headers, params=params)
+        return call(self._client, "GitHub", method, path, headers=headers, **options)
+
+    def _all(self, path: str, key: str | None = None) -> Iterator[Any]:
+        """Every page of a list, which some answers keep under a key."""
+        for page in count(1):
+            params = {"per_page": str(PAGE_SIZE), "page": str(page)}
+            answer = self._call("GET", path, params=params)
+            found = answer[key] if key else answer
+            yield from found
+            if len(found) < PAGE_SIZE:
+                return
 
     @cached_property
     def _full_name(self) -> str:
-        for page in count(1):
-            found = self._get(
-                "/installation/repositories", per_page=str(PAGE_SIZE), page=str(page)
-            )["repositories"]
-            for repository in found:
-                full_name = str(repository["full_name"])
-                if full_name.split("/")[1] == self._name:
-                    return full_name
-            if len(found) < PAGE_SIZE:
-                break
+        for repository in self._all("/installation/repositories", "repositories"):
+            full_name = str(repository["full_name"])
+            if full_name.split("/")[1] == self._name:
+                return full_name
         raise ServiceError(f"The GitHub App cannot reach {self._name}")
+
+    @property
+    def _path(self) -> str:
+        return f"/repos/{self._full_name}"
 
     def repository(self) -> str:
         return self._full_name
 
-    def find(self, branch: str) -> str | None:
+    def latest(self, branch: str) -> PullRequest | None:
+        """The newest one, open or not."""
         # Naming the owner leaves out forks, where anyone can use the same branch
         owner = self._full_name.split("/")[0]
-        path = f"/repos/{self._full_name}/pulls"
-        pulls = self._get(path, head=f"{owner}:{branch}", state="open")
-        return str(pulls[0]["html_url"]) if pulls else None
+        params = {"head": f"{owner}:{branch}", "state": "all"}
+        found = self._call("GET", f"{self._path}/pulls", params=params)
+        if not found:
+            return None
+        pull = found[0]
+        return PullRequest(
+            number=pull["number"],
+            url=pull["html_url"],
+            head=pull["head"]["sha"],
+            is_draft=pull["draft"],
+            is_merged=pull["merged_at"] is not None,
+            is_open=pull["state"] == "open",
+        )
+
+    def is_approved(self, pull: PullRequest) -> bool:
+        """Whether the owner's last word was to approve exactly this commit."""
+        verdicts = [
+            review
+            for review in self._all(f"{self._path}/pulls/{pull.number}/reviews")
+            if review["author_association"] == "OWNER"
+            and review["state"] != "COMMENTED"
+        ]
+        if not verdicts:
+            return False
+        last = verdicts[-1]
+        return bool(last["state"] == "APPROVED" and last["commit_id"] == pull.head)
+
+    def checks(self, pull: PullRequest) -> Checks:
+        """GitHub's own rules don't ask for these to pass."""
+        commit = f"{self._path}/commits/{pull.head}"
+        runs = tuple(self._all(f"{commit}/check-runs", "check_runs"))
+        status = self._call("GET", f"{commit}/status")
+        state = status["state"] if status["total_count"] else "success"
+        done = [run for run in runs if run["status"] == "completed"]
+        if state in {"failure", "error"} or any(
+            run["conclusion"] not in PASSED for run in done
+        ):
+            return Checks.FAILED
+        # Without any, they may not have appeared yet
+        if not runs or len(done) < len(runs) or state != "success":
+            return Checks.RUNNING
+        return Checks.PASSED
+
+    def merge(self, pull: PullRequest) -> None:
+        # With the commit named, GitHub refuses if anything was pushed since
+        body = {"sha": pull.head, "merge_method": "squash"}
+        self._call("PUT", f"{self._path}/pulls/{pull.number}/merge", json=body)

@@ -1,0 +1,261 @@
+"""One pass over the board. Nothing is kept in memory between passes."""
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import uuid4
+
+from notion_station import prompts
+from notion_station.calls import NotFound, ServiceError
+from notion_station.github import PullRequests
+from notion_station.merging import Merger
+from notion_station.notion import CLOSED, Board, PageGone, Status
+from notion_station.openhands import Agent
+from notion_station.rules import (
+    Comment,
+    Run,
+    Step,
+    Task,
+    branch_name,
+    is_settled,
+    may_start,
+    new_replies,
+    next_step,
+)
+from notion_station.state import Record, State, Store, digest
+
+WORK_FOLDER = "/home/agent/tasks"
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Station:
+    board: Board
+    agent: Agent
+    pull_requests: PullRequests
+    store: Store
+    ui_host: str
+    now: datetime
+
+    def run_pass(self) -> None:
+        state = self.store.load()
+        tasks = self.board.tasks()
+        state, waiting = self._settle_reviews(state, tasks)
+        if state.current:
+            self._continue(state, state.current)
+        elif self._follow_owner(state, waiting) or not self.store.is_switched_on():
+            return
+        elif not self._answer(state, waiting) and may_start(state.starts, self.now):
+            self._take_next(state, tasks)
+
+    # Tasks waiting for the owner
+
+    def _settle_reviews(
+        self, state: State, tasks: Sequence[Task]
+    ) -> tuple[State, tuple[Task, ...]]:
+        """Merges what was approved. Returns the tasks that still wait."""
+        merger = Merger(self.board, self.pull_requests)
+        waiting = [task for task in tasks if task.status == Status.BLOCKED]
+        for task in tasks:
+            if task.status != Status.IN_REVIEW:
+                continue
+            try:
+                status = merger.settle(task)
+            except ServiceError as error:
+                logger.warning("Could not check a pull request. %s", error)
+                status = Status.IN_REVIEW
+            if status is Status.DONE:
+                state = state.forget(task.page_id)
+                self.store.save(state)
+            else:
+                waiting.append(task)
+        order = {task.page_id: at for at, task in enumerate(tasks)}
+        return state, tuple(sorted(waiting, key=lambda task: order[task.page_id]))
+
+    def _follow_owner(self, state: State, waiting: Sequence[Task]) -> bool:
+        """The owner can also carry on a conversation in OpenHands itself."""
+        for task in waiting:
+            conversation = task.conversation_id
+            if conversation and self.agent.status(conversation) == "running":
+                run = Run(
+                    task.page_id,
+                    task.title,
+                    conversation,
+                    self.now,
+                    is_launched=True,
+                    is_reply=True,
+                )
+                self.store.save(state.start(run, state.records.get(task.page_id)))
+                self.board.update(task.page_id, Status.IN_PROGRESS)
+                return True
+        return False
+
+    def _answer(self, state: State, waiting: Sequence[Task]) -> bool:
+        for task in waiting:
+            known = state.records.get(task.page_id)
+            comments = self.board.comments(task.page_id)
+            replies = new_replies(comments, known.seen if known else None)
+            if replies:
+                self._reply(state, task, comments, replies)
+                return True
+        return False
+
+    def _reply(
+        self,
+        state: State,
+        task: Task,
+        comments: Sequence[Comment],
+        replies: Sequence[Comment],
+    ) -> None:
+        known = state.records.get(task.page_id)
+        text = self.board.read(task.page_id)
+        old = known.digest if known else ""
+        new = digest(task.title, text) if text else old
+        record = Record(tuple(comment.id for comment in comments), new)
+        conversation = task.conversation_id
+        if not conversation or self.agent.status(conversation) is None:
+            self.board.update(task.page_id, Status.BLOCKED)
+            self._say(task.page_id, prompts.GONE)
+            self.store.save(state.remember(task.page_id, record))
+            return
+        changed = (task.title, text) if text and known and new != old else None
+        message = prompts.reply_message([reply.text for reply in replies], changed)
+        run = Run(
+            task.page_id,
+            task.title,
+            conversation,
+            self.now,
+            is_launched=False,
+            message=message,
+            is_reply=True,
+        )
+        # Saved first, so a crash from here on continues this turn
+        started = state.start(run, record)
+        self.store.save(started)
+        self._launch(started, run)
+
+    # New tasks
+
+    def _take_next(self, state: State, tasks: Sequence[Task]) -> None:
+        ready = (task for task in tasks if task.status == Status.TO_DO)
+        task = next((task for task in ready if is_settled(task, self.now)), None)
+        if task is None:
+            return
+        text = self.board.read(task.page_id)
+        if not text:
+            reason = prompts.CANNOT_READ if text is None else prompts.EMPTY
+            self.board.update(task.page_id, Status.BLOCKED)
+            self._say(task.page_id, reason, prompts.START_AGAIN)
+            return
+        comments = self.board.comments(task.page_id)
+        message = prompts.first_message(
+            task.title,
+            text,
+            [comment.text for comment in comments if not comment.is_ours],
+            branch_name(task.page_id),
+            self.pull_requests.repository(),
+        )
+        run = Run(
+            task.page_id,
+            task.title,
+            str(uuid4()),
+            self.now,
+            is_launched=False,
+            message=message,
+        )
+        seen = tuple(comment.id for comment in comments)
+        started = state.start(run, Record(seen, digest(task.title, text)))
+        self.store.save(started)
+        self._launch(started, run)
+
+    # The current turn
+
+    def _launch(self, state: State, run: Run) -> None:
+        link = self._link(run)
+        self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
+        if run.is_reply:
+            self.agent.send(run.conversation_id, run.message)
+        else:
+            folder = f"{WORK_FOLDER}/{branch_name(run.page_id).rsplit('-', 1)[1]}"
+            self.agent.start(run.conversation_id, folder, run.message)
+        self.store.save(state.mark_launched(self.now))
+        logger.info("Started a turn in session %s", run.conversation_id)
+
+    def _continue(self, state: State, run: Run) -> None:
+        status = self.agent.status(run.conversation_id)
+        if self._was_dropped(run):
+            if status is not None:
+                self.agent.stop(run.conversation_id)
+            logger.info("Session %s was dropped by the owner", run.conversation_id)
+            self.store.save(state.finish())
+            return
+        if not run.is_launched and self._has_arrived(run, status):
+            self.store.save(state.mark_launched(self.now))
+            return
+        decision = next_step(run, status, self.now)
+        match decision.step:
+            case Step.WAIT:
+                return
+            case Step.LAUNCH:
+                self._launch(state, run)
+                return
+            case Step.DELIVER:
+                self._deliver(run)
+            case Step.STOP:
+                self.agent.stop(run.conversation_id)
+                self._block(run, decision.reason)
+            case Step.BLOCK:
+                self._block(run, decision.reason)
+        self.store.save(state.finish())
+
+    def _was_dropped(self, run: Run) -> bool:
+        try:
+            return self.board.task(run.page_id).status in CLOSED
+        except PageGone:
+            return True
+
+    def _has_arrived(self, run: Run, status: str | None) -> bool:
+        """Whether a turn that was never marked as sent was sent after all."""
+        if status is None or not run.is_reply:
+            return status is not None
+        return self.agent.has_message(run.conversation_id, run.message, run.started_at)
+
+    def _deliver(self, run: Run) -> None:
+        pull = self.pull_requests.latest(branch_name(run.page_id))
+        if pull is None or not pull.is_open or pull.is_draft:
+            self._block(run)
+            return
+        self.board.update(run.page_id, Status.IN_REVIEW, pull_request=pull.url)
+        self._say(run.page_id, self._last_message(run))
+        logger.info("Session %s finished %s", run.conversation_id, pull.url)
+
+    def _block(self, run: Run, reason: str = "") -> None:
+        self.board.update(run.page_id, Status.BLOCKED)
+        logger.info("Session %s needs the owner. %s", run.conversation_id, reason)
+        message = self._last_message(run)
+        self._say(run.page_id, reason, message, prompts.REPLY_HERE)
+
+    def _link(self, run: Run) -> str:
+        return f"https://{self.ui_host}/conversations/{run.conversation_id}"
+
+    def _last_message(self, run: Run) -> str:
+        try:
+            message = self.agent.last_message(run.conversation_id)
+        except NotFound:
+            return ""
+        except ServiceError as error:
+            logger.warning("Could not read the last message. %s", error)
+            return ""
+        return prompts.agent_comment(message, self._link(run))
+
+    def _say(self, page_id: str, *parts: str) -> None:
+        """The status is already set, so a failure here must not hold up the rest."""
+        text = "\n\n".join(part for part in parts if part)
+        if not text:
+            return
+        try:
+            self.board.comment(page_id, text)
+        except ServiceError as error:
+            logger.warning("Could not comment on the task. %s", error)

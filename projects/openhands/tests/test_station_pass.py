@@ -1,0 +1,252 @@
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+from station_world import LINK, NOW, PULL, Crash, Service, World
+
+from notion_station.calls import ServiceError
+from notion_station.notion import PageGone, Status
+from notion_station.rules import MAX_TASKS_PER_DAY, TIME_LIMIT
+
+
+def test_starts_the_oldest_task(world: World, service: Service) -> None:
+    service.run()
+
+    assert world.status_of("p1") == Status.IN_PROGRESS
+    assert world.status_of("p2") == Status.TO_DO
+    assert "Change the footer." in world.messages[0]
+
+
+def test_leaves_a_task_that_is_still_being_written(
+    world: World, service: Service
+) -> None:
+    world.add("p1", edited_at=NOW)
+
+    service.run()
+
+    assert world.status_of("p1") == Status.TO_DO
+    assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+def test_gives_the_agent_comments_from_before_it_started(
+    world: World, service: Service
+) -> None:
+    world.owner_says("Keep the links")
+    service.run()
+    assert "Keep the links" in world.messages[0]
+
+    service.finish_turn()
+    service.run()
+
+    assert not [text for text in world.messages[1:] if "Keep the links" in text]
+
+
+def test_works_on_one_task_at_a_time(world: World, service: Service) -> None:
+    service.run()
+    service.run()
+
+    assert len(world.sessions) == 1
+
+
+def test_hands_over_the_pull_request_then_takes_the_next_task(
+    world: World, service: Service
+) -> None:
+    service.run()
+    world.pull = PULL
+
+    service.finish_turn()
+    assert world.status_of("p1") == Status.IN_REVIEW
+    assert world.links["p1"] == LINK
+    assert "Which footer?" in world.our_comments[0]
+
+    service.run()
+    assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+@pytest.mark.parametrize("pull", [None, replace(PULL, is_draft=True)])
+def test_asks_for_an_answer_without_a_finished_pull_request(
+    world: World, service: Service, pull: None
+) -> None:
+    service.run()
+    world.pull = pull
+
+    service.finish_turn()
+
+    assert world.status_of("p1") == Status.BLOCKED
+    assert "Which footer?" in world.our_comments[0]
+    assert "Reply here" in world.our_comments[0]
+
+
+def test_a_long_message_links_to_the_rest(world: World, service: Service) -> None:
+    world.says = "x" * 5000
+    service.run()
+
+    service.finish_turn()
+
+    assert len(world.our_comments[0]) < 2000
+    assert "https://agents.example.com/conversations/" in world.our_comments[0]
+
+
+def test_stops_a_turn_that_runs_too_long(world: World, service: Service) -> None:
+    service.run()
+    service.run(TIME_LIMIT)
+
+    assert len(world.stopped) == 1
+    assert world.status_of("p1") == Status.BLOCKED
+
+
+def test_keeps_trying_to_stop_before_saying_it_has(
+    world: World, service: Service
+) -> None:
+    service.run()
+    world.fail = {"stop": ServiceError("OpenHands answered 500")}
+    with pytest.raises(ServiceError):
+        service.run(TIME_LIMIT)
+    assert world.status_of("p1") == Status.IN_PROGRESS
+
+    world.fail = {}
+    service.run()
+    assert world.status_of("p1") == Status.BLOCKED
+
+
+@pytest.mark.parametrize("status", [Status.BACKLOG, Status.DONE])
+def test_stops_when_the_owner_drops_the_task(
+    world: World, service: Service, status: Status
+) -> None:
+    service.run()
+    world.set_status("p1", status)
+
+    service.run()
+    assert len(world.stopped) == 1
+    assert world.status_of("p1") == status
+
+    service.run()
+    assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+@pytest.mark.parametrize("text", ["", None], ids=["empty", "unreadable"])
+def test_blocks_a_task_it_cannot_read(
+    world: World, service: Service, text: str | None
+) -> None:
+    world.text = text
+
+    service.run()
+
+    assert world.status_of("p1") == Status.BLOCKED
+    assert world.our_comments
+    assert not world.sessions
+
+
+def test_to_do_starts_a_task_again_from_nothing(world: World, service: Service) -> None:
+    service.run()
+    service.finish_turn("error")
+    world.set_status("p1", Status.TO_DO)
+
+    service.run()
+
+    assert len(world.sessions) == 2
+    assert world.status_of("p1") == Status.IN_PROGRESS
+
+
+def test_stops_starting_tasks_at_the_daily_limit(
+    world: World, service: Service
+) -> None:
+    for number in range(MAX_TASKS_PER_DAY + 1):
+        world.add(f"p{number}")
+    world.pull = PULL
+    for _ in range(MAX_TASKS_PER_DAY + 1):
+        service.run()
+        service.finish_turn()
+    assert len(world.sessions) == MAX_TASKS_PER_DAY
+
+    service.run(timedelta(days=1))
+    assert len(world.sessions) == MAX_TASKS_PER_DAY + 1
+
+
+def test_pausing_finishes_the_current_task_but_starts_no_more(
+    world: World, service: Service
+) -> None:
+    service.run()
+    service.switch(is_on=False)
+    world.pull = PULL
+
+    service.finish_turn()
+    service.run()
+
+    assert world.status_of("p1") == Status.IN_REVIEW
+    assert world.status_of("p2") == Status.TO_DO
+
+
+@pytest.mark.parametrize("moment", ["before", "after"])
+@pytest.mark.parametrize("step", ["update", "start"])
+def test_a_crash_while_starting_never_makes_two_sessions(
+    world: World, service: Service, step: str, moment: str
+) -> None:
+    target = world.fail if moment == "before" else world.fail_after
+    target[step] = Crash()
+    with pytest.raises(Crash):
+        service.run()
+    target.clear()
+
+    service.run()
+    service.run()
+
+    assert len(world.sessions) == len(world.messages) == 1
+    assert world.status_of("p1") == Status.IN_PROGRESS
+    assert world.status_of("p2") == Status.TO_DO
+
+
+@pytest.mark.parametrize("failure", ["update", "latest"])
+def test_a_failure_while_handing_over_is_tried_again(
+    world: World, service: Service, failure: str
+) -> None:
+    service.run()
+    world.pull = PULL
+    world.fail = {failure: ServiceError("down")}
+    with pytest.raises(ServiceError):
+        service.finish_turn()
+    world.fail = {}
+
+    service.run()
+
+    assert world.status_of("p1") == Status.IN_REVIEW
+    assert len(world.sessions) == 1
+
+
+def test_a_deleted_session_is_not_started_again(world: World, service: Service) -> None:
+    service.run()
+    world.sessions = {}
+
+    service.run()
+
+    assert world.status_of("p1") == Status.BLOCKED
+    assert not world.sessions
+
+
+def test_a_deleted_page_stops_the_agent_and_frees_the_next(
+    world: World, service: Service
+) -> None:
+    service.run()
+    world.fail = {"task": PageGone("gone")}
+    service.run()
+    world.fail = {}
+    assert len(world.stopped) == 1
+
+    service.run()
+
+    assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+@pytest.mark.parametrize("failure", ["comment", "last_message"])
+def test_a_missing_explanation_does_not_hold_up_the_next(
+    world: World, service: Service, failure: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    service.run()
+    world.fail = {failure: ServiceError("Notion answered 403")}
+
+    service.finish_turn("error")
+    assert world.status_of("p1") == Status.BLOCKED
+    assert "403" in caplog.text
+
+    service.run()
+    assert world.status_of("p2") == Status.IN_PROGRESS

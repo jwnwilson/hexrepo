@@ -5,10 +5,14 @@ import pytest
 from notion_station.rules import (
     MAX_TASKS_PER_DAY,
     TIME_LIMIT,
+    Comment,
     Run,
     Step,
+    Task,
     branch_name,
+    is_settled,
     may_start,
+    new_replies,
     next_step,
 )
 
@@ -39,7 +43,7 @@ def test_stops_a_task_that_passes_the_time_limit(status: str) -> None:
     decision = next_step(RUN, status, LATE)
 
     assert decision.step is Step.STOP
-    assert "45 minutes" in decision.reason
+    assert "90 minutes" in decision.reason
 
 
 @pytest.mark.parametrize(
@@ -85,4 +89,38 @@ def test_still_gives_the_time_limit_as_the_reason_after_stopping() -> None:
     decision = next_step(RUN, "paused", LATE)
 
     assert decision.step is Step.BLOCK
-    assert "45 minutes" in decision.reason
+    assert "90 minutes" in decision.reason
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [(179, False), (180, True)])
+def test_waits_until_nobody_is_editing(seconds: int, expected: bool) -> None:
+    task = Task("p1", "Footer", "To Do", NOW - timedelta(seconds=seconds), None)
+
+    assert is_settled(task, NOW) is expected
+
+
+OWNER_FIRST = Comment("a", "Use blue", is_ours=False)
+OURS = Comment("b", "Which blue?", is_ours=True)
+OWNER_LAST = Comment("c", "Navy", is_ours=False)
+
+
+@pytest.mark.parametrize(
+    ("seen", "expected"),
+    [
+        ({"a"}, (OWNER_LAST,)),
+        (set(), (OWNER_FIRST, OWNER_LAST)),
+        # No record of the task, so go by what we last said
+        (None, (OWNER_LAST,)),
+    ],
+)
+def test_finds_replies_the_agent_has_not_had(
+    seen: set[str] | None, expected: tuple[Comment, ...]
+) -> None:
+    assert new_replies((OWNER_FIRST, OURS, OWNER_LAST), seen) == expected
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [(59, Step.WAIT), (60, Step.DELIVER)])
+def test_an_old_finish_does_not_end_a_new_turn(seconds: int, expected: Step) -> None:
+    now = RUN.started_at + timedelta(seconds=seconds)
+
+    assert next_step(RUN, "finished", now).step is expected

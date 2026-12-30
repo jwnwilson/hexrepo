@@ -1,16 +1,17 @@
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from notion_station.calls import NotFound, ServiceError, call
-from notion_station.github import PullRequests
+from notion_station.calls import Busy, NotFound, Refused, ServiceError, call
+from notion_station.github import Checks, PullRequest, PullRequests
 from notion_station.notion import Board, PageGone, Status
 from notion_station.openhands import Agent
-from notion_station.rules import Task
+from notion_station.rules import Comment
 
 Handler = Callable[[httpx.Request], httpx.Response]
 SCHEMA = {
@@ -28,6 +29,33 @@ def client(handler: Handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler), base_url="http://x")
 
 
+def page(page_id: str, status: str = "To Do", link: str | None = None) -> Any:
+    return {
+        "id": page_id,
+        "last_edited_time": "2027-01-05T09:00:00.000Z",
+        "properties": {
+            "Name": {
+                "type": "title",
+                "title": [{"plain_text": "Fix "}, {"plain_text": "it"}],
+            },
+            "Status": {"type": "status", "status": {"name": status}},
+            "Conversation": {"type": "url", "url": link},
+        },
+    }
+
+
+def in_pages(results: list[Any], cursor: str | None) -> httpx.Response:
+    """One result at a time, so every list needs paging."""
+    at = int(cursor or 0)
+    has_more = at + 1 < len(results)
+    body = {
+        "results": results[at : at + 1],
+        "has_more": has_more,
+        "next_cursor": str(at + 1) if has_more else None,
+    }
+    return httpx.Response(200, json=body)
+
+
 class FakeNotion:
     """Answers the few Notion requests the board makes, and records them."""
 
@@ -38,6 +66,8 @@ class FakeNotion:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         path = request.url.path
+        cursor = request.url.params.get("start_cursor")
+        sent = body or {}
         self.sent.append((request.method, path, body))
         if path == "/v1/databases/db":
             return httpx.Response(200, json={"data_sources": [{"id": "ds"}]})
@@ -45,20 +75,34 @@ class FakeNotion:
             schema = self.answers.get("schema", SCHEMA)
             return httpx.Response(200, json={"properties": schema})
         if path == "/v1/data_sources/ds/query":
-            assert request.url.params.get_list("filter_properties") == ["title"]
-            pages = self.answers.get("pages", [])
-            return httpx.Response(200, json={"results": pages})
+            return in_pages(self.answers.get("pages", []), sent.get("start_cursor"))
+        if path == "/v1/views/view":
+            source = self.answers.get("view_source", "ds")
+            return httpx.Response(
+                200 if source else 404, json={"data_source_id": source}
+            )
+        if path.startswith("/v1/views/view/queries"):
+            assert (request.method == "POST") == (cursor is None)
+            rows = [{"id": name} for name in self.answers.get("in_view", [])]
+            answer = in_pages(rows, cursor)
+            return httpx.Response(200, json={"id": "q1", **answer.json()})
+        if path == "/v1/users/me":
+            return httpx.Response(200, json={"id": "bot"})
+        if path == "/v1/comments" and request.method == "GET":
+            assert request.url.params["block_id"] == "p1"
+            return in_pages(self.answers["comments"], cursor)
         if path.endswith("/markdown"):
             return httpx.Response(200, json=self.answers["markdown"])
         if request.method == "PATCH":
             return httpx.Response(self.answers.get("patch", 200), json={})
         if path.startswith("/v1/pages/"):
-            return httpx.Response(200, json=self.answers["page"])
+            found = self.answers.get("page")
+            return httpx.Response(200 if found else 404, json=found)
         return httpx.Response(200, json={})
 
 
 def board(notion: FakeNotion) -> Board:
-    return Board(client(notion), "db")
+    return Board(client(notion), "db", "view")
 
 
 @pytest.mark.parametrize("status", [401, 500, 529])
@@ -81,15 +125,54 @@ def test_unreachable_and_malformed_answers_are_service_errors() -> None:
         call(client(lambda _: httpx.Response(200, text="<")), "Notion", "GET", "/")
 
 
-def test_lists_ready_tasks_oldest_first() -> None:
-    title = {"type": "title", "title": [{"plain_text": "Fix "}, {"plain_text": "it"}]}
-    notion = FakeNotion(pages=[{"id": "p1", "properties": {"Name": title}}])
+def test_lists_only_the_open_tasks_in_the_view() -> None:
+    notion = FakeNotion(
+        pages=[page("p1"), page("p2"), page("p4")], in_view=["p2", "p3", "p4"]
+    )
 
-    assert board(notion).ready_tasks() == (Task("p1", "Fix it"),)
+    assert [task.page_id for task in board(notion).tasks()] == ["p2", "p4"]
 
-    query = notion.sent[-1][2]
-    assert query["filter"] == {"property": "Status", "status": {"equals": "Ready"}}
+    query = next(body for _, path, body in notion.sent if path.endswith("ds/query"))
+    assert query["filter"] == {
+        "and": [
+            {"property": "Status", "status": {"does_not_equal": "Backlog"}},
+            {"property": "Status", "status": {"does_not_equal": "Done"}},
+        ]
+    }
     assert query["sorts"] == [{"timestamp": "created_time", "direction": "ascending"}]
+
+
+@pytest.mark.parametrize(
+    ("link", "conversation"), [("https://h/conversations/c-1", "c-1"), (None, None)]
+)
+def test_reads_a_task(link: str | None, conversation: str | None) -> None:
+    task = board(FakeNotion(page=page("p1", "In Review", link))).task("p1")
+
+    assert (task.page_id, task.title, task.status) == ("p1", "Fix it", "In Review")
+    assert task.edited_at == datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
+    assert task.conversation_id == conversation
+
+
+@pytest.mark.parametrize("answer", [None, {**page("p1"), "in_trash": True}])
+def test_a_deleted_task_is_gone(answer: Any) -> None:
+    with pytest.raises(PageGone):
+        board(FakeNotion(page=answer)).task("p1")
+
+
+def test_tells_our_comments_from_the_owners() -> None:
+    comments = [
+        {"id": "a", "created_by": {"id": "bot"}, "rich_text": [{"plain_text": "Hi"}]},
+        {
+            "id": "b",
+            "created_by": {"id": "me"},
+            "rich_text": [{"plain_text": "Use "}, {"plain_text": "blue"}],
+        },
+    ]
+
+    assert board(FakeNotion(comments=comments)).comments("p1") == (
+        Comment("a", "Hi", is_ours=True),
+        Comment("b", "Use blue", is_ours=False),
+    )
 
 
 def test_reads_the_task_text() -> None:
@@ -112,12 +195,12 @@ def test_never_returns_part_of_a_task(answer: dict[str, Any]) -> None:
 def test_updates_only_what_it_is_given() -> None:
     notion = FakeNotion()
 
-    board(notion).update("p1", Status.BUILDING, conversation="https://c")
+    board(notion).update("p1", Status.IN_PROGRESS, conversation="https://c")
     board(notion).update("p1", Status.BLOCKED)
 
     first, second = (sent[2]["properties"] for sent in notion.sent)
     assert first == {
-        "Status": {"status": {"name": "Building"}},
+        "Status": {"status": {"name": "In Progress"}},
         "Conversation": {"url": "https://c"},
     }
     assert second == {"Status": {"status": {"name": "Blocked"}}}
@@ -146,7 +229,7 @@ def test_long_comments_fit_notions_limit() -> None:
 
     sent = notion.sent[-1][2]
     assert sent["parent"] == {"page_id": "p1"}
-    assert len(sent["rich_text"][0]["text"]["content"]) == 2000
+    assert len(sent["markdown"]) == 2000
 
 
 def test_a_correct_board_has_no_problems() -> None:
@@ -156,7 +239,7 @@ def test_a_correct_board_has_no_problems() -> None:
 def test_names_what_is_wrong_with_the_board() -> None:
     schema = {
         "Name": SCHEMA["Name"],
-        "Status": {"type": "status", "status": {"options": [{"name": "Ready"}]}},
+        "Status": {"type": "status", "status": {"options": [{"name": "To Do"}]}},
         "Pull request": {"type": "rich_text", "rich_text": {}},
     }
 
@@ -164,8 +247,16 @@ def test_names_what_is_wrong_with_the_board() -> None:
 
     assert "Pull request" in problems
     assert "Conversation" in problems
-    assert "Ready for you" in problems
-    assert "Ready\n" not in problems
+    assert "In Review" in problems
+    assert "To Do" not in problems
+
+
+@pytest.mark.parametrize("source", ["other", None])
+def test_names_a_view_it_cannot_use(source: str | None) -> None:
+    problems = board(FakeNotion(view_source=source)).problems()
+
+    assert len(problems) == 1
+    assert "NOTION_VIEW_ID" in problems[0]
 
 
 def test_starts_the_agent_chosen_in_openhands() -> None:
@@ -224,25 +315,122 @@ def test_stops_at_once_instead_of_after_the_current_step() -> None:
     assert paths == ["/api/conversations/c-1/interrupt"]
 
 
-def test_finds_the_open_pull_request_for_a_branch(tmp_path: Path) -> None:
+SHA = "sha-1"
+OPEN: dict[str, Any] = {
+    "number": 9,
+    "html_url": "https://github.com/me/hexrepo/pull/9",
+    "head": {"sha": SHA},
+    "draft": False,
+    "merged_at": None,
+    "state": "open",
+}
+PULL = PullRequest(
+    9, OPEN["html_url"], SHA, is_draft=False, is_merged=False, is_open=True
+)
+
+
+def github(tmp_path: Path, **answers: Any) -> tuple[PullRequests, list[Any]]:
+    """Answers by the last part of the path, and records what is sent."""
     token = tmp_path / "token"
     token.write_text("one-hour")
-    pulls = [{"html_url": "https://github.com/me/hexrepo/pull/9"}]
+    sent: list[Any] = []
 
-    def github(request: httpx.Request) -> httpx.Response:
+    def handle(request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer one-hour"
-        if request.url.path == "/installation/repositories":
+        path = request.url.path
+        if path == "/installation/repositories":
             names = [{"full_name": "me/other"}, {"full_name": "me/hexrepo"}]
             return httpx.Response(200, json={"repositories": names})
-        assert request.url.path == "/repos/me/hexrepo/pulls"
-        is_match = request.url.params["head"] == "me:agent/notion-1"
-        assert request.url.params["state"] == "open"
-        return httpx.Response(200, json=pulls if is_match else [])
+        assert path.startswith("/repos/me/hexrepo/")
+        if request.method != "GET":
+            sent.append((request.method, path, json.loads(request.content)))
+            return httpx.Response(answers.get("merge", 200), json={})
+        if path.endswith("/pulls"):
+            assert request.url.params["state"] == "all"
+            is_match = request.url.params["head"] == "me:agent/notion-1"
+            return httpx.Response(200, json=answers["pulls"] if is_match else [])
+        return httpx.Response(200, json=answers[path.rsplit("/", 1)[1]])
 
-    pull_requests = PullRequests(client(github), "hexrepo", token)
+    return PullRequests(client(handle), "hexrepo", token), sent
 
-    assert pull_requests.find("agent/notion-1") == pulls[0]["html_url"]
-    assert pull_requests.find("agent/notion-2") is None
+
+def test_finds_the_latest_pull_request_for_a_branch(tmp_path: Path) -> None:
+    closed = {**OPEN, "number": 8, "state": "closed", "merged_at": "2027-01-01"}
+    pull_requests, _ = github(tmp_path, pulls=[OPEN, closed])
+
+    assert pull_requests.latest("agent/notion-1") == PULL
+    assert pull_requests.latest("agent/notion-2") is None
+
+
+def review(state: str, commit: str = SHA, by: str = "OWNER") -> dict[str, str]:
+    return {"state": state, "commit_id": commit, "author_association": by}
+
+
+@pytest.mark.parametrize(
+    ("reviews", "expected"),
+    [
+        ([review("APPROVED")], True),
+        ([review("CHANGES_REQUESTED"), review("APPROVED")], True),
+        ([review("APPROVED"), review("COMMENTED")], True),
+        ([], False),
+        ([review("COMMENTED")], False),
+        ([review("APPROVED", by="CONTRIBUTOR")], False),
+        ([review("APPROVED", by="NONE")], False),
+        ([review("APPROVED", commit="older")], False),
+        ([review("APPROVED"), review("CHANGES_REQUESTED")], False),
+        ([review("DISMISSED")], False),
+    ],
+)
+def test_only_the_owners_approval_of_this_commit_counts(
+    tmp_path: Path, reviews: list[Any], expected: bool
+) -> None:
+    pull_requests, _ = github(tmp_path, reviews=reviews)
+
+    assert pull_requests.is_approved(PULL) is expected
+
+
+def run_of(status: str, conclusion: str | None = None) -> dict[str, str | None]:
+    return {"status": status, "conclusion": conclusion}
+
+
+GOOD = run_of("completed", "success")
+NO_STATUSES = {"state": "pending", "total_count": 0}
+
+
+@pytest.mark.parametrize(
+    ("runs", "status", "expected"),
+    [
+        ([GOOD, run_of("completed", "skipped")], NO_STATUSES, Checks.PASSED),
+        ([GOOD], {"state": "success", "total_count": 1}, Checks.PASSED),
+        # They may not have appeared yet
+        ([], NO_STATUSES, Checks.RUNNING),
+        ([GOOD, run_of("in_progress")], NO_STATUSES, Checks.RUNNING),
+        ([GOOD], {"state": "pending", "total_count": 1}, Checks.RUNNING),
+        ([GOOD, run_of("completed", "failure")], NO_STATUSES, Checks.FAILED),
+        ([GOOD, run_of("completed", "cancelled")], NO_STATUSES, Checks.FAILED),
+        ([GOOD], {"state": "failure", "total_count": 1}, Checks.FAILED),
+    ],
+)
+def test_reads_every_kind_of_check(
+    tmp_path: Path, runs: list[Any], status: Any, expected: Checks
+) -> None:
+    answers = {"check-runs": {"check_runs": runs}, "status": status}
+
+    assert github(tmp_path, **answers)[0].checks(PULL) is expected
+
+
+def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
+    pull_requests, sent = github(tmp_path)
+
+    pull_requests.merge(PULL)
+
+    body = {"sha": SHA, "merge_method": "squash"}
+    assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
+
+
+def test_a_merge_with_conflicts_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(Refused):
+        github(tmp_path, merge=405)[0].merge(PULL)
 
 
 def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
@@ -250,10 +438,10 @@ def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
     token = tmp_path / "token"
 
     with pytest.raises(ServiceError, match="token"):
-        PullRequests(http, "hexrepo", token).find("b")
+        PullRequests(http, "hexrepo", token).latest("b")
     token.write_text("t")
     with pytest.raises(ServiceError, match="hexrepo"):
-        PullRequests(http, "hexrepo", token).find("b")
+        PullRequests(http, "hexrepo", token).latest("b")
 
 
 def test_not_found_is_a_service_error() -> None:
@@ -307,3 +495,50 @@ def test_hidden_suggestions_stay_out_of_notion(response: str, expected: str) -> 
     http = client(lambda _: httpx.Response(200, json={"response": response}))
 
     assert Agent(http).last_message("c1") == expected
+
+
+def test_sends_a_reply_and_runs_the_agent() -> None:
+    sent: list[tuple[str, Any]] = []
+
+    def openhands(request: httpx.Request) -> httpx.Response:
+        sent.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={})
+
+    Agent(client(openhands)).send("c-1", "Navy")
+
+    content = [{"type": "text", "text": "Navy"}]
+    body = {"role": "user", "content": content, "run": True}
+    assert sent == [("/api/conversations/c-1/events", body)]
+
+
+def test_starts_the_agent_when_the_reply_was_only_saved() -> None:
+    paths: list[str] = []
+
+    def openhands(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path.rsplit("/", 1)[1])
+        return httpx.Response(429 if paths == ["events"] else 200, json={})
+
+    Agent(client(openhands)).send("c-1", "Navy")
+
+    assert paths == ["events", "run"]
+
+
+def test_a_reply_to_a_busy_conversation_was_not_sent() -> None:
+    with pytest.raises(Busy):
+        Agent(client(lambda _: httpx.Response(409))).send("c-1", "Navy")
+
+
+def test_finds_a_reply_that_was_already_sent() -> None:
+    since = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
+    message = {"llm_message": {"content": [{"type": "text", "text": "Navy"}]}}
+
+    def openhands(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["source"] == "user"
+        assert request.url.params["kind"] == "MessageEvent"
+        assert request.url.params["timestamp__gte"] == since.isoformat()
+        return httpx.Response(200, json={"items": [message]})
+
+    agent = Agent(client(openhands))
+
+    assert agent.has_message("c-1", "Navy", since)
+    assert not agent.has_message("c-1", "Blue", since)

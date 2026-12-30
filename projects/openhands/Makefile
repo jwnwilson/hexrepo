@@ -43,7 +43,7 @@ setup:
 secret:
 	@./scripts/save-setting.sh $(NAME)
 
-# Stops the agent merging its own work
+# Stops anything reaching main without your approval
 protect-main:
 	@./scripts/protect-main.sh
 
@@ -98,17 +98,18 @@ NOTION_CHECK = sudo systemd-run --quiet --pipe --wait -p DynamicUser=yes \
 	/usr/bin/python3 -m notion_station.main --check
 NOTION_SWITCH = /var/lib/notion-station/on
 
-# Tests the connections and lists the Ready tasks. Changes nothing.
+# Tests the connections and lists the To Do tasks. Changes nothing.
 notion-check:
 	@$(SSH) '$(NOTION_CHECK)'
 
-# Lets the server start Ready tasks. Runs the service once first, because that
+# Lets the server start To Do tasks and answer replies. Runs the service once first, because that
 # creates the folder the switch is in.
 notion-resume: notion-check
 	@$(SSH) 'sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)'
-	@echo "On. Ready tasks start within two minutes."
+	@echo "On. Tasks start once nobody has edited them for about three minutes."
 
-# Starts no more tasks. One that is already running carries on.
+# Starts no more tasks or replies. One that is already running carries on, and
+# approved pull requests are still merged.
 notion-pause:
 	@$(SSH) 'sudo rm -f $(NOTION_SWITCH)'
 	@echo "Paused."

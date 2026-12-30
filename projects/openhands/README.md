@@ -92,26 +92,47 @@ Don't choose **Connect to OpenHands** or **OpenHands Cloud**: that switches the 
 
 ### 8. Start tasks from Notion (optional)
 
-Set a task to **Ready** and the server starts the agent on it. When a pull request is open, the task gets its link and moves to **Ready for you**. If something goes wrong, it moves to **Blocked** with a comment.
+Add a task to one Notion view, and an agent starts on it. It asks you a question or finishes a pull request, then comments on the task. Reply there and the same agent carries on. When you approve the pull request on GitHub, the server merges it.
+
+| Status | Set by | Means |
+|---|---|---|
+| Backlog | You | A rough idea. Never starts |
+| To Do | You | New, or waiting its turn. Starts once nobody has edited it for about three minutes |
+| In Progress | Server | The agent is working |
+| Blocked | Server | It needs your answer, or something failed. A comment says which |
+| In Review | Server | The pull request is ready for you |
+| Done | Server | Merged. Or set it yourself to drop a task |
+
+**To set it up:**
 
 1. In Notion, create a full-page database called **Agent tasks** with these columns:
 
-   | Column | Type | Options |
-   |---|---|---|
-   | Name | Title | |
-   | Status | Status | Draft, Ready, Building, Ready for you, Blocked, Done |
-   | Pull request | URL | |
-   | Conversation | URL | |
+   | Column | Type |
+   |---|---|
+   | Name | Title |
+   | Status | Status, with the six options above |
+   | Pull request | URL |
+   | Conversation | URL |
 
-2. Make **Draft** the default status, so a new task never starts by itself.
-3. Create an internal connection in the [Notion developer portal](https://www.notion.so/profile/integrations). Allow it to read and update content, and to read and insert comments. It needs no user information.
-4. Give the connection access to **Agent tasks** and nothing else.
-5. Copy its token, then run `make secret NAME=NOTION_TOKEN`.
-6. Open the database as a full page. Copy the 32 characters before `?v=` in its address, then run `make secret NAME=NOTION_DATABASE_ID`.
-7. Run `make deploy`, then `make notion-check`. It tests the connections and lists the Ready tasks, but changes nothing.
-8. Run `make notion-resume` to let it start tasks.
+2. Make **To Do** the default status.
+3. Add a view called **For agents**, with the filter **Status is not Backlog**. The server only sees tasks in this view.
+4. Create an internal connection in the [Notion developer portal](https://www.notion.so/profile/integrations). Allow it to read and update content, and to read and insert comments. It needs no user information.
+5. Give the connection access to **Agent tasks** and nothing else.
+6. Copy its token, then run `make secret NAME=NOTION_TOKEN`.
+7. Open the view as a full page. From its address, save two values of 32 characters:
+   - the one before `?v=`, with `make secret NAME=NOTION_DATABASE_ID`
+   - the one after `?v=`, with `make secret NAME=NOTION_VIEW_ID`
+8. Run `make deploy`, then `make notion-check`. It tests the connections and lists the To Do tasks, but changes nothing.
+9. Run `make notion-resume` to let it start tasks.
 
-It runs one task at a time, up to three a day (UTC) and 45 minutes each. Tasks go to the first repository in `GITHUB_REPOSITORIES`. To try a Blocked task again, update its page and set it to Ready. It continues on the same branch.
+**Working with it:**
+
+- **Limits:** one task at a time, up to three new ones a day (UTC), and 90 minutes for each turn. Replies come before new tasks and don't count towards the three. Tasks go to the first repository in `GITHUB_REPOSITORIES`.
+- **Replying:** write a normal comment on the task's page. Don't resolve it until the agent has answered, because Notion hides resolved comments from the server. Comments on GitHub don't reach the agent.
+- **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
+- **Approving:** your approval on GitHub is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes.
+- **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
+- **Pausing:** `make notion-pause` stops new tasks and replies. The current turn finishes, and approved pull requests are still merged.
 
 **Before you turn it on:**
 
@@ -224,14 +245,14 @@ The days differ so that the second server sees what the first proposed. Neither 
 |---|---|
 | `make setup` | Prepare this computer and list what is left to do |
 | `make secret NAME=...` | Save the clipboard as a setting, without showing it |
-| `make protect-main` | Make sure the agent can't merge its own work |
+| `make protect-main` | Make sure nothing reaches `main` without your approval |
 | `make up` | Go from no server to a checked one |
 | `make plan`, `make apply` | Show or make changes to the server, firewall and DNS |
 | `make deploy` | Install or update everything on the server |
 | `make verify` | Check the login, open ports and the agent's limits |
 | `make claude-login`, `make claude-status` | Sign in to Claude on the server, or check the login |
-| `make notion-check` | Test the Notion connection and list the Ready tasks |
-| `make notion-resume`, `make notion-pause` | Start or stop taking tasks from Notion |
+| `make notion-check` | Test the Notion connection and list the To Do tasks |
+| `make notion-resume`, `make notion-pause` | Start or stop taking tasks and replies from Notion |
 | `make status`, `make logs`, `make ssh` | Look at the running server |
 | `make destroy` | Delete everything `make up` created |
 | `make check-canvas VERSION=...` | Look for the parts our App relies on in a new version of OpenHands |
@@ -263,7 +284,8 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |
 | Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
 | The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
-| A Notion task stays at Ready | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
+| A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
+| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 
 ## Where things are
@@ -278,5 +300,5 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job, agent choice, App installer and weekly skills review |
-| `src/notion_station` | Takes tasks from Notion to a pull request |
+| `src/notion_station` | Takes tasks from Notion to a merged pull request |
 | `scripts` | What the `make` commands run |
