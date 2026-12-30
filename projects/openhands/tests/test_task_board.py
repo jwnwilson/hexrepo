@@ -1,0 +1,167 @@
+"""The task board's API, in front of the shared rules in notion_station."""
+
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fake_notion import OWNER_NAME, FakeNotion, id_of
+from fastapi.testclient import TestClient
+
+from notion_station.board import NOT_SET_UP
+from notion_station.notion import Board
+from task_board import main
+from task_board.api import create_app
+
+ORIGIN = "https://agents.example.com"
+SETTINGS = {
+    "NOTION_TOKEN": "secret-1",
+    "NOTION_DATABASE_ID": "db",
+    "NOTION_VIEW_ID": "view",
+}
+
+
+@pytest.fixture
+def notion() -> FakeNotion:
+    return FakeNotion()
+
+
+@pytest.fixture
+def tokens(notion: FakeNotion, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The token of every connection made to Notion."""
+    used: list[str] = []
+
+    def client(token: str) -> httpx.Client:
+        used.append(token)
+        return httpx.Client(transport=httpx.MockTransport(notion), base_url="http://x")
+
+    main.board_for.cache_clear()
+    monkeypatch.setattr(main, "notion_client", client)
+    return used
+
+
+@pytest.fixture
+def folder(tmp_path: Path, tokens: list[str]) -> Path:
+    for name, value in SETTINGS.items():
+        (tmp_path / name).write_text(value)
+    return tmp_path
+
+
+def browser(folder: Path) -> TestClient:
+    app = create_app(main.answerer(folder, folder), ORIGIN)
+    return TestClient(app, headers={"Origin": ORIGIN})
+
+
+def ask(folder: Path, **request: Any) -> Any:
+    response = browser(folder).post("/board-api/ask", json=request)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_changes_a_task_in_notion(notion: FakeNotion, folder: Path) -> None:
+    page = notion.add(1, "Blocked")
+
+    answer = ask(folder, do="reply", id=page, text="Use B", after=None)
+
+    assert answer["ok"]["messages"][0]["author"] == "You"
+    assert notion.comments[page][0]["display_name"]["resolved_name"] == OWNER_NAME
+
+
+def test_says_whether_the_service_is_on(notion: FakeNotion, folder: Path) -> None:
+    assert ask(folder, do="list")["ok"]["isOn"] is False
+    (folder / "on").touch()
+    assert ask(folder, do="list")["ok"]["isOn"] is True
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "https://sandbox-1.example.com"},
+        {"Origin": "null"},
+        {"Origin": ""},
+        {"Content-Type": "text/plain"},
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    ],
+)
+def test_refuses_requests_from_other_sites(
+    notion: FakeNotion, folder: Path, headers: dict[str, str]
+) -> None:
+    """A page in a sandbox could send one, and the browser adds the owner's login."""
+    page = notion.add(1, "Backlog")
+    body = f'{{"do": "move", "id": "{page}", "from": "Backlog", "to": "To Do"}}'
+
+    response = browser(folder).post(
+        "/board-api/ask",
+        content=body,
+        headers={"Content-Type": "application/json", **headers},
+    )
+
+    assert response.status_code == 403
+    assert notion.sent == []
+    assert "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.parametrize("missing", SETTINGS)
+def test_runs_without_notion_settings(folder: Path, missing: str) -> None:
+    (folder / missing).unlink()
+
+    assert browser(folder).get("/board-api/health").status_code == 200
+    answer = ask(folder, do="list")
+    assert answer == {"error": "unavailable", "message": NOT_SET_UP}
+
+
+def test_a_new_token_needs_no_restart(folder: Path, tokens: list[str]) -> None:
+    client = browser(folder)
+    client.post("/board-api/ask", json={"do": "list"})
+    client.post("/board-api/ask", json={"do": "list"})
+    (folder / "NOTION_TOKEN").write_text("secret-2\n")
+    client.post("/board-api/ask", json={"do": "list"})
+
+    assert tokens == ["secret-1", "secret-2"]
+
+
+def test_a_reply_sent_twice_at_once_arrives_once(
+    notion: FakeNotion, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A browser tries again while the first try is still on its way."""
+    page = notion.add(1, "Blocked")
+    both_looked = threading.Barrier(2)
+    messages: Callable[..., Any] = Board.messages
+
+    def look(board: Board, page_id: str) -> Any:
+        found = messages(board, page_id)
+        try:
+            both_looked.wait(timeout=0.3)
+        except threading.BrokenBarrierError:
+            pass  # The second one had to wait, as it should
+        return found
+
+    monkeypatch.setattr(Board, "messages", look)
+    request = {"do": "reply", "id": page, "text": "Use B", "after": None}
+    app = create_app(main.answerer(folder, folder), ORIGIN)
+
+    def send() -> None:
+        TestClient(app, headers={"Origin": ORIGIN}).post("/board-api/ask", json=request)
+
+    threads = [threading.Thread(target=send) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(notion.comments[page]) == 1
+
+
+def test_offers_no_pages_about_itself(folder: Path) -> None:
+    client = browser(folder)
+    paths = ("/docs", "/redoc", "/openapi.json", "/board-api/docs")
+
+    assert {client.get(path).status_code for path in paths} == {404}
+
+
+def test_a_broken_request_is_not_an_outage(folder: Path) -> None:
+    answer = ask(folder, do="read", id=id_of(1)[:-1])
+
+    assert answer["error"] == "invalid"

@@ -1,0 +1,115 @@
+# The task board's API. Its page runs in the browser, inside OpenHands, and asks
+# this through the login. A pod of its own, so that the agent never gets the Notion
+# token and can't ask the board for changes itself.
+apiVersion: v1
+kind: Service
+metadata:
+  name: board
+spec:
+  selector: {app: board}
+  ports:
+    - {port: 8010, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: board
+spec:
+  # Never two at once, or a reply could be posted twice
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: board}
+  template:
+    metadata:
+      labels: {app: board}
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Where the volume below is, and the only node with this image
+      nodeSelector:
+        kubernetes.io/hostname: desktop-worker-01
+      tolerations:
+        - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      containers:
+        - name: board
+          image: agent-canvas
+          command: [python3, -m, task_board.main]
+          env:
+            - {name: PYTHONPATH, value: /opt/harness/src}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
+            # As in ingress.yaml. Only a page from here may ask for anything
+            - {name: UI_HOST, value: agents-k3s.jwnwilson.co.uk}
+          ports:
+            - {name: http, containerPort: 8010}
+          readinessProbe:
+            httpGet: {path: /board-api/health, port: http}
+          livenessProbe:
+            httpGet: {path: /board-api/health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            runAsUser: 10004
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            # Only to see whether the Notion service is switched on
+            - name: state
+              mountPath: /var/lib/notion-station
+              subPath: notion-station
+              readOnly: true
+            - {name: notion, mountPath: /etc/notion, readOnly: true}
+            - {name: notion-src, mountPath: /opt/harness/src/notion_station}
+            - {name: board-src, mountPath: /opt/harness/src/task_board}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: state-canvas-0, readOnly: true}
+        - name: notion
+          secret: {secretName: notion, optional: true, defaultMode: 0440}
+        - name: notion-src
+          configMap: {name: notion-src}
+        - name: board-src
+          configMap: {name: board-src}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: board
+spec:
+  podSelector:
+    matchLabels: {app: board}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: login}
+      ports:
+        - {port: 8010, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    # Notion
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - {port: 443, protocol: TCP}

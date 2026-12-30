@@ -263,7 +263,9 @@ def test_login_matches_the_hetzner_one(manifests: list[Manifest]) -> None:
     env = {item["name"]: item["value"] for item in login["env"]}
     different = {
         "OAUTH2_PROXY_HTTP_ADDRESS": "0.0.0.0:4180",
-        "OAUTH2_PROXY_UPSTREAMS": "http://canvas:8000",
+        # Only the cluster has a task board
+        "OAUTH2_PROXY_UPSTREAMS": "http://canvas:8000,http://board:8010/board-api/",
+        "OAUTH2_PROXY_API_ROUTES": "^/(api|board-api)/",
         "OAUTH2_PROXY_TRUSTED_PROXY_IPS": "10.42.0.0/16",
     }
     shared = {
@@ -331,26 +333,95 @@ def test_only_the_notion_service_gets_its_settings_and_records(
     assert secret == {"secretName": "notion", "optional": True, "defaultMode": 0o440}
 
 
-def test_the_notion_service_is_not_the_agent(canvas: Manifest) -> None:
-    users = [
-        container(canvas, name)["securityContext"]["runAsUser"]
-        for name in ("canvas", "github-token", "notion-station")
-    ]
+def test_the_notion_services_are_not_the_agent(
+    canvas: Manifest, board: Manifest
+) -> None:
+    names = ("canvas", "github-token", "notion-station")
+    services = [*(container(canvas, name) for name in names), *containers(board)]
+    users = {item["securityContext"]["runAsUser"] for item in services}
 
-    assert len(set(users)) == 3
+    assert len(users) == 4
 
 
-def test_the_cluster_gets_every_file_of_the_notion_service(
-    manifests: list[Manifest],
+@pytest.mark.parametrize(
+    ("config", "folder"),
+    [("notion-src", "notion_station"), ("board-src", "task_board")],
+)
+def test_the_cluster_gets_every_file_of_the_notion_services(
+    manifests: list[Manifest], config: str, folder: str
 ) -> None:
     source = next(
         m
         for m in manifests
-        if m["kind"] == "ConfigMap" and m["metadata"]["name"].startswith("notion-src")
+        if m["kind"] == "ConfigMap" and m["metadata"]["name"].startswith(config)
     )
-    files = {path.name for path in (PROJECT / "src/notion_station").glob("*.py")}
+    files = {path.name for path in (PROJECT / "src" / folder).glob("*.py")}
 
     assert set(source["data"]) == files
+
+
+@pytest.fixture(scope="module")
+def board(manifests: list[Manifest]) -> Manifest:
+    spec: Manifest = find(manifests, "Deployment", "board")["spec"]
+    pod: Manifest = spec["template"]["spec"]
+    return pod
+
+
+def test_the_board_gets_only_the_notion_settings_and_the_switch(
+    board: Manifest,
+) -> None:
+    (item,) = containers(board)
+    outside = {v["name"]: v for v in board["volumes"] if "configMap" not in v}
+    state = next(m for m in item["volumeMounts"] if m["name"] == "state")
+
+    assert "envFrom" not in item
+    assert not any("valueFrom" in e for e in item["env"])
+    assert outside == {
+        "notion": {
+            "name": "notion",
+            # Without Notion settings, the board must still start
+            "secret": {"secretName": "notion", "optional": True, "defaultMode": 0o440},
+        },
+        "state": {
+            "name": "state",
+            "persistentVolumeClaim": {"claimName": "state-canvas-0", "readOnly": True},
+        },
+    }
+    assert (state["subPath"], state["readOnly"]) == ("notion-station", True)
+
+
+def test_the_board_answers_only_openhands_own_page(
+    manifests: list[Manifest], board: Manifest
+) -> None:
+    env = {e["name"]: e["value"] for e in containers(board)[0]["env"]}
+    (rule,) = find(manifests, "Ingress", "openhands")["spec"]["rules"]
+
+    assert env["UI_HOST"] == rule["host"]
+
+
+def test_only_the_login_can_reach_the_board(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "board")["spec"]
+    login = find(manifests, "NetworkPolicy", "login")["spec"]
+    ports = [{"port": 8010, "protocol": "TCP"}]
+    to_board = {
+        "to": [{"podSelector": {"matchLabels": {"app": "board"}}}],
+        "ports": ports,
+    }
+
+    assert policy["podSelector"] == {"matchLabels": {"app": "board"}}
+    assert policy["ingress"] == [
+        {"from": [{"podSelector": {"matchLabels": {"app": "login"}}}], "ports": ports}
+    ]
+    assert to_board in login["egress"]
+
+
+def test_the_board_only_reaches_the_internet(manifests: list[Manifest]) -> None:
+    dns, internet = find(manifests, "NetworkPolicy", "board")["spec"]["egress"]
+
+    assert {port["port"] for port in dns["ports"]} == {53}
+    (destination,) = internet["to"]
+    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+    assert internet["ports"] == [{"port": 443, "protocol": "TCP"}]
 
 
 def test_each_sandbox_leads_through_a_login_to_its_own_port(
@@ -389,6 +460,7 @@ def test_sandboxes_let_in_the_same_people_with_another_cookie(
         "OAUTH2_PROXY_HTTP_ADDRESS",
         "OAUTH2_PROXY_UPSTREAMS",
         "OAUTH2_PROXY_UPSTREAM_TIMEOUT",
+        "OAUTH2_PROXY_API_ROUTES",
         "OAUTH2_PROXY_COOKIE_NAME",
     }
     for sandbox in settings("sandbox-login"):

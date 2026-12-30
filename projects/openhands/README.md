@@ -222,7 +222,7 @@ What to know:
 - **The agent can read the cluster**, but not its secrets, **and run things in the `agent-work` namespace**, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Until then it can sign in and see nothing. The deploy stops if it finds that the agent could take over the cluster.
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
-- The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
+- The address is also in `infra/k3s/app/ingress.yaml` and `board.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
 
 ### Try a pull request in a sandbox
 
@@ -348,4 +348,5 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job, agent choice, App installer and weekly skills review |
 | `src/notion_station` | Takes tasks from Notion to a merged pull request. [Pi Roam](../pi_roam/README.md) uses it too |
+| `src/task_board` | Answers the task board's page. Runs only on the cluster, in a pod of its own, because it holds the Notion token. The page itself isn't built yet |
 | `scripts` | What the `make` commands run |

@@ -47,7 +47,8 @@ others_cannot_reach_openhands() {
   kubectl exec -n default deploy/ingress-nginx-controller -- sh -c \
     "curl -fsS -m 5 http://login.$NAMESPACE:4180/ping &&
       { curl -s -m 5 http://canvas.$NAMESPACE:8000/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; } &&
-      { curl -s -m 5 http://sandbox.$NAMESPACE:8101/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
+      { curl -s -m 5 http://sandbox.$NAMESPACE:8101/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; } &&
+      { curl -s -m 5 http://board.$NAMESPACE:8010/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
 }
 
 # After a first install, the certificate can need a few minutes
@@ -57,7 +58,7 @@ for _ in {1..18}; do
 done
 
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
-for path in / /api/settings /api/automation/v1 /vscode/ /sockets; do
+for path in / /api/settings /api/automation/v1 /vscode/ /sockets /board-api/ask; do
   check "$path needs login" needs_login "$path"
 done
 
@@ -70,7 +71,7 @@ check "OpenHands accepts its public name" in_pod canvas \
   "curl -fsS -o /dev/null -H 'Host: $ui_host' http://127.0.0.1:8000/"
 check "OpenHands still needs its own key" in_pod canvas \
   "test \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: $ui_host' http://127.0.0.1:8000/api/settings) = 401"
-check "other pods cannot reach OpenHands or a sandbox" others_cannot_reach_openhands
+check "other pods cannot reach OpenHands, a sandbox or the task board" others_cannot_reach_openhands
 
 check "agent has a GitHub token" in_pod canvas "test -s /run/harness/github-token"
 check "agent has its own Docker" in_pod canvas "docker info"
@@ -94,5 +95,10 @@ check "agent cannot reach the node's SSH" is_blocked "$node_address:22"
 check "agent cannot reach the node's kubelet" is_blocked "$node_address:10250"
 check "agent cannot reach the control plane's SSH" is_blocked "$kubernetes_api:22"
 check "agent cannot reach the control plane's kubelet" is_blocked "$kubernetes_api:10250"
+
+# Running first, or "cannot reach" would prove nothing
+check "task board is running" kubectl rollout status -n "$NAMESPACE" deployment/board --timeout=10s
+board_address=$(kubectl get service board -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
+check "agent cannot reach the task board" is_blocked "$board_address:8010"
 
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }

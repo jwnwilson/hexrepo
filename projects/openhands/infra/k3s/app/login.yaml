@@ -7,7 +7,8 @@ spec:
   ports:
     - {port: 4180, targetPort: http}
 ---
-# Runs on a Raspberry Pi, away from the agent. Settings match infra/edge.
+# Runs on a Raspberry Pi, away from the agent. Settings match infra/edge,
+# except for the task board, which only the cluster has.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,7 +30,7 @@ spec:
             - secretRef: {name: login}
           env:
             - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180"}
-            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://canvas:8000"}
+            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://canvas:8000,http://board:8010/board-api/"}
             - {name: OAUTH2_PROXY_REVERSE_PROXY, value: "true"}
             # Only pods, and the network policy only lets ingress-nginx in
             - {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 10.42.0.0/16}
@@ -43,7 +44,7 @@ spec:
             - {name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax}
             - {name: OAUTH2_PROXY_COOKIE_EXPIRE, value: 168h}
             # Background requests get a 401 rather than a redirect to Auth0
-            - {name: OAUTH2_PROXY_API_ROUTES, value: ^/api/}
+            - {name: OAUTH2_PROXY_API_ROUTES, value: ^/(api|board-api)/}
             - {name: OAUTH2_PROXY_UPSTREAM_TIMEOUT, value: 10m}
           ports:
             - {name: http, containerPort: 4180}
