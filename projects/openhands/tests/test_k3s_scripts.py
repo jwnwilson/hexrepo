@@ -239,14 +239,16 @@ def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
     assert calls(cluster).count("delete secret") == 1
 
 
-def resume(folder: Path, target: str, **stand_ins: str) -> tuple[int, str]:
+def resume(
+    folder: Path, target: str, *options: str, **stand_ins: str
+) -> tuple[int, str]:
     """Runs a real Makefile target, with these programs replaced."""
     shutil.copy(PROJECT / "Makefile", folder)
     for name, script in stand_ins.items():
         (folder / name).write_text(f"#!/bin/bash\n{script}\n")
         (folder / name).chmod(0o755)
     result = subprocess.run(
-        ["make", target, "SSH=echo ssh:"],
+        ["make", target, "SSH=echo ssh:", *options],
         cwd=folder,
         env={**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True,
@@ -289,6 +291,21 @@ def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
     assert (code == 0) is switches_on
     if pauses_hetzner:
         assert done.index("ssh:") < done.index("touch")
+
+
+def test_the_cluster_takes_tasks_when_there_was_never_a_hetzner_server(
+    tmp_path: Path,
+) -> None:
+    code, done = resume(
+        tmp_path,
+        "k3s-notion-resume",
+        "HETZNER=none",
+        terraform="echo '{}'",
+        kubectl='echo "kubectl: $*"',
+    )
+
+    assert code == 0
+    assert "touch /var/lib/notion-station/on" in done
 
 
 @pytest.mark.parametrize(
