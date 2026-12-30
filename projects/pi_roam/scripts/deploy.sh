@@ -34,6 +34,7 @@ if ! kubectl get node "$NODE" > /dev/null; then
   exit 1
 fi
 
+../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
 
 save_secret() { # name, source...

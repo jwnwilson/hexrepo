@@ -36,13 +36,11 @@ temporal-down:
 temporal-status:
 	kubectl get deploy/temporal deploy/temporal-ui deploy/$(TEMPORAL_WORKER_DEPLOY) sts/$(TEMPORAL_DB_STS) -n $(TEMPORAL_NS)
 
-## Let the agents in OpenHands and Pi Roam read the cluster. Shows the changes and asks first
+## Let the agents read the cluster, and OpenHands' agent run things in agent-work. Asks first
 agent-access-on:
-	@kubectl diff -k infra/agent-access; [ $$? -le 1 ]
-	@read -p "Type yes to apply this: " answer; [ "$$answer" = yes ]
-	kubectl apply -k infra/agent-access
+	@./scripts/agent-access-on.sh
 
-## Take all of that away, at once
+## Take all of that away, at once. What runs in agent-work keeps running
 agent-access-off:
 	kubectl delete clusterrolebindings,clusterroles -l agent-access=true
 	kubectl delete rolebindings -A -l agent-access=true
