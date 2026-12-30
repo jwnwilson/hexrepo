@@ -61,6 +61,11 @@ def mounts(item: Manifest) -> dict[str, tuple[str, str | None]]:
     }
 
 
+def env_secrets(item: Manifest) -> set[str]:
+    sources = (variable.get("valueFrom", {}) for variable in item.get("env", []))
+    return {s["secretKeyRef"]["name"] for s in sources if "secretKeyRef" in s}
+
+
 def readers(pod: Manifest, secret: str) -> set[str]:
     volumes = {
         v["name"]
@@ -72,8 +77,15 @@ def readers(pod: Manifest, secret: str) -> set[str]:
         for c in containers(pod)
         if volumes & {name for name, _ in mounts(c).values()}
         or any(s["secretRef"]["name"] == secret for s in c.get("envFrom", []))
-        or f"'secretKeyRef': {{'name': '{secret}'" in str(c.get("env"))
+        or secret in env_secrets(c)
     }
+
+
+def test_finds_a_secret_whatever_the_order_of_its_fields() -> None:
+    reference = {"key": "github-app.pem", "name": "github-app-key"}
+    item = {"name": "agent", "env": [{"valueFrom": {"secretKeyRef": reference}}]}
+
+    assert readers({"containers": [item], "volumes": []}, "github-app-key") == {"agent"}
 
 
 @pytest.fixture(scope="module")

@@ -13,7 +13,10 @@ secrets=$staging/secrets
 
 PYTHONPATH=../openhands/src uv run --frozen python -m harness.settings . "$secrets" \
   --env-file .env.roam --service roam
-kubectl kustomize --load-restrictor LoadRestrictionsNone infra/app > "$staging/app.yaml"
+# Pods only read most secrets when they start, so a change to one restarts them
+version=$(cat "$secrets"/* | shasum -a 256 | cut -d ' ' -f 1)
+kubectl kustomize --load-restrictor LoadRestrictionsNone infra/app |
+  sed "s/SET_BY_DEPLOY/$version/" > "$staging/app.yaml"
 
 if unpinned=$(grep -E '^ +(- )?image: ' "$staging/app.yaml" | grep -v '@sha256:'); then
   echo "Add the digest to infra/app/kustomization.yaml for:$unpinned" >&2
@@ -35,21 +38,13 @@ save_secret() { # name, source...
 }
 
 kubectl apply -f infra/app/namespace.yaml
-# Joined with &&, because bash ignores "set -e" inside $(...)
-saved=$(
-  save_secret roam --from-env-file="$secrets/roam.env" &&
-    save_secret login --from-env-file="$secrets/edge.env" &&
-    save_secret login-emails --from-file="$secrets/allowed-emails.txt" &&
-    save_secret github-app --from-env-file="$secrets/github.env" &&
-    save_secret github-app-key --from-file="$secrets/github-app.pem"
-)
+save_secret roam --from-env-file="$secrets/roam.env"
+save_secret login --from-env-file="$secrets/edge.env"
+save_secret login-emails --from-file="$secrets/allowed-emails.txt"
+save_secret github-app --from-env-file="$secrets/github.env"
+save_secret github-app-key --from-file="$secrets/github-app.pem"
 kubectl apply -f - < "$staging/app.yaml"
 
-# Pods only read most of these when they start
-if [[ "$saved" == *configured* ]]; then
-  echo "A secret changed, so Pi Roam is restarting."
-  kubectl rollout restart -n "$NAMESPACE" statefulset/roam deployment/login
-fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
 echo "Deployed. Run 'make verify', then 'make login-link'."

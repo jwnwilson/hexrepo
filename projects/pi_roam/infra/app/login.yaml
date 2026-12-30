@@ -19,6 +19,7 @@ spec:
   template:
     metadata:
       labels: {app: login}
+      annotations: {pi-roam/secrets: SET_BY_DEPLOY}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

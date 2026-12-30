@@ -19,6 +19,7 @@ spec:
   template:
     metadata:
       labels: {app: roam}
+      annotations: {pi-roam/secrets: SET_BY_DEPLOY}
     spec:
       # Every user in this pod, root included, is an ordinary one on the node.
       # Docker below depends on it. Never run it privileged without this.

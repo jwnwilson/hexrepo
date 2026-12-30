@@ -2,6 +2,7 @@
 commands that would reach the cluster."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -130,12 +131,7 @@ case "$*" in
   "apply -f -")
     content=$(cat)
     if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
-    echo "$content" >> "$here/applied"
-    if [[ -n "${CHANGED:-}" && "$content" == *"$CHANGED"* ]]; then
-      echo "secret/x configured"
-    else
-      echo "secret/x unchanged"
-    fi ;;
+    echo "$content" >> "$here/applied" ;;
 esac
 """
 
@@ -171,13 +167,21 @@ def test_deploy_applies_everything_and_shows_no_secret(cluster: Path) -> None:
     assert ROAM_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
 
 
-@pytest.mark.parametrize(("changed", "restarts"), [("", 0), ("ANTHROPIC_API_KEY", 1)])
-def test_deploy_only_interrupts_work_when_a_secret_changed(
-    cluster: Path, changed: str, restarts: int
-) -> None:
-    run(cluster, "deploy.sh", CHANGED=changed)
+def secrets_versions(project: Path) -> list[str]:
+    return re.findall(r"pi-roam/secrets: (\w+)", recorded(project, "applied"))
 
-    assert recorded(cluster, "calls").count("rollout restart") == restarts
+
+def test_deploy_only_restarts_pods_when_a_secret_changed(cluster: Path) -> None:
+    run(cluster, "deploy.sh")
+    run(cluster, "deploy.sh")
+    write_env(cluster / ".env.roam", {**ROAM_ENV, "ANTHROPIC_API_KEY": "n" * 40})
+    run(cluster, "deploy.sh")
+
+    # Kubernetes restarts a pod when this changes. Each deploy sets it on both.
+    first, _, second, _, third, _ = versions = secrets_versions(cluster)
+    assert versions == [first] * 4 + [third] * 2
+    assert third != second
+    assert len(first) == 64
 
 
 def test_deploy_needs_the_claude_key(cluster: Path) -> None:
