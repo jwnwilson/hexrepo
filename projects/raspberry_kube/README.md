@@ -73,17 +73,20 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
 
 ### Move from inlets
 
-1. Change the Makefiles in `openhands`, `pi_roam` and this project (`DNS_LOGIN`). They read the address from the inlets `Tunnel`, so until then their DNS commands point back at inlets. The new address is in:
+DNS commands use the inlets address unless you say `TUNNEL=frp`. That stops if frp isn't connected.
+
+1. Move one site first, then test logging in and a long conversation. In `projects/pi_roam`:
 
    ```bash
-   kubectl get configmap -n frp frp-server -o jsonpath='{.data.address}'
+   TUNNEL=frp make apply
    ```
 
-2. Move one record, then test logging in, a long agent conversation and `kubectl`. Then move the rest, including records Terraform doesn't manage.
-3. Leave both running for a few days, and check that a certificate renews.
-4. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription. Update the `k3s` skill, which describes inlets.
+2. Move the rest: `TUNNEL=frp make k3s-apply` in `projects/openhands`, and `TUNNEL=frp make dns-apply` here. Change records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53.
+3. Change the default in `scripts/tunnel-address.sh` to `frp`. Until then, running those commands without `TUNNEL=frp` points DNS back at inlets.
+4. Leave both running for a few days, and check that a certificate renews.
+5. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription. Update the `k3s` skill, which describes inlets.
 
-To go back before step 4, point the records at the inlets address again.
+To go back before step 5, run the same commands with `TUNNEL=inlets`.
 
 ### Look after it
 
