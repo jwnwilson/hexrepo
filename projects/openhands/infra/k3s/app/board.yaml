@@ -1,7 +1,8 @@
 # The task board's API. Its page runs in the browser, inside OpenHands, and asks
 # this through the login. In a pod of its own, so that the agent never gets the
 # Notion token. That alone doesn't stop an agent from using the owner's login:
-# OpenHands' own pod sees it too.
+# OpenHands' own pod sees it too. The owner accepted that, because the board can't
+# approve or merge anything. Think again before it can do more.
 apiVersion: v1
 kind: Service
 metadata:
