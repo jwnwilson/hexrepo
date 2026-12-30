@@ -38,8 +38,20 @@ in_pod() { # container, script
 as_docker_root() {
   in_pod canvas "docker run --rm --privileged --pid=host --network=host $PROBE_IMAGE sh -c '$1'"
 }
-is_blocked() { # address:port. GitHub first, to prove the network itself works
-  as_docker_root "nc -z -w 5 api.github.com 443 && ! nc -z -w 5 ${1%:*} ${1#*:}"
+# GitHub first, to prove the network itself works. Each outcome has its own exit
+# code, so a network blip doesn't look like a hole in the block.
+NO_NETWORK=3
+REACHED=4
+check_blocked() { # name, address:port
+  as_docker_root "nc -z -w 5 api.github.com 443 || exit $NO_NETWORK
+    nc -z -w 5 ${2%:*} ${2#*:} && exit $REACHED; exit 0" > /dev/null 2>&1
+  case $? in
+    0) echo "ok    agent cannot reach $1"; return ;;
+    "$REACHED") echo "FAIL  agent reached $1, which should be blocked" ;;
+    "$NO_NETWORK") echo "FAIL  could not check $1: GitHub did not answer, so the network may be down. Run again" ;;
+    *) echo "FAIL  could not check $1: kubectl or Docker failed" ;;
+  esac
+  failures=$((failures + 1))
 }
 # In curl, 7 is "refused" and 28 is "timed out". Reaching the login first proves
 # that the network itself works.
@@ -89,10 +101,10 @@ check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"
 check "agent's Docker cannot change the node" as_docker_root \
   "! ( : >> /proc/sys/kernel/panic ) 2> /dev/null"
-check "agent cannot reach the router" is_blocked "${node_address%.*}.1:80"
-check "agent cannot reach the node's SSH" is_blocked "$node_address:22"
-check "agent cannot reach the node's kubelet" is_blocked "$node_address:10250"
-check "agent cannot reach the control plane's SSH" is_blocked "$kubernetes_api:22"
-check "agent cannot reach the control plane's kubelet" is_blocked "$kubernetes_api:10250"
+check_blocked "the router" "${node_address%.*}.1:80"
+check_blocked "the node's SSH" "$node_address:22"
+check_blocked "the node's kubelet" "$node_address:10250"
+check_blocked "the control plane's SSH" "$kubernetes_api:22"
+check_blocked "the control plane's kubelet" "$kubernetes_api:10250"
 
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }
