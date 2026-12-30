@@ -135,3 +135,9 @@ def test_images_are_pinned(services: dict[str, Any]) -> None:
 
 def test_containers_return_after_a_reboot(services: dict[str, Any]) -> None:
     assert {service["restart"] for service in services.values()} == {"unless-stopped"}
+
+
+def test_logging_in_always_asks_who_you_are(login: dict[str, str]) -> None:
+    """Auth0 remembers people, so logging out would let them straight back in.
+    The cluster's logins must match this one: see test_k3s_manifests.py."""
+    assert login["OAUTH2_PROXY_PROMPT"] == "login"

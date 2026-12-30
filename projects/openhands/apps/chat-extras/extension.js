@@ -1,5 +1,6 @@
 // Runs inside OpenHands' page, as one file because OpenHands loads only one.
-// It relies on two places in the page: the message box and the agent's messages.
+// It relies on three places in the page: the message box, the agent's messages
+// and the sidebar's settings link.
 // The rest goes through OpenHands' App features. "make check-canvas" looks for both.
 
 const MAX_SUGGESTIONS = 3;
@@ -163,6 +164,15 @@ export function foldUnchanged(rows) {
 
 const NAME = "chat-extras";
 const CHAT_BOX = '[data-testid="interactive-chat-box"]';
+// In the open sidebar and the phone's menu, and in the narrow sidebar
+const SETTINGS_LINKS =
+  '[data-testid="backend-selector-settings-link"], [data-testid="collapsed-settings-link"]';
+const LOG_OUT = '[data-chat-extras="log-out"]';
+// Belongs to the login in front of OpenHands
+const LOG_OUT_PATH = "/oauth2/sign_out";
+const LOG_OUT_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4
+  M16 17l5-5-5-5M21 12H9"/></svg>`;
 const AGENT_MESSAGE = '[data-testid="agent-message"]';
 const PICTURE = 'img[data-chat-extras="picture"]';
 const SMALLEST_ENLARGEMENT = 2;
@@ -234,7 +244,27 @@ ${AGENT_MESSAGE} img[data-chat-extras="picture"]:focus-visible { outline: 2px so
 [data-part="code"] > div > :last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-part="code"] > [data-kind="added"] { background: rgb(60 180 90 / 18%); }
 [data-part="code"] > [data-kind="removed"] { background: rgb(230 80 80 / 18%); }
+${LOG_OUT} {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px;
+  border-radius: 6px; color: var(--oh-muted, #a3b0c4);
+}
+${LOG_OUT}:hover { background: var(--oh-surface-raised, #2c313f); color: var(--oh-foreground, #eef2f7); }
+${LOG_OUT}:focus-visible { outline: 2px solid var(--oh-focus, #8ab4f8); }
 [data-part="code"] > button { display: block; width: 100%; padding: 2px 16px 2px 68px; color: var(--oh-muted, #a3b0c4); }`;
+
+/** Puts Log out beside each settings link. OpenHands redraws them, so this runs again. */
+function placeLogOut() {
+  document.querySelectorAll(LOG_OUT).forEach((link) => {
+    if (!link.previousElementSibling?.matches(SETTINGS_LINKS)) link.remove();
+  });
+  document.querySelectorAll(SETTINGS_LINKS).forEach((settings) => {
+    if (settings.nextElementSibling?.matches(LOG_OUT)) return;
+    const link = element("a", { href: LOG_OUT_PATH, title: "Log out", innerHTML: LOG_OUT_ICON });
+    link.dataset.chatExtras = "log-out";
+    link.setAttribute("aria-label", "Log out");
+    settings.after(link);
+  });
+}
 
 const report = (message, error) => console.error(`${NAME}: ${message}`, error);
 
@@ -732,6 +762,7 @@ export function activate(host) {
       draw();
     }
     placeRow();
+    placeLogOut();
     images?.sync();
     viewer.sync();
   };
@@ -787,6 +818,7 @@ export function activate(host) {
     images?.stop();
     viewer.stop();
     row?.remove();
+    document.querySelectorAll(LOG_OUT).forEach((link) => link.remove());
     changes.forEach((tab) => tab.stop());
     changes.clear();
     styles.remove();
