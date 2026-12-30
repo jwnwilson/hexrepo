@@ -27,12 +27,9 @@ SHARED_BY_TESTS = (
 TERRAFORM_MODULES = "infra/tf/aws/modules/"
 TERRAFORM_CHECK = (".github/workflows/terraform.yaml", "tools/ci/")
 TERRAFORM_SUFFIXES = (".tf", ".hcl", ".tfvars")
-# CI applies neither of these, and both were already invalid when this was added.
+# CI doesn't apply this, and it was already invalid when this was added.
 # Remove a folder from this list once it is fixed.
-INVALID_TERRAFORM_ROOTS = (
-    "infra/tf/aws/users",
-    "projects/job_finder_9000/infra/tf/aws/environment",
-)
+INVALID_TERRAFORM_ROOTS = ("projects/job_finder_9000/infra/tf/aws/environment",)
 
 LIB_REFERENCE = re.compile(r"\.\./libs/([\w-]+)")
 SIBLING_LIB_REFERENCE = re.compile(r'"\.\./([\w-]+)"')
