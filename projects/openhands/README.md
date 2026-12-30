@@ -241,7 +241,7 @@ To add them to an existing install:
 2. Run `make k3s-apply` for the DNS records.
 3. Run `make k3s-deploy`. This restarts OpenHands once. Then run `make k3s-verify`.
 
-A sandbox stops when OpenHands restarts, or when three newer ones have started. Its old link then shows an error or says it was replaced: ask the agent to start it again.
+A sandbox starts again after OpenHands restarts, but a backend it uses doesn't. It is replaced once three newer ones have started, and its old link then says so. In either case, ask the agent to start it again.
 
 A sandbox runs code that nobody has reviewed, so don't type real passwords or keys into one.
 

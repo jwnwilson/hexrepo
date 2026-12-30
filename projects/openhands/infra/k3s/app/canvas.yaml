@@ -95,10 +95,25 @@ spec:
             # Lead to ports 8101 to 8103 here, through the login in sandbox.yaml
             - name: SANDBOX_URLS
               value: https://sandbox-1.jwnwilson.co.uk,https://sandbox-2.jwnwilson.co.uk,https://sandbox-3.jwnwilson.co.uk
+            # On the volume, so that a restart can bring the sandboxes back
+            - {name: SANDBOX_STATE, value: /home/openhands/.openhands/sandboxes}
             # Without this second name, the API answers without the key
             - name: OH_SESSION_API_KEYS_0
               valueFrom:
                 secretKeyRef: {name: canvas, key: LOCAL_BACKEND_API_KEY}
+          # In the background, and never failing: Kubernetes stops a container
+          # whose hook fails, and waits for one that is slow
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    if [ -f "$SANDBOX_STATE/sandbox.mjs" ]; then
+                      setsid node "$SANDBOX_STATE/sandbox.mjs" restore > /tmp/sandbox-restore.log 2>&1 &
+                    fi
+                    exit 0
           ports:
             - {name: http, containerPort: 8000}
           startupProbe:

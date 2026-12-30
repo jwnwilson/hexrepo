@@ -122,7 +122,7 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 - For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them.
 - You can't open the address yourself: the network rules block it, and it needs the owner's login. Open the port that the script prints instead, such as `http://localhost:8101`, and use the change there.
 - Run it again after every push that changes the app. The address stays the same.
-- There are three addresses. A new sandbox replaces the oldest, and all of them stop when OpenHands restarts.
+- There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
 
 If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
 

@@ -4,12 +4,13 @@
 //   node sandbox.mjs start <branch> --api <backend port>      (no frontend)
 //   node sandbox.mjs list
 //   node sandbox.mjs stop <branch>
+//   node sandbox.mjs restore       (OpenHands runs this when it starts)
 //
 // Only works in OpenHands on the home cluster, which sets SANDBOX_URLS. Each
 // address leads through the login to a port here: see projects/openhands.
 import { spawn } from "node:child_process";
 import {
-  createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+  copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -19,9 +20,10 @@ import { parseArgs } from "node:util";
 
 const STATE = process.env.SANDBOX_STATE ?? path.join(tmpdir(), "hexrepo-sandboxes");
 const FIRST_PORT = Number(process.env.SANDBOX_FIRST_PORT ?? 8101);
-const URLS = (process.env.SANDBOX_URLS ?? "").split(",").filter(Boolean);
+const URLS = (process.env.SANDBOX_URLS ?? "").split(",").filter(Boolean).map((url) => url.replace(/\/$/, ""));
 const NO_HOSTING = 3;
 const START_ATTEMPTS = 50;
+const IDENTITY = "/__sandbox";
 const TYPES = {
   ".css": "text/css", ".gif": "image/gif", ".gltf": "model/gltf+json", ".html": "text/html; charset=utf-8",
   ".ico": "image/x-icon", ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".js": "text/javascript",
@@ -46,12 +48,28 @@ function isRunning(pid) {
   }
 }
 
-function running() {
+function saved() {
   if (!existsSync(STATE)) return [];
   return readdirSync(STATE)
     .filter((name) => name.endsWith(".json"))
-    .map((name) => JSON.parse(readFileSync(path.join(STATE, name), "utf8")))
-    .filter(({ pid }) => isRunning(pid));
+    .map((name) => JSON.parse(readFileSync(path.join(STATE, name), "utf8")));
+}
+
+// Asks the sandbox itself, because after a restart a saved process number can
+// belong to something else
+async function findProcess({ port, branch }) {
+  try {
+    const answer = await fetch(`http://127.0.0.1:${port}${IDENTITY}`);
+    const found = await answer.json();
+    return found.branch === branch ? found.pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function running() {
+  const records = await Promise.all(saved().map(async (record) => ({ ...record, pid: await findProcess(record) })));
+  return records.filter(({ pid }) => pid);
 }
 
 async function stop({ slot, pid }) {
@@ -82,8 +100,9 @@ function serveBuild(dir, pathname, res) {
   const file = path.join(dir, pathname);
   const isInside = file === dir || file.startsWith(dir + path.sep);
   if (isInside && !isWorker && existsSync(file) && statSync(file).isFile()) return sendFile(res, file);
-  if (isWorker || !isInside || path.extname(pathname)) return res.writeHead(404).end("Not found");
-  return sendFile(res, path.join(dir, "index.html"));
+  const page = path.join(dir, "index.html");
+  if (isWorker || !isInside || path.extname(pathname) || !existsSync(page)) return res.writeHead(404).end("Not found");
+  return sendFile(res, page);
 }
 
 function callBackend(port, req, res) {
@@ -120,6 +139,7 @@ function serve({ branch, port, dir, api }) {
         return res.writeHead(400).end("Bad address");
       }
       res.setHeader("cache-control", "no-store");
+      if (pathname === IDENTITY) return res.end(JSON.stringify({ branch, pid: process.pid }));
       if (wanted && wanted !== branch) {
         return res.writeHead(410).end("This sandbox was replaced by a newer one. Ask the agent to start it again.");
       }
@@ -131,6 +151,55 @@ function serve({ branch, port, dir, api }) {
 
 // ---- Commands
 
+// Resolves to what the public address answered. Leaves nothing running if it fails.
+async function launch({ slot, branch, port, dir, api }) {
+  const settings = JSON.stringify({ branch, port, dir, api });
+  const child = spawn(process.execPath, [import.meta.filename, "serve", settings], { detached: true, stdio: "ignore" });
+  child.on("error", () => {});
+  child.unref();
+  const { pid } = child;
+  const giveUp = async (reason) => {
+    if (pid) await stop({ slot, pid });
+    throw new Error(reason);
+  };
+
+  let attempts = START_ATTEMPTS;
+  while (!(await findProcess({ port, branch }))) {
+    if (!attempts--) await giveUp("The sandbox didn't start");
+    await sleep(100);
+  }
+
+  const base = URLS[slot];
+  const answer = await fetch(base, { redirect: "manual" }).catch(() => undefined);
+  if (answer?.ok) await giveUp(`${base} answers without a login, so the sandbox was stopped. Tell the owner.`);
+  // The cluster's network rules normally stop the agent from reaching its own
+  // address. "make k3s-verify" in projects/openhands checks the login from outside.
+  if (answer && ![302, 401, 403].includes(answer.status)) {
+    await giveUp(`${base} doesn't lead to the login (${answer.status}). Say so under **Not checked**.`);
+  }
+  return answer;
+}
+
+// Brings back what ran before OpenHands restarted. Backends don't come back.
+async function restore() {
+  const wanted = saved().filter(({ slot }) => slot < URLS.length);
+  const alive = await running();
+  const stopped = wanted.filter(({ slot }) => !alive.some((other) => other.slot === slot));
+  await Promise.all(
+    stopped.map(async (record) => {
+      if (record.dir && !existsSync(path.join(record.dir, "index.html"))) {
+        rmSync(recordOf(record.slot));
+        return console.error(`The build of ${record.branch} is gone`);
+      }
+      if (await canConnect(record.port)) return console.error(`Something else is using port ${record.port}`);
+      return launch(record).then(
+        () => console.error(`Restored ${record.branch}`),
+        (error) => console.error(`${record.branch}: ${error.message}`),
+      );
+    }),
+  );
+}
+
 async function start(branch, { dir, api }) {
   if (!URLS.length) {
     fail("No sandbox hosting here: only OpenHands on the home cluster has it. Say so under **Not checked**.", NO_HOSTING);
@@ -140,7 +209,7 @@ async function start(branch, { dir, api }) {
   if (folder && !existsSync(path.join(folder, "index.html"))) fail(`No index.html in ${folder}. Build the app first.`);
   if (api && !(await canConnect(Number(api)))) fail(`Nothing answers on port ${api}. Start the backend first.`);
 
-  const others = running();
+  const others = await running();
   const slots = URLS.map((_, slot) => slot);
   const free = slots.find((slot) => !others.some((other) => other.slot === slot));
   const oldest = others.toSorted((a, b) => a.started - b.started)[0];
@@ -151,39 +220,17 @@ async function start(branch, { dir, api }) {
 
   const port = FIRST_PORT + slot;
   if (await canConnect(port)) fail(`Something else is using port ${port}`);
-  const settings = { branch, port, dir: folder, api: api && Number(api) };
-  const child = spawn(process.execPath, [import.meta.filename, "serve", JSON.stringify(settings)], {
-    detached: true,
-    stdio: "ignore",
-  });
-  child.unref();
-  const record = { slot, branch, pid: child.pid, started: Date.now() };
+  const record = { slot, branch, port, dir: folder, api: api && Number(api), started: Date.now() };
+  const answer = await launch(record).catch((error) => fail(error.message));
+
   mkdirSync(STATE, { recursive: true });
   writeFileSync(recordOf(slot), JSON.stringify(record));
+  // The clone this script is in may be gone by the next restart
+  const copy = path.join(STATE, "sandbox.mjs");
+  if (copy !== import.meta.filename) copyFileSync(import.meta.filename, copy);
 
-  let attempts = START_ATTEMPTS;
-  while (!(await canConnect(port))) {
-    if (!attempts--) {
-      await stop(record);
-      fail("The sandbox didn't start");
-    }
-    await sleep(100);
-  }
-
-  const base = URLS[slot].replace(/\/$/, "");
-  const answer = await fetch(base, { redirect: "manual" }).catch(() => undefined);
-  if (answer?.ok) {
-    await stop(record);
-    fail(`${base} answers without a login, so the sandbox was stopped. Tell the owner.`);
-  }
-  // The cluster's network rules normally stop the agent from reaching its own
-  // address. "make k3s-verify" in projects/openhands checks the login from outside.
-  if (answer && ![302, 401, 403].includes(answer.status)) {
-    await stop(record);
-    fail(`${base} doesn't lead to the login (${answer.status}). Say so under **Not checked**.`);
-  }
   console.error(`Running on port ${port}. ${answer ? "The address asks for a login." : "The address can't be opened from in here, which is normal."}`);
-  console.log(`${base}/?sandbox=${encodeURIComponent(branch)}`);
+  console.log(`${URLS[slot]}/?sandbox=${encodeURIComponent(branch)}`);
 }
 
 const { positionals, values } = parseArgs({
@@ -193,6 +240,7 @@ const { positionals, values } = parseArgs({
 const [command, name] = positionals;
 if (command === "serve") serve(JSON.parse(name));
 else if (command === "start") await start(name, values);
-else if (command === "list") running().forEach(({ slot, branch }) => console.log(`${branch} ${URLS[slot]}`));
-else if (command === "stop") await Promise.all(running().filter(({ branch }) => branch === name).map(stop));
-else fail("Usage: sandbox.mjs start|list|stop", 2);
+else if (command === "list") (await running()).forEach(({ slot, branch }) => console.log(`${branch} ${URLS[slot]}`));
+else if (command === "stop") await Promise.all((await running()).filter(({ branch }) => branch === name).map(stop));
+else if (command === "restore") await restore();
+else fail("Usage: sandbox.mjs start|list|stop|restore", 2);
