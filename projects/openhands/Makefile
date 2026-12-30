@@ -79,14 +79,15 @@ ssh:
 
 CLAUDE = sudo -iu agent /home/agent/claude/node_modules/.bin/claude
 
-USE_CLAUDE = sudo systemd-run --quiet --pipe --wait \
+ON_HOST = sudo systemd-run --quiet --pipe --wait \
 	-p EnvironmentFile=/etc/harness/canvas.env -E PYTHONPATH=/opt/harness/src \
-	/usr/bin/python3 -m harness.agent_profile
+	/usr/bin/python3 -m $(1)
 
 # Signs in to Claude on the server, then makes it the agent OpenHands uses.
 # You approve the sign-in in your own browser.
 claude-login:
-	@ssh -t ops@$$($(TF) output -raw server_ip) '$(CLAUDE) auth login && $(USE_CLAUDE)'
+	@ssh -t ops@$$($(TF) output -raw server_ip) '$(CLAUDE) auth login && \
+	$(call ON_HOST,harness.agent_profile) && $(call ON_HOST,harness.weekly_review)'
 
 claude-status:
 	@$(SSH) '$(CLAUDE) auth status --text'
@@ -160,7 +161,8 @@ k3s-shell:
 
 k3s-claude-login:
 	@kubectl $(IN_CANVAS) -it -- $(K3S_CLAUDE) auth login
-	@kubectl $(IN_CANVAS) -- env PYTHONPATH=/opt/harness/src python3 -m harness.agent_profile
+	@kubectl $(IN_CANVAS) -- env PYTHONPATH=/opt/harness/src \
+		sh -c 'python3 -m harness.agent_profile && python3 -m harness.weekly_review'
 
 k3s-claude-status:
 	@kubectl $(IN_CANVAS) -- $(K3S_CLAUDE) auth status --text

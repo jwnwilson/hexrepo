@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Callable
 
 import httpx
 
@@ -35,11 +36,11 @@ def is_starting(error: httpx.HTTPError) -> bool:
     return isinstance(error, httpx.TransportError)
 
 
-def install_when_ready(client: httpx.Client) -> None:
+def when_ready[T](action: Callable[[], T]) -> T:
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
         try:
-            return install(client)
+            return action()
         except httpx.HTTPError as error:
             if not is_starting(error) or time.monotonic() >= deadline:
                 raise
@@ -58,7 +59,7 @@ def main(client: httpx.Client | None = None) -> int:
     with client or httpx.Client(base_url=BASE_URL, timeout=TIMEOUT_SECONDS) as http:
         http.headers["X-Session-API-Key"] = os.environ.get("LOCAL_BACKEND_API_KEY", "")
         try:
-            install_when_ready(http)
+            when_ready(lambda: install(http))
             turn_on(http)
         except httpx.HTTPStatusError as error:
             logger.error("OpenHands answered %s", error.response.status_code)

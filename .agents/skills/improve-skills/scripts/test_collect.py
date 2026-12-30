@@ -202,6 +202,23 @@ class FindChatsTest(unittest.TestCase):
             found = {p.stem for p in collect.find_chats(Path(folder), roots, SINCE)}
         self.assertEqual(found, {"root", "subfolder", "worktree"})
 
+    def test_on_a_server_finds_chats_about_the_repo_but_not_its_own_reviews(self):
+        def chat(text):
+            return json.dumps({"cwd": "/work/1", **said(text)})
+
+        texts = {
+            "task": "Fix https://github.com/me/app",
+            "other": "Fix https://github.com/me/other",
+            "review": f"Context\n\n{collect.REVIEW} It is about me/app",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in texts.items():
+                path = Path(folder) / name / f"{name}.jsonl"
+                path.parent.mkdir()
+                path.write_text(chat(text))
+            found = collect.find_chats(Path(folder), [Path("/src")], SINCE, "me/app")
+        self.assertEqual([p.stem for p in found], ["task"])
+
 
 class IsInsideTest(unittest.TestCase):
     def test_covers_every_checkout(self):

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from harness.weekly_review import TIME_LIMIT_SECONDS
+
 HOST_DIR = Path(__file__).resolve().parents[1] / "infra" / "host"
 
 
@@ -129,6 +131,22 @@ def test_a_failed_app_install_does_not_stop_the_server_install() -> None:
     # Restarting OpenHands comes first, because the App is sent to it
     restart = install.index("systemctl restart agent-canvas.service")
     assert restart < install.index("harness.canvas_app")
+
+
+def test_the_two_installs_review_the_skills_on_different_days() -> None:
+    """They read the same pull requests, so the second must see the first's."""
+    project = HOST_DIR.parents[1]
+    scripts = (HOST_DIR / "install.sh", project / "scripts/k3s-deploy.sh")
+    command = r"-m harness\.weekly_review --day (\w+) \|\|\n +echo .*not scheduled"
+    days = [re.findall(command, script.read_text()) for script in scripts]
+
+    assert days == [["monday"], ["thursday"]]
+
+
+def test_a_review_may_take_as_long_as_it_asks_for(canvas: RawConfigParser) -> None:
+    limit = f"AUTOMATION_MAX_RUN_DURATION={TIME_LIMIT_SECONDS}"
+
+    assert limit in canvas["Service"]["Environment"]
 
 
 @pytest.mark.parametrize("blocked", [False, True])

@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
+from harness.weekly_review import TIME_LIMIT_SECONDS
+
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / "infra/k3s/app"
 PRIVATE_NETWORKS = {
@@ -291,3 +293,9 @@ def test_app_files_are_mounted_one_by_one(canvas: Manifest) -> None:
         "/home/openhands/.claude/CLAUDE.md",
     }
     assert all(m["readOnly"] and m["subPath"] for m in mounted.values())
+
+
+def test_a_review_may_take_as_long_as_it_asks_for(canvas: Manifest) -> None:
+    env = {e["name"]: e.get("value") for e in container(canvas, "canvas")["env"]}
+
+    assert env["AUTOMATION_MAX_RUN_DURATION"] == str(TIME_LIMIT_SECONDS)

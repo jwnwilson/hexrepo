@@ -22,7 +22,7 @@ They share only the Auth0 application and the GitHub App.
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
 
-Shared code: `src/harness` (settings, GitHub token, agent choice), `src/notion_station` (Notion tasks), `apps/chat-extras` (chat images and replies).
+Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks), `apps/chat-extras` (chat images and replies).
 
 On the cluster, all in the `openhands` namespace:
 

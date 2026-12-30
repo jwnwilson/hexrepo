@@ -50,4 +50,7 @@ kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TI
 kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
   env PYTHONPATH=/opt/harness/src python3 -m harness.canvas_app ||
   echo "Chat extras were not installed. Run the deploy again to retry." >&2
+kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
+  env PYTHONPATH=/opt/harness/src python3 -m harness.weekly_review --day thursday ||
+  echo "The weekly skills review was not scheduled. Run the deploy again to retry." >&2
 echo "Deployed. Run 'make k3s-verify', then open https://$ui_host"

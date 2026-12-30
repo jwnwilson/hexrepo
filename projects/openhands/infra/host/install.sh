@@ -115,6 +115,9 @@ start_services() {
   systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
     -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.canvas_app ||
     echo "Chat extras were not installed. Run the deploy again to retry." >&2
+  systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
+    -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.weekly_review --day monday ||
+    echo "The weekly skills review was not scheduled. Run the deploy again to retry." >&2
   # Last, so that a GitHub problem cannot stop the rest from starting
   systemctl start github-token.service
 }

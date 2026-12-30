@@ -30,6 +30,7 @@ configMapGenerator:
       - ../../../src/harness/agent_profile.py
       - ../../../src/harness/canvas_app.py
       - ../../../src/harness/github_token.py
+      - ../../../src/harness/weekly_review.py
   - name: chat-extras
     files:
       - ../../../apps/chat-extras/canvas-extension.json
