@@ -120,7 +120,7 @@ See what a deploy would change on the cluster, without changing it:
 scripts/deploy.sh <registry> <version> --render | kubectl diff -f -
 ```
 
-[infra/k3s/cluster](infra/k3s/cluster) and [infra/k3s/nginx](infra/k3s/nginx) are never deployed. They are for rebuilding the cluster by hand. Applying the nginx Service to a working cluster makes Rancher recreate it, which can change the tunnel's address and break DNS.
+[infra/k3s/cluster](infra/k3s/cluster) and [infra/k3s/nginx](infra/k3s/nginx) are never deployed. They are for rebuilding the cluster by hand. Applying the nginx Service to a working cluster makes Rancher recreate it, and every site depends on it.
 
 The deploy needs these in GitHub's `production` environment, and stops if one is blank:
 
