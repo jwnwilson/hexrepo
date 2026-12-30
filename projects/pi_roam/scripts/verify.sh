@@ -59,7 +59,8 @@ openhands_cannot_reach_it() {
     "curl -fsS -m 10 -o /dev/null https://api.github.com && $unreachable"
 }
 
-# With the right name and email, from the agent and from a container it starts
+# With the right name and email, from the containers that the agent starts. That
+# the owner can sign in is not checked here: only the login can ask, so do it by hand.
 cannot_sign_in() { # command that runs a script
   local request="wget -S -O /dev/null -T 10 --post-data= --header \"Host: $ui_host\""
   request+=" --header \"X-Forwarded-Email: \$OWNER\" http://\$ADDRESS:8799/_pi-roam/sign-in/auth0/"
@@ -99,7 +100,7 @@ for name in docker github-token; do
   check "$name has no Kubernetes login" in_pod "$name" "! ls /var/run/secrets/kubernetes.io"
 done
 check "agent's containers cannot sign in as the owner" cannot_sign_in ""
-check "agent cannot sign in as the owner" cannot_sign_in --network=host
+check "nor can they from Docker's own network" cannot_sign_in --network=host
 check "agent is not root" in_pod roam "test \$(id -u) = 10001"
 check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"

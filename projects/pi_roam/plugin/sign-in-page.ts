@@ -19,6 +19,7 @@ export const GO_SIGN_IN = `(() => {
 })();`;
 
 const SIGN_IN = `(async () => {
+	const key = ${JSON.stringify(SIGN_IN_STORAGE)};
 	const back = () => {
 		try {
 			const url = new URL(decodeURIComponent(location.hash.slice(1)), location.origin);
@@ -27,12 +28,14 @@ const SIGN_IN = `(async () => {
 		return location.origin + "/";
 	};
 	const say = (text) => { document.getElementById("status").textContent = text; };
+	// Pi Roam's page forgets a sign-in that has ended before it comes here
+	if (localStorage.getItem(key)) return location.replace(back());
 	try {
 		const answer = await fetch("${SIGN_IN_PATH}", { method: "POST" });
 		if (answer.status === 403) return say(${JSON.stringify(REFUSED)});
 		const { token } = await answer.json();
 		if (typeof token !== "string") throw new Error("no token");
-		localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, token);
+		localStorage.setItem(key, token);
 		location.replace(back());
 	} catch { say(${JSON.stringify(FAILED)}); }
 })();`;

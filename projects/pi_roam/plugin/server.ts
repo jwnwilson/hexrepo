@@ -5,7 +5,7 @@ import { type Answer, TaskBoard } from "./contract.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { answerQuestion, sessionFor } from "./sessions.ts";
-import { ownAddresses, serveSignIn } from "./sign-in.ts";
+import { isThisMachine, serveSignIn } from "./sign-in.ts";
 import { serveStore } from "./store.ts";
 
 const PASS_EVERY_MS = 30_000;
@@ -19,7 +19,7 @@ const log = (line: string) => console.log(`${new Date().toISOString()} Agent tas
 
 export default defineFacet((host) => {
 	serveStore(host);
-	serveSignIn(host, { ownerFile: OWNER_FILE, ownAddresses });
+	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
 	const ask = boardRunner(BOARD_COMMAND, { limitMs: BOARD_LIMIT_MS, log });
 	host.serve(
 		TaskBoard,

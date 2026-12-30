@@ -18,7 +18,7 @@ import { Http } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { owner, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { tasksPlugin } from "../plugin.ts";
-import { ownAddresses, serveSignIn } from "../sign-in.ts";
+import { deviceName, isThisMachine, serveSignIn } from "../sign-in.ts";
 import { GO_SIGN_IN, SIGN_IN_PATH, signInPage } from "../sign-in-page.ts";
 
 const HOST = "pi.example.com";
@@ -27,8 +27,8 @@ const OWNER = "me@example.com";
 let server: TestServer;
 afterEach(() => server?.close(context));
 
-/** The test's own requests come from this machine, so `own` says which addresses count as that. */
-async function start(own: readonly string[], ownerFile?: string): Promise<void> {
+/** The test's own requests come from this machine, so `isHere` says whether they count as that. */
+async function start(isHere: boolean, ownerFile?: string): Promise<void> {
 	const file = join(await mkdtemp(join(tmpdir(), "sign-in-")), "OWNER_EMAIL");
 	await writeFile(file, OWNER);
 	const facet = defineFacet((host: FacetHost<PiRoamPrincipal>) => {
@@ -36,7 +36,7 @@ async function start(own: readonly string[], ownerFile?: string): Promise<void> 
 			self.contribute(Http, { hosts: [HOST] });
 			return {};
 		});
-		serveSignIn(host, { ownerFile: ownerFile ?? file, ownAddresses: () => new Set(own) });
+		serveSignIn(host, { ownerFile: ownerFile ?? file, isThisMachine: () => isHere });
 	});
 	server = await testServer({ facets: [{ name: "auth0-sign-in-test", facet }] }, context);
 }
@@ -49,7 +49,7 @@ async function ask(method: string, path: string, headers: Record<string, string>
 }
 
 it("signs in the owner that the login names", async () => {
-	await start([]);
+	await start(false);
 
 	const { status, body } = await ask("POST", SIGN_IN_PATH, { "x-forwarded-email": "Me@Example.com" });
 
@@ -61,7 +61,7 @@ it("signs in the owner that the login names", async () => {
 });
 
 it("refuses everyone else", async () => {
-	await start([]);
+	await start(false);
 	const attempts: Record<string, string>[] = [
 		{},
 		{ "x-forwarded-email": "" },
@@ -78,17 +78,18 @@ it("refuses everyone else", async () => {
 });
 
 it("refuses requests from its own machine, where the agent's programs run", async () => {
-	await start(["127.0.0.1"]);
+	await start(true);
 
 	assert.equal((await ask("POST", SIGN_IN_PATH, { "x-forwarded-email": OWNER })).status, 403);
-	const real = ownAddresses();
-	for (const { address } of Object.values(networkInterfaces()).flatMap((list) => list ?? [])) {
-		assert.ok(real.has(address), address);
+	const own = Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map(({ address }) => address));
+	for (const address of [...own, "127.0.0.2", "::1", "::ffff:127.0.0.1", undefined]) {
+		assert.ok(isThisMachine(address), address);
 	}
+	assert.ok(!isThisMachine("::ffff:203.0.113.7"));
 });
 
 it("is off without an owner", async () => {
-	await start([], "/nowhere/OWNER_EMAIL");
+	await start(false, "/nowhere/OWNER_EMAIL");
 
 	assert.equal((await ask("POST", SIGN_IN_PATH, { "x-forwarded-email": OWNER })).status, 404);
 	assert.doesNotMatch((await ask("GET", "/", {})).body, /pi-roam\/sign-in\/auth0/);
@@ -131,6 +132,12 @@ it("returns to the page that was asked for, on this site only", async () => {
 	assert.deepEqual(back.went, [`https://${HOST}/at/w/1?app=a%26b#c`]);
 	assert.equal(back.kept.get("pi.sign-in"), "t");
 
+	// Another site can send a browser here, so one that is signed in keeps its sign-in
+	const kept = await run(scriptOf(signInPage("n")), `https://${HOST}${asked.went[0]}`, signedIn, {
+		"pi.sign-in": "old",
+	});
+	assert.deepEqual([kept.went, kept.kept.get("pi.sign-in")], [back.went, "old"]);
+
 	for (const elsewhere of [
 		"",
 		"https://evil.example/",
@@ -157,4 +164,10 @@ it("says so when it is refused, and doesn't try for ever", async () => {
 	const first = await run(GO_SIGN_IN, `https://${HOST}/`, refusal);
 	const again = await run(GO_SIGN_IN, `https://${HOST}/`, refusal, Object.fromEntries(first.kept));
 	assert.deepEqual([first.went.length, again.went.length], [1, 0]);
+});
+
+it("tells devices apart in the list of sign-ins", () => {
+	assert.equal(deviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Safari/604.1"), "iPhone");
+	assert.equal(deviceName("Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/161.0.0.0"), "Android");
+	assert.equal(deviceName(null), "Browser");
 });
