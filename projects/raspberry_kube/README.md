@@ -121,6 +121,10 @@ spec:
 
 `make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make dns-test` needs no accounts.
 
+## App secrets
+
+`scripts/app-secret.sh to-github <secret> <PREFIX>` copies an app's Kubernetes secret to this repo's `production` environment on GitHub, without showing it. The app's deploy puts it back with `to-cluster`, and stops if a value is blank. See [aipet](../aipet/README.md#deployment).
+
 ## Temporal: pause / resume
 
 Temporal runs in the `default` namespace as `temporal`, `temporal-ui`, `temporal-worker`
