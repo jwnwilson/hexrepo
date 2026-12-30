@@ -11,6 +11,7 @@ resources:
   - login.yaml
   - ingress.yaml
   - sandbox.yaml
+  - board.yaml
 
 images:
   - name: agent-canvas
@@ -49,6 +50,11 @@ configMapGenerator:
       - ../../../src/notion_station/service.py
       - ../../../src/notion_station/state.py
       - ../../../src/notion_station/station.py
+  - name: board-src
+    files:
+      - ../../../src/task_board/__init__.py
+      - ../../../src/task_board/api.py
+      - ../../../src/task_board/main.py
   - name: notion-run
     files:
       - run.sh=notion-station.sh
@@ -56,6 +62,11 @@ configMapGenerator:
     files:
       - ../../../apps/chat-extras/canvas-extension.json
       - ../../../apps/chat-extras/extension.js
+  - name: task-board
+    files:
+      - ../../../apps/task-board/canvas-extension.json
+      - ../../../apps/task-board/extension.js
+      - ../../../apps/task-board/icon.svg
   - name: agent-instructions
     files:
       - ../../agent/CLAUDE.md

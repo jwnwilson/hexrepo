@@ -76,6 +76,11 @@ spec:
             matchLabels: {app: canvas}
       ports:
         - {port: 8000, protocol: TCP}
+    - to:
+        - podSelector:
+            matchLabels: {app: board}
+      ports:
+        - {port: 8010, protocol: TCP}
     # Auth0
     - to:
         - ipBlock:

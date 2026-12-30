@@ -1,0 +1,29 @@
+# The task board's API. It starts with the first request. The agent can't open its
+# socket, but it can use the owner's login, as OpenHands sees that too. The owner
+# accepted that, because the board can't approve or merge anything. Think again
+# before it can do more.
+[Unit]
+Description=Answer the task board's page
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/harness/notion.env
+StartLimitIntervalSec=0
+
+[Service]
+# Shared with notion-station.service, as only its user can see whether that is
+# switched on. systemd reads the settings as root, so the agent never can
+DynamicUser=yes
+User=notion-station
+StateDirectory=notion-station
+StateDirectoryMode=0700
+EnvironmentFile=/etc/harness/notion.env
+Environment=PYTHONPATH=/opt/harness/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m task_board.main
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+UMask=0077
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=

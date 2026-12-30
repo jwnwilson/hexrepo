@@ -117,6 +117,7 @@ case "$*" in
   "create -f - -o jsonpath"*) 
     # One answer for each question
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
+  "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
   "exec "*) exit "${EXEC_EXIT:-0}" ;;
   "apply -f -")
     content=$(cat)
@@ -247,7 +248,9 @@ def test_deploy_installs_the_app_when_openhands_is_ready(cluster: Path) -> None:
     assert result.returncode == 0, result.stderr
     ready = made.index("rollout status -n openhands statefulset/canvas")
     assert (
-        ready < made.index("harness.canvas_app") < made.index("harness.weekly_review")
+        ready
+        < made.index("harness.canvas_app chat-extras task-board")
+        < made.index("harness.weekly_review")
     )
 
 
@@ -255,7 +258,15 @@ def test_a_failed_app_install_does_not_fail_the_deploy(cluster: Path) -> None:
     result = run(cluster, "k3s-deploy.sh", EXEC_EXIT="1")
 
     assert result.returncode == 0
-    assert "Chat extras were not installed" in result.stderr
+    assert "The chat extras or the task board page were not installed" in result.stderr
+
+
+def test_a_board_that_does_not_start_does_not_fail_the_deploy(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh", BOARD_EXIT="1")
+
+    assert result.returncode == 0
+    assert "The task board did not start" in result.stderr
+    assert "harness.weekly_review" in calls(cluster)
 
 
 def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:

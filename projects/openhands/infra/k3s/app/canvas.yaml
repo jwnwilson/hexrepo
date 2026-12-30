@@ -165,6 +165,18 @@ spec:
               mountPath: /opt/harness/apps/chat-extras/extension.js
               subPath: extension.js
               readOnly: true
+            - name: task-board
+              mountPath: /opt/harness/apps/task-board/canvas-extension.json
+              subPath: canvas-extension.json
+              readOnly: true
+            - name: task-board
+              mountPath: /opt/harness/apps/task-board/extension.js
+              subPath: extension.js
+              readOnly: true
+            - name: task-board
+              mountPath: /opt/harness/apps/task-board/icon.svg
+              subPath: icon.svg
+              readOnly: true
             - name: agent-instructions
               mountPath: /home/openhands/.claude/CLAUDE.md
               subPath: CLAUDE.md
@@ -285,6 +297,8 @@ spec:
           configMap: {name: harness-src}
         - name: chat-extras
           configMap: {name: chat-extras}
+        - name: task-board
+          configMap: {name: task-board}
         - name: agent-instructions
           configMap: {name: agent-instructions}
         - name: git-tools

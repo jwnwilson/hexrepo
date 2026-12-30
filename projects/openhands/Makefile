@@ -20,7 +20,9 @@ SSH = ssh ops@$$($(TF) output -raw server_ip)
 test:
 	npm --prefix apps/chat-extras ci --no-fund --no-audit
 	npm --prefix apps/chat-extras test
-	uv run --frozen pytest --cov=harness --cov=notion_station --cov-fail-under=80
+	npm --prefix apps/task-board ci --no-fund --no-audit
+	npm --prefix apps/task-board test
+	uv run --frozen pytest --cov=harness --cov=notion_station --cov=task_board --cov-fail-under=80
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
 	$(K3S_TF) init -backend=false -input=false > /dev/null
@@ -71,10 +73,10 @@ verify:
 	./scripts/verify.sh
 
 status:
-	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer notion-station.timer; sudo docker ps'
+	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer notion-station.timer task-board.socket; sudo docker ps'
 
 logs:
-	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u notion-station'
+	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u notion-station -u task-board'
 
 ssh:
 	@$(SSH)

@@ -118,7 +118,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
    | Conversation | URL |
 
 2. Make **To Do** the default status.
-3. Add a view called **For agents**, with the filter **Status is not Backlog**. The server only sees tasks in this view.
+3. Add a view called **For agents**, without a filter on Status. The server and the [task board](#task-board) only see tasks in this view. No agent starts a task in **Backlog**.
 4. Create an internal connection in the [Notion developer portal](https://www.notion.so/profile/integrations). Allow it to read and update content, and to read and insert comments. It needs no user information.
 5. Give the connection access to **Agent tasks** and nothing else.
 6. Copy its token, then run `make secret NAME=NOTION_TOKEN`.
@@ -187,7 +187,7 @@ A Claude plan is for its owner only, so use an Anthropic API key with a spending
 
 The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), at `https://agents-k3s.jwnwilson.co.uk`. It has its own conversations, key and Claude sign-in. Nothing is shared with the Hetzner server except the Auth0 application and the GitHub App.
 
-It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the inlets tunnel.
+It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the [frp tunnel](../raspberry_kube/README.md#ingress---frp-replaces-inlets).
 
 1. Run `make k3s-setup`. It creates `.env.k3s` from `.env.host`, with new secrets.
 2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the one [for sandboxes](#try-a-pull-request-in-a-sandbox).
@@ -222,11 +222,18 @@ What to know:
 - **The agent can read the cluster**, but not its secrets, **and run things in the `agent-work` namespace**, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Until then it can sign in and see nothing. The deploy stops if it finds that the agent could take over the cluster.
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
-- The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
+- Deploying an older version leaves newer parts running. To remove the task board, run `kubectl delete deployment,service,networkpolicy board -n openhands`.
+- The address is also in `infra/k3s/app/ingress.yaml` and `board.yaml`, and the node's name in `canvas.yaml` and `board.yaml`. Change them there too.
 
 ### Try a pull request in a sandbox
 
 The agent can leave the app it changed running at `https://sandbox-1.jwnwilson.co.uk`, `sandbox-2` or `sandbox-3`, and put the address in the pull request. You log in there with the same account as OpenHands.
+
+If the app then asks for its own login, use the test account. All sandboxes share it, and this shows it:
+
+```bash
+kubectl exec -n openhands canvas-0 -c canvas -- cat /home/openhands/.openhands/sandboxes/test-login
+```
 
 ```
 You -> tunnel -> ingress-nginx -> sandbox-login (Auth0) -> port 8101 to 8103 in canvas-0 -> the app
@@ -269,7 +276,21 @@ To look at one commit at a time, use the **Commits** tab. That is part of OpenHa
 
 To turn the App off, use **Customize > Apps**. The next deploy turns it on again.
 
-Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. If something is missing, the chat itself still works.
+Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. Open **Agent tasks** too. If something is missing, the chat itself still works.
+
+## Task board
+
+**Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
+
+- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task, choose its status and tap **Change status**. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
+- **Edit a task or reply to the agent:** click it. Your reply also appears as a comment in Notion.
+- Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
+- **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
+- **"This server is paused"** means that this server won't start your tasks. The other one may. Only one takes tasks at a time.
+- It can't approve or merge a pull request. Use the link in the task.
+- It uses OpenHands' own login, so a misbehaving agent could use it to change tasks or reply as you.
+
+It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`.
 
 ## Weekly skills review
 
@@ -334,18 +355,24 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
 | An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
+| **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |
+| **Agent tasks** never appeared on Hetzner | Follow [step 8](#8-start-tasks-from-notion-optional). The deploy leaves it out until the Notion settings are saved |
+| **Agent tasks** is missing from the menu | Turn on the App in **Customize > Apps**, or deploy again |
+| The task board can't be reached | Run `make k3s-status` and look for the `board` pod. On Hetzner, run `make status` and `make logs`, and look for `task-board` |
 
 ## Where things are
 
 | Path | Purpose |
 |---|---|
 | `apps/chat-extras` | Images, suggested replies and the **Changes** tab |
+| `apps/task-board` | The task board's page |
 | `infra/agent` | What Claude is told about replying in OpenHands |
 | `infra/tf` | Server, firewall and DNS record |
 | `infra/host` | Accounts, packages and services on the server |
 | `infra/edge` | HTTPS and login |
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
-| `src/harness` | Settings check, GitHub token job, agent choice, App installer and weekly skills review |
+| `src/harness` | Settings check, GitHub token job, agent choice, Apps installer and weekly skills review |
 | `src/notion_station` | Takes tasks from Notion to a merged pull request. [Pi Roam](../pi_roam/README.md) uses it too |
+| `src/task_board` | Answers the task board's page. Runs apart from OpenHands, because it holds the Notion token: in a pod on the cluster, and as `task-board.service` on Hetzner |
 | `scripts` | What the `make` commands run |

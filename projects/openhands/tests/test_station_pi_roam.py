@@ -15,6 +15,7 @@ from fake_notion import FakeNotion
 from station_world import NOW, PULL, Service, World
 
 from notion_station import pi_roam
+from notion_station.board import NOT_SET_UP
 from notion_station.calls import NotFound, ServiceError
 from notion_station.notion import Status
 from notion_station.pi_roam import PiRoamAgent
@@ -176,7 +177,7 @@ def test_the_board_says_when_notion_is_not_set_up() -> None:
         check=True,
     )
 
-    assert json.loads(result.stdout)["message"] == pi_roam.NOT_SET_UP
+    assert json.loads(result.stdout)["message"] == NOT_SET_UP
     assert "Traceback" not in result.stderr
     script = Path(__file__).parents[2] / "pi_roam/image/notion-tasks"
-    assert pi_roam.NOT_SET_UP.replace("'", """'"'"'""") in script.read_text()
+    assert NOT_SET_UP.replace("'", """'"'"'""") in script.read_text()

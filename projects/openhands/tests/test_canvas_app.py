@@ -1,6 +1,5 @@
 import json
 import logging
-import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -29,7 +28,7 @@ def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return waited
 
 
-def run(handler: Handler) -> tuple[int, list[Request]]:
+def run(handler: Handler, *names: str) -> tuple[int, list[Request]]:
     seen: list[Request] = []
 
     def record(request: httpx.Request) -> httpx.Response:
@@ -38,7 +37,7 @@ def run(handler: Handler) -> tuple[int, list[Request]]:
         return handler(request)
 
     client = httpx.Client(transport=httpx.MockTransport(record), base_url="http://x")
-    return canvas_app.main(client), seen
+    return canvas_app.main(names, client), seen
 
 
 def test_installs_then_turns_on() -> None:
@@ -46,7 +45,11 @@ def test_installs_then_turns_on() -> None:
 
     assert status == 0
     assert seen == [
-        ("POST", INSTALL, {"source": canvas_app.APP_DIR, "force": True}),
+        (
+            "POST",
+            INSTALL,
+            {"source": f"{canvas_app.APPS_DIR}/chat-extras", "force": True},
+        ),
         ("PATCH", TURN_ON, {"enabled": True}),
     ]
 
@@ -92,11 +95,41 @@ def test_reports_failure_without_the_key(caplog: pytest.LogCaptureFixture) -> No
     assert KEY not in caplog.text
 
 
-def test_the_name_matches_the_app() -> None:
-    manifest = json.loads((ROOT / "apps/chat-extras/canvas-extension.json").read_text())
+@pytest.mark.parametrize(
+    "folder", sorted((ROOT / "apps").iterdir()), ids=lambda f: f.name
+)
+def test_an_app_has_the_name_of_its_folder(folder: Path) -> None:
+    manifest = json.loads((folder / "canvas-extension.json").read_text())
 
-    assert manifest["name"] == canvas_app.NAME
-    assert re.fullmatch(rf"/opt/harness/apps/{canvas_app.NAME}", canvas_app.APP_DIR)
+    assert manifest["name"] == folder.name
+
+
+def test_a_broken_app_does_not_stop_the_next_one(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="harness")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        is_broken = b"chat-extras" in request.content
+        return httpx.Response(400 if is_broken else 200, json={})
+
+    status, seen = run(answer, "chat-extras", "task-board")
+
+    assert status == 1
+    assert [path for _, path, _ in seen] == [
+        INSTALL,
+        INSTALL,
+        "/api/canvas-extensions/installed/task-board",
+    ]
+    assert "OpenHands answered 400 to chat-extras" in caplog.text
+    assert "OpenHands now has the App task-board" in caplog.text
+
+
+def test_waits_only_once_for_a_server_that_is_down(pauses: list[float]) -> None:
+    status, _ = run(lambda _: httpx.Response(502), "chat-extras", "task-board")
+
+    assert status == 1
+    assert sum(pauses) == 300
 
 
 @pytest.mark.parametrize(

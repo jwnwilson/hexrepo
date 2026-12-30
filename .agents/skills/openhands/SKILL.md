@@ -22,12 +22,13 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
 
-Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `apps/chat-extras` (chat images and replies).
+Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page).
 
 On the cluster, all in the `openhands` namespace:
 
 ```
 Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0 (OpenHands) -> Claude Code
+                                                                      -> board (/board-api/) -> Notion
 ```
 
 | Container in `canvas-0` | Purpose |
@@ -90,5 +91,6 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
 | A Notion task stays at To Do | Run `make k3s-notion-check`, or `make notion-check` for Hetzner. Tasks may be paused, or the daily limit reached |
+| **Agent tasks** is missing or can't be reached | The App is off in **Customize > Apps**, or the `board` pod isn't running: `kubectl get pods -n openhands`. On Hetzner: `make status`, and look for `task-board` |
 | The browser warns about the certificate | `kubectl get certificate,order -n openhands`. Don't force a retry: see the `k3s` skill |
 | The address doesn't load | The tunnel, home broadband or DNS. Check whether other addresses on the cluster load |

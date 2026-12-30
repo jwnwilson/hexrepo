@@ -39,12 +39,14 @@ REPLY_HINTS: dict[str, str] = {
     Status.TO_DO: "The agent gets this when it starts.",
 }
 NO_REPLY = "Set the status to To Do to start the agent."
-PAUSED = "Paused. No task will start."
+PAUSED = "This server is paused. It won't start any tasks."
 
 CHANGED = "This task changed in Notion. Your text is still here."
+NOT_MOVED = "This task changed in Notion, so it wasn't moved. Try again."
 GONE = "This task was deleted, or is no longer in the {tool} view."
 REFUSED = "Notion refused this text. Edit it in Notion instead."
 UNAVAILABLE = "Notion can't be reached. Try again."
+NOT_SET_UP = "Notion isn't set up on this server."
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +75,8 @@ class Opened:
 
 
 class Changed(Exception):
-    def __init__(self, task: Json) -> None:
-        super().__init__(CHANGED)
+    def __init__(self, task: Json, message: str = CHANGED) -> None:
+        super().__init__(message)
         self.task = task
 
 
@@ -95,7 +97,7 @@ def handle(
     except TextRefused:
         return problem("refused", REFUSED)
     except Changed as error:
-        return {**problem("changed", CHANGED), "task": error.task}
+        return {**problem("changed", str(error)), "task": error.task}
     except ServiceError as error:
         logger.warning("The task board failed. %s", error)
     except (KeyError, IndexError, TypeError, ValueError, StopIteration) as error:
@@ -298,7 +300,7 @@ def _move(board: Board, request: dict[str, Any]) -> Json:
     expected = _words(request, "from", 0, MAX_TITLE)
     page = board.page(page_id)
     if page.status != expected:
-        raise Changed(_show(board, Opened(page, _read(board, page_id))))
+        raise Changed(_show(board, Opened(page, _read(board, page_id))), NOT_MOVED)
     board.edit(page_id, status=status)
     return {}
 

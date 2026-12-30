@@ -11,6 +11,7 @@ RELEASE = {
     "message box": '"data-testid":"interactive-chat-box"',
     "agent messages": '"data-testid":`${e}-message`',
     "Replies tab": "registerConversationPanel(e){}",
+    "task board page": "registerPage(e){}",
     "following a conversation": 'Error("watch needs a listener function.")',
     "image access": 'post("/api/auth/workspace-session")',
     "changed files": "get(`/api/git/changes`)",

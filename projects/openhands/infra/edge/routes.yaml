@@ -7,6 +7,13 @@ http:
       service: login
       tls:
         certResolver: letsencrypt
+    board:
+      rule: Host(`{{ env "UI_HOST" }}`) && PathPrefix(`/board-api/`)
+      entryPoints: [web]
+      middlewares: [headers]
+      service: board-login
+      tls:
+        certResolver: letsencrypt
 
   middlewares:
     headers:
@@ -16,8 +23,13 @@ http:
         referrerPolicy: same-origin
 
   services:
-    # The only backend. oauth2-proxy decides who gets through to OpenHands.
+    # The only backends. oauth2-proxy decides who gets through to OpenHands, and a
+    # second one who gets through to the task board.
     login:
       loadBalancer:
         servers:
           - url: http://127.0.0.1:4180
+    board-login:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:4181
