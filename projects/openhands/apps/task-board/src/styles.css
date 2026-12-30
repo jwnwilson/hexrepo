@@ -26,7 +26,7 @@
 .task-board :is(p, div, dl):empty { display: none; }
 .task-board a { color: var(--strong); text-underline-offset: 3px; text-decoration: underline; text-decoration-color: var(--edge); }
 .task-board a:hover { text-decoration-color: currentColor; }
-.task-board :is(a, input, textarea, button, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
+.task-board :is(a, input, textarea, button, summary, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
 .task-board .quiet { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
 .task-board .trouble { padding: 0.75rem 1rem; border-radius: 8px; background: color-mix(in srgb, var(--oh-danger, #e76a5e) 16%, transparent); overflow-wrap: anywhere; }
 
@@ -197,6 +197,18 @@
 .task-board .written hr { width: 100%; margin: 0.25rem 0; border: 0; border-top: 1px solid var(--line); }
 .task-board .written a:has(img) { justify-self: start; display: inline-block; }
 .task-board .written img { display: block; max-width: 100%; max-height: 26rem; border: 1px solid var(--line); border-radius: 8px; }
+/* Notion's own blocks */
+.task-board .written .nested { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.75rem; }
+.task-board .written :is(li, .nested) > :is(ul, ol) { margin-block: 0.25rem; }
+.task-board .written .callout { display: flex; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: 8px; background: var(--hover); }
+.task-board .written .callout > .nested { flex: 1; }
+.task-board .mine .written code, .task-board .written .callout code { background: var(--ground); }
+.task-board .written .todo { display: flex; gap: 0.25rem; }
+.task-board .written .todo input { flex: none; margin-top: 0.25rem; }
+.task-board .written summary { width: fit-content; color: var(--strong); font-weight: 500; cursor: pointer; }
+.task-board .written summary::marker { color: var(--muted); }
+.task-board .written details > .nested { margin-top: 0.5rem; padding-left: 1.125rem; }
+.task-board .written .side-by-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0.75rem 1.5rem; }
 .task-board .wide { overflow-x: auto; }
 .task-board .written table { border-collapse: collapse; font-size: 0.875rem; }
 .task-board .written :is(th, td) { padding: 0.375rem 1rem 0.375rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
