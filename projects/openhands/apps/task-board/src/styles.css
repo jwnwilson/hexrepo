@@ -60,7 +60,7 @@
 
 /* The board */
 .task-board .jump { min-height: 2rem; padding-block: 0.125rem; border-color: color-mix(in srgb, var(--yours) 45%, transparent); color: var(--yours); }
-@container (width >= 84rem) { .task-board .jump { display: none; } }
+@container (width >= 58rem) { .task-board .jump { display: none; } }
 .task-board .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-bottom: 1.25rem; }
 .task-board .top h1 { font-size: 1.375rem; line-height: 1.75rem; letter-spacing: -0.01em; }
 .task-board :is(.tools, .source) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -68,7 +68,7 @@
 .task-board .source a { margin-right: 0.25rem; }
 .task-board .tools button { min-height: 2rem; padding-block: 0.125rem; }
 .task-board > div > .trouble { margin-bottom: 1.25rem; }
-.task-board .columns { display: grid; grid-auto-columns: minmax(16rem, 1fr); grid-auto-flow: column; align-items: start; gap: 0.75rem; margin-inline: -1.25rem; padding: 0.125rem 1.25rem 1rem; overflow-x: auto; scroll-padding-inline: 1.25rem; scroll-snap-type: x proximity; }
+.task-board .columns { display: grid; grid-auto-columns: minmax(10.5rem, 1fr); grid-auto-flow: column; align-items: start; gap: 0.75rem; margin-inline: -1.25rem; padding: 0.125rem 1.25rem 1rem; overflow-x: auto; scroll-padding-inline: 1.25rem; scroll-snap-type: x proximity; }
 .task-board .columns section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.5rem; min-height: 9rem; padding: 0.625rem; border-radius: 12px; background: color-mix(in srgb, var(--raised) 45%, transparent); scroll-snap-align: start; }
 .task-board .columns h2 { display: flex; align-items: center; gap: 0.5rem; padding: 0.125rem 0.25rem 0.25rem; font-size: 0.875rem; }
 .task-board .columns section.yours { background: color-mix(in srgb, var(--yours) 13%, transparent); }
