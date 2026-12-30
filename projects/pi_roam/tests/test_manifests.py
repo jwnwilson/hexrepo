@@ -1,0 +1,293 @@
+"""The agent must stay contained, and only the login may reach Pi Roam."""
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+PROJECT = Path(__file__).resolve().parents[1]
+APP = PROJECT / "infra/app"
+OPENHANDS_LOGIN = PROJECT.parent / "openhands/infra/k3s/app/login.yaml"
+PRIVATE_NETWORKS = {
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+}
+Manifest = dict[str, Any]
+
+
+@pytest.fixture(scope="module")
+def manifests() -> list[Manifest]:
+    rendered = subprocess.run(
+        ["kubectl", "kustomize", "--load-restrictor", "LoadRestrictionsNone", str(APP)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return list(yaml.safe_load_all(rendered.stdout))
+
+
+def find(manifests: list[Manifest], kind: str, name: str) -> Manifest:
+    return next(
+        m for m in manifests if m["kind"] == kind and m["metadata"]["name"] == name
+    )
+
+
+def pod_specs(manifests: list[Manifest]) -> list[Manifest]:
+    return [
+        m["spec"]["template"]["spec"]
+        for m in manifests
+        if m["kind"] in {"StatefulSet", "Deployment"}
+    ]
+
+
+def containers(pod: Manifest) -> list[Manifest]:
+    return [*pod.get("initContainers", []), *pod["containers"]]
+
+
+def container(pod: Manifest, name: str) -> Manifest:
+    return next(c for c in containers(pod) if c["name"] == name)
+
+
+def mounts(item: Manifest) -> dict[str, tuple[str, str | None]]:
+    return {
+        m["mountPath"]: (m["name"], m.get("subPath"))
+        for m in item.get("volumeMounts", [])
+    }
+
+
+def env_secrets(item: Manifest) -> set[str]:
+    sources = (variable.get("valueFrom", {}) for variable in item.get("env", []))
+    return {s["secretKeyRef"]["name"] for s in sources if "secretKeyRef" in s}
+
+
+def readers(pod: Manifest, secret: str) -> set[str]:
+    volumes = {
+        v["name"]
+        for v in pod["volumes"]
+        if v.get("secret", {}).get("secretName") == secret
+    }
+    return {
+        c["name"]
+        for c in containers(pod)
+        if volumes & {name for name, _ in mounts(c).values()}
+        or any(s["secretRef"]["name"] == secret for s in c.get("envFrom", []))
+        or secret in env_secrets(c)
+    }
+
+
+def test_finds_a_secret_whatever_the_order_of_its_fields() -> None:
+    reference = {"key": "github-app.pem", "name": "github-app-key"}
+    item = {"name": "agent", "env": [{"valueFrom": {"secretKeyRef": reference}}]}
+
+    assert readers({"containers": [item], "volumes": []}, "github-app-key") == {"agent"}
+
+
+@pytest.fixture(scope="module")
+def roam(manifests: list[Manifest]) -> Manifest:
+    pod: Manifest = find(manifests, "StatefulSet", "roam")["spec"]["template"]["spec"]
+    return pod
+
+
+def test_only_docker_is_privileged_and_only_in_a_user_namespace(
+    manifests: list[Manifest], roam: Manifest
+) -> None:
+    privileged = [
+        c["name"]
+        for pod in pod_specs(manifests)
+        for c in containers(pod)
+        if c["securityContext"].get("privileged")
+    ]
+    assert privileged == ["docker"]
+    assert container(roam, "docker")
+    assert roam["hostUsers"] is False
+
+
+def test_every_other_container_is_locked_down(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            if item["name"] == "docker":
+                continue
+            context = item["securityContext"]
+            assert context["allowPrivilegeEscalation"] is False, item["name"]
+            assert context["capabilities"] == {"drop": ["ALL"]}, item["name"]
+            assert context["readOnlyRootFilesystem"] is True, item["name"]
+
+
+def test_nothing_runs_as_root(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            assert item["securityContext"]["runAsUser"] >= 1000, item["name"]
+
+
+def test_pods_get_nothing_from_the_host_or_kubernetes(
+    manifests: list[Manifest],
+) -> None:
+    for pod in pod_specs(manifests):
+        assert not {"hostNetwork", "hostPID", "hostIPC"} & set(pod)
+        assert not any("hostPath" in volume for volume in pod["volumes"])
+        assert pod["automountServiceAccountToken"] is False
+
+
+def test_every_container_has_limits(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            assert {"cpu", "memory"} <= set(item["resources"]["limits"]), item["name"]
+
+
+def test_guard_runs_first(roam: Manifest) -> None:
+    guard = roam["initContainers"][0]
+    script = guard["command"][-1]
+
+    assert guard["name"] == "guard"
+    assert '! nc -z -w 2 "$KUBERNETES_SERVICE_HOST" 443' in script
+    assert '! nc -z -w 2 "$NODE_ADDRESS" 22' in script
+
+
+def test_pi_roam_keeps_the_images_init(roam: Manifest) -> None:
+    # `command` would replace the image's entry point, which `args` keeps
+    item = container(roam, "roam")
+
+    assert "command" not in item
+    assert item["args"][:2] == ["pi-roam", "server"]
+
+
+def test_docker_opens_no_network_port(roam: Manifest) -> None:
+    args = container(roam, "docker")["args"]
+
+    # Without this first word, the image adds an open TCP port of its own
+    assert args[0] == "dockerd"
+    assert not any("tcp://" in arg for arg in args)
+
+
+def test_docker_sees_the_projects_but_not_pi_roams_data(roam: Manifest) -> None:
+    agent = mounts(container(roam, "roam"))
+    docker = mounts(container(roam, "docker"))
+
+    assert docker["/home/pi/projects"] == agent["/home/pi/projects"]
+    assert agent["/home/pi"] not in docker.values()
+
+
+def test_each_secret_reaches_one_container(roam: Manifest) -> None:
+    assert readers(roam, "roam") == {"roam"}
+    assert readers(roam, "github-app") == {"github-token"}
+    assert readers(roam, "github-app-key") == {"github-token"}
+    assert readers(roam, "login") == readers(roam, "login-emails") == set()
+
+
+def test_agent_can_read_but_not_replace_its_github_token(roam: Manifest) -> None:
+    mount = next(
+        m
+        for m in container(roam, "roam")["volumeMounts"]
+        if m["mountPath"] == "/run/harness"
+    )
+    assert mount["readOnly"] is True
+
+
+def test_probes_use_the_public_name(roam: Manifest) -> None:
+    # From outside the pod, Pi Roam refuses every other name, localhost included
+    item = container(roam, "roam")
+    host = item["args"][item["args"].index("--public-host") + 1]
+    for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+        request = item[probe]["httpGet"]
+        assert request["path"] == "/healthz"
+        assert request["httpHeaders"] == [{"name": "Host", "value": host}]
+
+
+def test_public_name_matches_the_ingress(
+    manifests: list[Manifest], roam: Manifest
+) -> None:
+    args = container(roam, "roam")["args"]
+    spec = find(manifests, "Ingress", "pi-roam")["spec"]
+    host = args[args.index("--public-host") + 1]
+
+    assert [rule["host"] for rule in spec["rules"]] == [host]
+    assert spec["tls"][0]["hosts"] == [host]
+
+
+def test_everything_is_blocked_unless_allowed(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "deny-by-default")["spec"]
+
+    assert policy == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
+
+
+def test_only_the_login_can_reach_pi_roam(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "roam")["spec"]
+
+    assert policy["podSelector"] == {"matchLabels": {"app": "roam"}}
+    assert policy["ingress"] == [
+        {
+            "from": [{"podSelector": {"matchLabels": {"app": "login"}}}],
+            "ports": [{"port": 8799, "protocol": "TCP"}],
+        }
+    ]
+
+
+def test_agent_cannot_reach_private_networks(manifests: list[Manifest]) -> None:
+    dns, internet = find(manifests, "NetworkPolicy", "roam")["spec"]["egress"]
+
+    assert {port["port"] for port in dns["ports"]} == {53}
+    (destination,) = internet["to"]
+    assert destination["ipBlock"]["cidr"] == "0.0.0.0/0"
+    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+
+
+def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "certificate-checks")["spec"]
+
+    assert policy["podSelector"] == {
+        "matchLabels": {"acme.cert-manager.io/http01-solver": "true"}
+    }
+    assert policy["ingress"][0]["ports"] == [{"port": 8089, "protocol": "TCP"}]
+
+
+def test_visitors_only_reach_the_login(manifests: list[Manifest]) -> None:
+    services = {
+        path["backend"]["service"]["name"]
+        for ingress in manifests
+        if ingress["kind"] == "Ingress"
+        for rule in ingress["spec"]["rules"]
+        for path in rule["http"]["paths"]
+    }
+
+    assert services == {"login"}
+    assert not [
+        m
+        for m in manifests
+        if m["kind"] == "Service" and m["spec"].get("type", "ClusterIP") != "ClusterIP"
+    ]
+
+
+def test_login_matches_the_openhands_one(manifests: list[Manifest]) -> None:
+    openhands = next(
+        m
+        for m in yaml.safe_load_all(OPENHANDS_LOGIN.read_text())
+        if m["kind"] == "Deployment"
+    )["spec"]["template"]["spec"]
+    expected = {
+        item["name"]: item["value"] for item in openhands["containers"][0]["env"]
+    } | {"OAUTH2_PROXY_UPSTREAMS": "http://roam:8799"}
+    pod = find(manifests, "Deployment", "login")["spec"]["template"]["spec"]
+    env = {i["name"]: i["value"] for i in container(pod, "oauth2-proxy")["env"]}
+
+    # Pi Roam's page takes a 401 as "signed out" and forgets the browser, so
+    # the proxy must never send one of its own
+    assert expected.pop("OAUTH2_PROXY_API_ROUTES")
+    assert env == expected
+
+
+def test_images_are_pinned(manifests: list[Manifest]) -> None:
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            assert "@sha256:" in item["image"], item["name"]
+
+
+def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
+    namespaces = {
+        m["metadata"].get("namespace") for m in manifests if m["kind"] != "Namespace"
+    }
+    assert namespaces == {"pi-roam"}

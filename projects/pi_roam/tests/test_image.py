@@ -1,0 +1,56 @@
+"""The image is public, so it must hold no keys, and it runs an agent."""
+
+import json
+import re
+from pathlib import Path
+
+IMAGE = Path(__file__).resolve().parents[1] / "image"
+DOCKERFILE = (IMAGE / "Dockerfile").read_text()
+
+
+def last_line(instruction: str) -> str:
+    lines = [line for line in DOCKERFILE.splitlines() if line.startswith(instruction)]
+    return lines[-1].removeprefix(f"{instruction} ")
+
+
+def test_source_images_are_pinned() -> None:
+    sources = re.findall(r"^FROM (\S+)|--from=(\S+)", DOCKERFILE, re.MULTILINE)
+
+    assert sources
+    for source in ("".join(pair) for pair in sources):
+        assert re.fullmatch(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}", source), source
+
+
+def test_installs_the_official_package() -> None:
+    # The package called plain "pi-roam" is somebody else's
+    assert re.search(
+        r"npm install -g @earendil-works/pi-roam@\d+\.\d+\.\d+ ", DOCKERFILE
+    )
+
+
+def test_runs_as_a_named_ordinary_user() -> None:
+    # Pi Roam doesn't start if its user has no name
+    assert "useradd -u 10001" in DOCKERFILE
+    assert last_line("USER") == "10001:10001"
+
+
+def test_starts_through_an_init() -> None:
+    # `pi-roam login` and `status` fail when the server is process number 1
+    assert json.loads(last_line("ENTRYPOINT")) == ["tini", "--"]
+
+
+def test_holds_no_key() -> None:
+    providers = json.loads((IMAGE / "models.json").read_text())["providers"]
+
+    assert providers
+    for provider in providers.values():
+        assert provider["apiKey"].startswith("!cat /etc/roam-key/")
+
+
+def test_build_only_sees_the_files_it_needs() -> None:
+    # The build starts from projects/, which also holds private settings
+    lines = (IMAGE / "Dockerfile.dockerignore").read_text().split()
+
+    assert lines[0] == "*"
+    assert all(line.startswith("!") for line in lines[1:])
+    assert not re.search(r"env|pem|tfstate|\*", "".join(lines[1:]))

@@ -26,8 +26,10 @@ def write_env(path: Path, env: dict[str, str]) -> None:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    for folder in ("scripts", "src", "infra/k3s/app", "infra/host"):
-        shutil.copytree(PROJECT / folder, tmp_path / folder)
+    folders = ("scripts", "src", "apps", "infra/agent", "infra/k3s/app", "infra/host")
+    skip = shutil.ignore_patterns("node_modules")
+    for folder in folders:
+        shutil.copytree(PROJECT / folder, tmp_path / folder, ignore=skip)
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(PROJECT / name, tmp_path / name)
     (tmp_path / ".venv").symlink_to(PROJECT / ".venv")
@@ -94,6 +96,7 @@ esac
 echo "$*" >> "$here/calls"
 case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "exec "*) exit "${EXEC_EXIT:-0}" ;;
   "apply -f -")
     content=$(cat)
     if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
@@ -185,3 +188,19 @@ def test_deploy_stops_when_the_cluster_refuses_a_secret(cluster: Path) -> None:
 
     assert result.returncode == 1
     assert "kind: StatefulSet" not in applied(cluster)
+
+
+def test_deploy_installs_the_app_when_openhands_is_ready(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh")
+
+    made = calls(cluster)
+    assert result.returncode == 0, result.stderr
+    ready = made.index("rollout status -n openhands statefulset/canvas")
+    assert ready < made.index("harness.canvas_app")
+
+
+def test_a_failed_app_install_does_not_fail_the_deploy(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh", EXEC_EXIT="1")
+
+    assert result.returncode == 0
+    assert "Chat extras were not installed" in result.stderr

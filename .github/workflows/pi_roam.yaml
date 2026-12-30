@@ -1,0 +1,79 @@
+name: Pi Roam
+
+# Also runs when the parts of OpenHands that Pi Roam reuses change
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - projects/pi_roam/**
+      - projects/openhands/src/harness/**
+      - projects/openhands/infra/host/**
+      - projects/openhands/infra/k3s/**
+      - projects/openhands/scripts/**
+      - .github/workflows/pi_roam.yaml
+  pull_request:
+    branches: [ main ]
+    paths:
+      - projects/pi_roam/**
+      - projects/openhands/src/harness/**
+      - projects/openhands/infra/host/**
+      - projects/openhands/infra/k3s/**
+      - projects/openhands/scripts/**
+      - .github/workflows/pi_roam.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  # Each run on main gets its own group, so a build is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/pi_roam
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Cache project venv
+      uses: ./.github/actions/be_venv
+      with:
+        lock_file: "projects/pi_roam/uv.lock"
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "^1.9"
+        terraform_wrapper: false
+    - name: Lint
+      run: make lint
+    - name: Test
+      run: make test
+    - name: Build the image
+      run: make image
+    - name: Check the image
+      run: make check-image
+
+  publish:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: projects/pi_roam
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Log in to GitHub's registry
+      run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      env:
+        TOKEN: ${{ github.token }}
+    - name: Build and publish
+      run: make image && make publish-image

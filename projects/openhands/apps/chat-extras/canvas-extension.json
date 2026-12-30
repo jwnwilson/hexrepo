@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "chat-extras",
+  "display_name": "Chat extras",
+  "version": "0.1.0",
+  "description": "Shows workspace images and suggested replies in the chat.",
+  "entrypoint": "extension.js",
+  "contributes": { "pages": [] }
+}

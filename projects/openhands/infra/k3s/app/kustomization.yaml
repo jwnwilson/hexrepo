@@ -28,7 +28,15 @@ configMapGenerator:
     files:
       - ../../../src/harness/__init__.py
       - ../../../src/harness/agent_profile.py
+      - ../../../src/harness/canvas_app.py
       - ../../../src/harness/github_token.py
+  - name: chat-extras
+    files:
+      - ../../../apps/chat-extras/canvas-extension.json
+      - ../../../apps/chat-extras/extension.js
+  - name: agent-instructions
+    files:
+      - ../../agent/CLAUDE.md
   - name: git-tools
     files:
       - ../../host/gh

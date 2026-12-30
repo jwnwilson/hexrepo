@@ -1,4 +1,4 @@
-.PHONY: test lint setup secret protect-main check-settings up plan apply deploy verify \
+.PHONY: test lint check-canvas setup secret protect-main check-settings up plan apply deploy verify \
 	status logs ssh claude-login claude-status destroy \
 	notion-check notion-resume notion-pause \
 	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
@@ -17,6 +17,8 @@ K3S_TF := terraform -chdir=infra/k3s/tf
 SSH = ssh ops@$$($(TF) output -raw server_ip)
 
 test:
+	npm --prefix apps/chat-extras ci --no-fund --no-audit
+	npm --prefix apps/chat-extras test
 	uv run --frozen pytest --cov=harness --cov=notion_station --cov-fail-under=80
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
@@ -28,6 +30,10 @@ lint:
 	uv run --frozen ruff format --check .
 	uv run --frozen mypy src tests
 	shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness
+
+# Whether a release of OpenHands still has what our App relies on
+check-canvas:
+	@./scripts/check-canvas.sh $(VERSION)
 
 # Prepares this computer and lists what is left to do
 setup:

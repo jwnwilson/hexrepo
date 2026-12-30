@@ -187,6 +187,21 @@ What to know:
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - The address is also in `infra/k3s/app/ingress.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
 
+## Images and suggested replies
+
+An OpenHands App in `apps/chat-extras` adds two things to the chat, without changing OpenHands:
+
+- **Images** the agent saved in its workspace show inside its messages.
+- **Suggested replies** appear above the message box when the agent is waiting. Click one to send it. They are also in the **Replies** tab of the side panel.
+
+Claude is told how to do both in `infra/agent/CLAUDE.md`. A deploy copies that over `~/.claude/CLAUDE.md` for the agent, so make changes here, not there.
+
+To see what the agent changed, open the **Commits** tab in the side panel and choose a file. That is part of OpenHands.
+
+To turn the App off, use **Customize > Apps**. The next deploy turns it on again.
+
+Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Replies** tab and a reload. If something is missing, the chat itself still works.
+
 ## Commands
 
 | Command | What it does |
@@ -203,9 +218,10 @@ What to know:
 | `make notion-resume`, `make notion-pause` | Start or stop taking tasks from Notion |
 | `make status`, `make logs`, `make ssh` | Look at the running server |
 | `make destroy` | Delete everything `make up` created |
-| `make test`, `make lint` | Check this code. Needs no accounts |
+| `make check-canvas VERSION=...` | Look for the parts our App relies on in a new version of OpenHands |
+| `make test`, `make lint` | Check this code. Needs Node, but no accounts |
 
-Run `make deploy` after changing `.env.host` or anything in `infra/host`, `infra/edge` or `src`. It restarts OpenHands, which interrupts running conversations.
+Run `make deploy` after changing `.env.host` or anything in `apps`, `infra/agent`, `infra/host`, `infra/edge` or `src`. It restarts OpenHands, which interrupts running conversations.
 
 To change `UI_HOST`, update the callback URL in Auth0 and run `make apply` first, because Terraform manages the DNS record.
 
@@ -238,11 +254,13 @@ The agent does have internet access, and can read its own GitHub token and Claud
 
 | Path | Purpose |
 |---|---|
+| `apps/chat-extras` | Images and suggested replies in the chat |
+| `infra/agent` | What Claude is told about replying in OpenHands |
 | `infra/tf` | Server, firewall and DNS record |
 | `infra/host` | Accounts, packages and services on the server |
 | `infra/edge` | HTTPS and login |
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
-| `src/harness` | Settings check, GitHub token job and agent choice |
+| `src/harness` | Settings check, GitHub token job, agent choice and App installer |
 | `src/notion_station` | Takes tasks from Notion to a pull request |
 | `scripts` | What the `make` commands run |

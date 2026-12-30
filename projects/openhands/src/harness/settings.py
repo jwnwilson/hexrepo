@@ -23,7 +23,10 @@ REQUIRED = (
     "GITHUB_APP_INSTALLATION_ID",
     "GITHUB_REPOSITORIES",
 )
-# Optional, but only as a set
+# The key each service has of its own. Everything else in REQUIRED is shared.
+SERVICE_KEYS = {"openhands": "LOCAL_BACKEND_API_KEY", "roam": "ANTHROPIC_API_KEY"}
+DEFAULT_SERVICE = "openhands"
+# Optional, but only as a set, and only for OpenHands
 NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID")
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
@@ -45,7 +48,12 @@ def find_unsafe(names: Sequence[str], env: Mapping[str, str]) -> tuple[str, ...]
     return tuple(name for name in names if UNSAFE_CHARACTERS.search(env.get(name, "")))
 
 
-def required_names(env: Mapping[str, str]) -> tuple[str, ...]:
+def required_names(
+    env: Mapping[str, str], service: str = DEFAULT_SERVICE
+) -> tuple[str, ...]:
+    if service != DEFAULT_SERVICE:
+        shared = (name for name in REQUIRED if name != SERVICE_KEYS[DEFAULT_SERVICE])
+        return (*shared, SERVICE_KEYS[service])
     has_notion = len(find_missing(NOTION, env)) < len(NOTION)
     return (*REQUIRED, *NOTION) if has_notion else REQUIRED
 
@@ -70,7 +78,18 @@ def _env_file(pairs: Iterable[tuple[str, str]]) -> str:
     return "".join(f"{name}={value}\n" for name, value in pairs)
 
 
-def render_files(env: Mapping[str, str]) -> dict[str, str]:
+def _service_files(env: Mapping[str, str], service: str) -> dict[str, str]:
+    key = SERVICE_KEYS[service]
+    if service != DEFAULT_SERVICE:
+        return {f"{service}.env": _env_file([(key, env[key])])}
+    # OpenHands answers 403 to any public name that isn't listed
+    pairs = [(key, env[key]), ("OH_ALLOWED_HOSTS", env["UI_HOST"])]
+    return {"canvas.env": _env_file(pairs), **_notion_files(env)}
+
+
+def render_files(
+    env: Mapping[str, str], service: str = DEFAULT_SERVICE
+) -> dict[str, str]:
     """Each service gets only what it needs. The agent can read its own service's."""
     ui_host = env["UI_HOST"]
     return {
@@ -92,13 +111,6 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
                 ("OAUTH2_PROXY_COOKIE_SECRET", env["OAUTH2_PROXY_COOKIE_SECRET"]),
             ]
         ),
-        "canvas.env": _env_file(
-            [
-                ("LOCAL_BACKEND_API_KEY", env["LOCAL_BACKEND_API_KEY"]),
-                # OpenHands answers 403 to any public name that isn't listed
-                ("OH_ALLOWED_HOSTS", ui_host),
-            ]
-        ),
         "github.env": _env_file(
             (name, env[name])
             for name in (
@@ -110,14 +122,17 @@ def render_files(env: Mapping[str, str]) -> dict[str, str]:
         "allowed-emails.txt": "".join(
             f"{email}\n" for email in split_emails(env["ALLOWED_EMAIL"])
         ),
-        **_notion_files(env),
+        **_service_files(env, service),
     }
 
 
 def check(
-    env: Mapping[str, str], app_key: Path, env_file: str = DEFAULT_ENV_FILE
+    env: Mapping[str, str],
+    app_key: Path,
+    env_file: str = DEFAULT_ENV_FILE,
+    service: str = DEFAULT_SERVICE,
 ) -> None:
-    required = required_names(env)
+    required = required_names(env, service)
     if missing := find_missing(required, env):
         raise SettingsError(f"Missing in {env_file}: {', '.join(missing)}")
     if unsafe := find_unsafe(required, env):
@@ -138,11 +153,12 @@ def write_staging(
     app_key: Path,
     out_dir: Path,
     env_file: str = DEFAULT_ENV_FILE,
+    service: str = DEFAULT_SERVICE,
 ) -> None:
-    check(env, app_key, env_file)
+    check(env, app_key, env_file, service)
     out_dir.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
     for name, content in {
-        **render_files(env),
+        **render_files(env, service),
         APP_KEY_FILE: app_key.read_text(),
     }.items():
         path = out_dir / name
@@ -155,15 +171,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("project_dir", type=Path)
     parser.add_argument("out_dir", type=Path, nargs="?", help="leave out to only check")
     parser.add_argument("--env-file", default=DEFAULT_ENV_FILE)
+    parser.add_argument("--service", choices=SERVICE_KEYS, default=DEFAULT_SERVICE)
     args = parser.parse_args(argv)
     values = dotenv_values(args.project_dir / args.env_file, interpolate=False)
     env = {name: value or "" for name, value in values.items()}
     app_key = args.project_dir / APP_KEY_FILE
     try:
         if args.out_dir is None:
-            check(env, app_key, args.env_file)
+            check(env, app_key, args.env_file, args.service)
         else:
-            write_staging(env, app_key, args.out_dir, args.env_file)
+            write_staging(env, app_key, args.out_dir, args.env_file, args.service)
     except SettingsError as error:
         print(error, file=sys.stderr)
         return 1

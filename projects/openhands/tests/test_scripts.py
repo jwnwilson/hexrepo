@@ -56,11 +56,13 @@ def stand_in(project: Path, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
-def run(project: Path, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+def run(
+    project: Path, script: str, *args: str, **env: str
+) -> subprocess.CompletedProcess[str]:
     path = f"{project / 'bin'}{os.pathsep}{os.environ['PATH']}"
     return subprocess.run(
         [project / "scripts" / script, *args],
-        env={**os.environ, "PATH": path},
+        env={**os.environ, "PATH": path, **env},
         capture_output=True,
         text=True,
         timeout=60,
@@ -153,6 +155,19 @@ def test_can_save_a_setting_added_since_the_file_was_made(project: Path) -> None
         f"GITHUB_REPOSITORIES=hexrepo\nNOTION_TOKEN={'x' * 40}\n"
     )
     assert run(project, "save-setting.sh", "NOTION_TOKN").returncode == 1
+
+
+def test_can_save_a_setting_for_another_project(project: Path) -> None:
+    (project / ".env.host").write_text("HCLOUD_TOKEN=\n")
+    (project / ".env.roam").write_text("ANTHROPIC_API_KEY=\n")
+    stand_in(project, "pbpaste", f"printf {'x' * 40}")
+    stand_in(project, "pbcopy", "exit 0")
+
+    result = run(project, "save-setting.sh", "ANTHROPIC_API_KEY", ENV_FILE=".env.roam")
+
+    assert result.returncode == 0, result.stderr
+    assert (project / ".env.roam").read_text() == f"ANTHROPIC_API_KEY={'x' * 40}\n"
+    assert (project / ".env.host").read_text() == "HCLOUD_TOKEN=\n"
 
 
 def test_setup_does_not_ask_for_optional_settings(project: Path) -> None:
