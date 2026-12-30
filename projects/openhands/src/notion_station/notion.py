@@ -15,7 +15,9 @@ from notion_station.rules import Comment, Task
 
 API_URL = "https://api.notion.com"
 API_VERSION = "2026-12-01"
-MAX_TEXT = 2000  # Notion refuses longer text
+# Notion refuses more than 2000. The rest is for the number, and for emoji, which
+# may count double
+MAX_TEXT = 1900
 OWNER_NAME = "Owner (board)"  # On what the owner writes in our own task board
 STATUS = "Status"
 PULL_REQUEST = "Pull request"
@@ -154,9 +156,11 @@ class Board:
             params = {**params, "start_cursor": answer["next_cursor"]}
 
     def _comment(self, comment: Any) -> Comment:
-        name = comment["display_name"]
+        name = comment.get("display_name") or {}
         # Only we choose this name, so an agent can't pass as the owner
-        is_from_board = name["type"] == "custom" and name["resolved_name"] == OWNER_NAME
+        is_from_board = (
+            name.get("type") == "custom" and name.get("resolved_name") == OWNER_NAME
+        )
         is_ours = comment["created_by"]["id"] == self._our_id and not is_from_board
         return Comment(comment["id"], _plain(comment["rich_text"]), is_ours)
 
@@ -196,8 +200,11 @@ class Board:
             raise
 
     def comment(self, page_id: str, text: str) -> None:
-        for part in split_comment(text, MAX_TEXT):
-            self._post_comment(page_id, {"markdown": part})
+        parts = split_comment(text, MAX_TEXT)
+        for number, part in enumerate(parts, start=1):
+            # Shows the owner that something is missing, if Notion fails halfway
+            count = f"\n\n({number} of {len(parts)})" if len(parts) > 1 else ""
+            self._post_comment(page_id, {"markdown": part + count})
 
     def reply_as_owner(self, page_id: str, text: str) -> None:
         name = {"type": "custom", "custom": {"name": OWNER_NAME}}

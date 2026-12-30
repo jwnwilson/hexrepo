@@ -153,6 +153,8 @@ def test_texts_name_the_tool(tool: str) -> None:
     assert reason(reply, "finished", LATE) == reason(reply, None)
     comment = agent_comment("a" * (MAX_QUOTE + 1), "https://h/c", tool)
     assert comment.endswith(f"[Read the rest in {tool}](https://h/c)")
+    # Longer than one Notion comment, which is no reason to cut it
+    assert agent_comment("a" * 5000, "https://h/c", tool) == "a" * 5000
 
 
 @pytest.mark.parametrize(
@@ -163,10 +165,11 @@ def test_texts_name_the_tool(tool: str) -> None:
         ("one two x\nthree four", ("one two x", "three four")),
         ("one two three four", ("one two three", "four")),
         ("x" * 40, ("x" * 16, "x" * 16, "x" * 8)),
+        ("one two x\n    three", ("one two x", "    three")),
         # An early break would leave a comment of one word
         ("Hi\n\none two three four", ("Hi\n\none two", "three four")),
     ],
-    ids=["fits", "paragraph", "line", "word", "one long word", "early break"],
+    ids=["fits", "paragraph", "line", "word", "one long word", "indent", "early break"],
 )
 def test_splits_long_comments_where_a_reader_would(
     text: str, parts: tuple[str, ...]

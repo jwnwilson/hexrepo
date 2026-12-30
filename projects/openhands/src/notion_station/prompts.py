@@ -87,8 +87,10 @@ def split_comment(text: str, limit: int) -> tuple[str, ...]:
         # A break in the first half would leave a very short part
         cut = next((at for at in breaks if at >= limit // 2), limit)
         parts = (*parts, rest[:cut].rstrip())
-        rest = rest[cut:].lstrip()
-    return (*parts, rest) if rest else parts
+        rest = rest[cut:]
+        # Only the break itself, because spaces after a line break are indentation
+        rest = rest.lstrip(rest[0]) if rest[0].isspace() else rest
+    return tuple(part for part in (*parts, rest) if part.strip())
 
 
 def agent_comment(message: str, conversation_url: str, tool_name: str) -> str:
