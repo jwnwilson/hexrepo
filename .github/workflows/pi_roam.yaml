@@ -7,6 +7,8 @@ on:
     paths:
       - projects/pi_roam/**
       - projects/openhands/src/harness/**
+      - projects/openhands/src/notion_station/**
+      - projects/openhands/tests/station_world.py
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
@@ -16,6 +18,8 @@ on:
     paths:
       - projects/pi_roam/**
       - projects/openhands/src/harness/**
+      - projects/openhands/src/notion_station/**
+      - projects/openhands/tests/station_world.py
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
@@ -43,6 +47,10 @@ jobs:
       uses: ./.github/actions/be_venv
       with:
         lock_file: "projects/pi_roam/uv.lock"
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 26.15.1
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v3
       with:

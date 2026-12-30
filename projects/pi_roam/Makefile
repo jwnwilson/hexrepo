@@ -1,5 +1,6 @@
 .PHONY: test lint image check-image publish-image setup secret plan apply deploy \
-	verify login-link status logs shell destroy
+	verify login-link status logs shell destroy notion-check notion-resume \
+	notion-pause plugin-tools
 
 IMAGE := ghcr.io/jwnwilson/pi-roam:1.12.0
 TF := terraform -chdir=infra/tf
@@ -12,16 +13,24 @@ LOGIN = creds=$$(aws configure export-credentials --format env) \
 	[ -n "$$TF_VAR_ingress_ip" ] || { echo "The cluster's tunnel has no address"; exit 1; }; \
 	export TF_VAR_ui_host TF_VAR_ingress_ip
 
-test:
+NOTION_TASKS := kubectl exec -n pi-roam roam-0 -c roam -- notion-tasks
+
+# Needs Node 26.15.1 or newer. No install scripts, because none are needed.
+plugin-tools:
+	cd plugin && npm ci --ignore-scripts --no-audit --no-fund
+
+test: plugin-tools
 	uv run --frozen pytest
+	cd plugin && npm test
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
 
-lint:
+lint: plugin-tools
 	uv run --frozen ruff check .
 	uv run --frozen ruff format --check .
 	uv run --frozen mypy tests
-	shellcheck scripts/*.sh
+	shellcheck scripts/*.sh image/notion-tasks
+	cd plugin && npm run check
 
 # The cluster's x86 node runs it. Starts from projects/, to reuse OpenHands' git setup.
 image:
@@ -71,6 +80,20 @@ logs:
 
 shell:
 	@kubectl exec -n pi-roam roam-0 -c roam -it -- bash
+
+# Tests the Notion and GitHub connections, and lists the waiting tasks
+notion-check:
+	@$(NOTION_TASKS) check
+
+# Lets Pi Roam start To Do tasks and answer replies
+notion-resume: notion-check
+	@$(NOTION_TASKS) resume
+	@echo "On. Tasks start once nobody has edited them for about three minutes."
+
+# Starts no more tasks or replies, and merges nothing. A running turn finishes.
+notion-pause:
+	@$(NOTION_TASKS) pause
+	@echo "Paused."
 
 # Deletes the DNS record, then Pi Roam and its files on the node
 destroy:

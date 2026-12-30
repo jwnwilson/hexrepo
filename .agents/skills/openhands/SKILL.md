@@ -61,7 +61,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
    make test
    kubectl kustomize --load-restrictor LoadRestrictionsNone infra/k3s/app
    ```
-3. If you changed `src/harness`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
+3. If you changed `src/harness`, `src/notion_station`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
 4. After the merge, and with the owner's approval, deploy from an updated `main`, then verify. A deploy restarts OpenHands and interrupts running conversations.
 5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
 

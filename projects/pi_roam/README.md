@@ -24,6 +24,19 @@ Run everything from this folder. You need the OpenHands settings (`../openhands/
 
 Put repositories in `/home/pi/projects`. It is the only folder that the agent's Docker can also see.
 
+## Start tasks from Notion
+
+Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit on GitHub. See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
+
+1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. Make `OpenHands` the default.
+2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs "Agent is Pi Roam" and "Status is not Backlog".
+3. Create a second Notion connection for Pi Roam that can open **only Agent tasks**. The agent can read its token.
+4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view).
+5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
+6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
+
+Each task is billed to the Claude key. Pi Roam starts up to three a day, on top of OpenHands' three.
+
 ## Commands
 
 | Command | What it does |
@@ -35,8 +48,10 @@ Put repositories in `/home/pi/projects`. It is the only folder that the agent's 
 | `make verify` | Check the login and the agent's limits |
 | `make login-link` | Print a one-time link that signs a browser in as the owner |
 | `make status`, `make logs`, `make shell` | Look at the running pods |
+| `make notion-check` | Test the connections and list waiting tasks. Changes nothing |
+| `make notion-resume`, `make notion-pause` | Start taking tasks from Notion, or stop |
 | `make image`, `make check-image` | Build the image here and test it |
-| `make test`, `make lint` | Check this code. Needs no accounts |
+| `make test`, `make lint` | Check this code. Needs no accounts, but Node 26.15.1 or newer |
 | `make destroy` | Delete the DNS record, Pi Roam and all its files |
 
 After `make destroy`, remove the Auth0 URL, the Console key and the GitHub package by hand.
@@ -45,9 +60,9 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 
 - **There are no backups.** Files live on the node's own disk. Push work to GitHub, and keep a copy of `.env.roam` and `infra/tf/terraform.tfstate`.
 - **Why an API key?** Pi Roam can also sign in with a Claude plan, but [Anthropic doesn't permit](https://code.claude.com/docs/en/legal-and-compliance) other apps to offer that.
-- **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token and Pi Roam's own data. The spending limit, the one-hour token and the network block limit the damage.
-- **Plugins run inside the server**, with all its access. Read one before you add it.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh` and `infra/app/kustomization.yaml`.
+- **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. It can't approve its own pull requests.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and Pi Roam doesn't start without it.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 
@@ -61,4 +76,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | Pi Roam asks you to sign in | Run `make login-link` |
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
+| A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
+| A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
+| Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |
