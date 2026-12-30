@@ -9,7 +9,7 @@ ROLLOUT_TIMEOUT ?= 300s
 	agent-access-on agent-access-off agent-access-verify \
 	dns-test dns-plan dns-apply
 
-DNS_TF := terraform -chdir=infra/tf
+DNS_TF := terraform -chdir=infra/tf/aws/dns
 # Terraform can't read an `aws login` session itself
 DNS_LOGIN = TF_VAR_ingress_ip=$$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
 	-o jsonpath='{.status.hostIP}') || exit 1; \
