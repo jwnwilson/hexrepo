@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -176,6 +178,45 @@ def _is_retryable_submit_error(exc: Exception, config: SubmitRetryConfig) -> boo
     return any(pattern in msg for pattern in config.retryable_errors)
 
 
+def _cancelled_by_user() -> bool:
+    """False when the worker is restarting: its retry carries on with the same job."""
+    details = activity.cancellation_details()
+    return details is not None and details.cancel_requested
+
+
+@asynccontextmanager
+async def _released_on_cancel(
+    adapter: RemoteJobPort, run_id: str, loop: asyncio.AbstractEventLoop
+) -> AsyncIterator[None]:
+    """Delete the rented machine if the user cancels while the job is running."""
+    try:
+        yield
+    except asyncio.CancelledError:
+        if _cancelled_by_user():
+            log.info("Cancelled by the user, releasing the remote job  run_id=%s", run_id)
+            await loop.run_in_executor(None, lambda: adapter.cancel(run_id))
+        raise
+
+
+async def _submit(adapter: RemoteJobPort, spec: object, loop: asyncio.AbstractEventLoop) -> str:
+    """Submit a job. If the user cancels meanwhile, wait for the machine and release it.
+
+    A thread can't be stopped, so without this it would rent a machine nobody watches.
+    """
+    submission = loop.run_in_executor(None, lambda: adapter.submit(spec))
+    try:
+        return await asyncio.shield(submission)
+    except asyncio.CancelledError:
+        if _cancelled_by_user():
+            try:
+                run_id = await submission
+            except Exception as exc:
+                log.info("Cancelled while submitting, and nothing was started: %s", exc)
+            else:
+                await loop.run_in_executor(None, lambda: adapter.cancel(run_id))
+        raise
+
+
 async def _retryable_submit(
     adapter: RemoteJobPort,
     remote_config: object,
@@ -193,7 +234,7 @@ async def _retryable_submit(
     try:
         for attempt in range(1, config.max_retries + 2):  # 1..max+1 inclusive
             try:
-                return await loop.run_in_executor(None, lambda: adapter.submit(remote_config))
+                return await _submit(adapter, remote_config, loop)
             except Exception as exc:
                 if not _is_retryable_submit_error(exc, config):
                     raise ApplicationError(
@@ -463,11 +504,19 @@ async def _train_remote(config: TrainConfig, adapter: RemoteJobPort) -> Checkpoi
 
         activity.logger.info("Remote job submitted: adapter=%s run_id=%s", type(adapter).__name__, run_id)
 
-        # Give the remote backend time to register the job before the first status
-        # poll.  Kaggle's GetKernelSessionStatus returns 500 if the session does not
-        # exist yet (race condition between kernel push and session initialisation).
-        await asyncio.sleep(10)
+    async with _released_on_cancel(adapter, run_id, loop):
+        if not prior_run_id:
+            # Give the remote backend time to register the job before the first status
+            # poll.  Kaggle's GetKernelSessionStatus returns 500 if the session does not
+            # exist yet (race condition between kernel push and session initialisation).
+            await asyncio.sleep(10)
+        return await _poll_training(config, adapter, run_id, loop)
 
+
+async def _poll_training(
+    config: TrainConfig, adapter: RemoteJobPort, run_id: str, loop: asyncio.AbstractEventLoop
+) -> CheckpointPath:
+    """Follow a submitted training job until it is done, saving its logs and progress."""
     started_at = time.time()
 
     # Read existing S3 log content once so subsequent writes append rather than overwrite.
@@ -623,11 +672,37 @@ async def _evaluate_via_remote_job(config: EvalConfig, loop: asyncio.AbstractEve
         eval_data=config.eval_data,
         run_id=config.run_id,
     )
-    eval_run_id = await loop.run_in_executor(None, lambda: adapter.submit(spec))
+    eval_run_id = await _submit(adapter, spec, loop)
     activity.logger.info(
         "Remote eval submitted: backend=%s eval_run_id=%s", config.remote_backend, eval_run_id
     )
 
+    async with _released_on_cancel(adapter, eval_run_id, loop):
+        await _poll_eval(config, adapter, eval_run_id, loop)
+
+    dest = Path(config.output_dir or f"models/eval_tmp/{eval_run_id.replace('/', '_')}")
+    try:
+        result_path = await loop.run_in_executor(None, lambda: adapter.download(eval_run_id, dest))
+        data = _json.loads(Path(result_path).read_text())
+        return EvalResult(valid_pct=data["valid_pct"], passed=data["passed"])
+    except (KeyError, json.JSONDecodeError) as exc:
+        raise ApplicationError(
+            f"Remote eval result malformed "
+            f"(backend={config.remote_backend}, eval_run_id={eval_run_id}): {exc}"
+        ) from exc
+    except ApplicationError:
+        raise
+    except Exception as exc:
+        raise ApplicationError(
+            f"Remote eval result download failed "
+            f"(backend={config.remote_backend}, eval_run_id={eval_run_id}): {exc}"
+        ) from exc
+
+
+async def _poll_eval(
+    config: EvalConfig, adapter: RemoteJobPort, eval_run_id: str, loop: asyncio.AbstractEventLoop
+) -> None:
+    """Follow a submitted eval job until it is done, saving its logs."""
     # Read existing S3 log content once so eval logs append after training logs.
     eval_log_prefix = _build_log_prefix(config.run_id, "EVALUATION") if config.run_id else ""
 
@@ -671,24 +746,6 @@ async def _evaluate_via_remote_job(config: EvalConfig, loop: asyncio.AbstractEve
     finally:
         poll_hb.cancel()
         await asyncio.gather(poll_hb, return_exceptions=True)
-
-    dest = Path(config.output_dir or f"models/eval_tmp/{eval_run_id.replace('/', '_')}")
-    try:
-        result_path = await loop.run_in_executor(None, lambda: adapter.download(eval_run_id, dest))
-        data = _json.loads(Path(result_path).read_text())
-        return EvalResult(valid_pct=data["valid_pct"], passed=data["passed"])
-    except (KeyError, json.JSONDecodeError) as exc:
-        raise ApplicationError(
-            f"Remote eval result malformed "
-            f"(backend={config.remote_backend}, eval_run_id={eval_run_id}): {exc}"
-        ) from exc
-    except ApplicationError:
-        raise
-    except Exception as exc:
-        raise ApplicationError(
-            f"Remote eval result download failed "
-            f"(backend={config.remote_backend}, eval_run_id={eval_run_id}): {exc}"
-        ) from exc
 
 
 def _normalise_report_keys(obj: object) -> object:
