@@ -96,7 +96,9 @@ claude-login:
 claude-status:
 	@$(SSH) '$(CLAUDE) auth status --text'
 
+# The service's own user and folder, which holds the view chosen on the task board
 NOTION_CHECK = sudo systemd-run --quiet --pipe --wait -p DynamicUser=yes \
+	-p User=notion-station -p StateDirectory=notion-station -p StateDirectoryMode=0700 \
 	-p SupplementaryGroups=agent -p EnvironmentFile=/etc/harness/notion.env \
 	-p EnvironmentFile=/etc/harness/canvas.env -E PYTHONPATH=/opt/harness/src \
 	/usr/bin/python3 -m notion_station.main --check

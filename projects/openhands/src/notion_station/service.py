@@ -15,6 +15,7 @@ from notion_station.calls import ServiceError
 from notion_station.github import PullRequests
 from notion_station.notion import WAITING, Board, Status
 from notion_station.state import StateError
+from notion_station.view import ViewChoice
 
 TIMEOUT_SECONDS = 60
 
@@ -25,6 +26,13 @@ def setting(name: str) -> str:
     if value := os.environ.get(name):
         return value
     raise ServiceError(f"{name} is not set")
+
+
+def view_choice(view_setting: str) -> ViewChoice:
+    """On the cluster it has a folder of its own, because the board may not write to
+    the service's."""
+    folder = os.environ.get("VIEW_DIRECTORY") or setting("STATE_DIRECTORY")
+    return ViewChoice(Path(folder), view_setting)
 
 
 def notion_client(token: str, timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
@@ -38,7 +46,8 @@ def notion_client(token: str, timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
 @contextmanager
 def connect(token_path: Path) -> Iterator[tuple[Board, PullRequests]]:
     token = setting("NOTION_TOKEN")
-    database_id, view_id = setting("NOTION_DATABASE_ID"), setting("NOTION_VIEW_ID")
+    database_id = setting("NOTION_DATABASE_ID")
+    view_id = view_choice(setting("NOTION_VIEW_ID")).view_id()
     repository = setting("TASK_REPOSITORY")
     with (
         notion_client(token) as board,

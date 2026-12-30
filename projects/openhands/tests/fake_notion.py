@@ -11,6 +11,7 @@ from notion_station.notion import OWNER_NAME, Board
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 VIEW = "/v1/views/view/queries"
+VIEW_URL = "https://www.notion.so/tasks?v=view"
 
 
 def id_of(number: int) -> str:
@@ -33,6 +34,9 @@ class FakeNotion:
         self.in_view: list[str] = []
         self.failures: dict[tuple[str, str], tuple[int, str]] = {}
         self.sent: list[tuple[str, str, Any]] = []
+        self.has_archive = True
+        # Of the other views, by ID: the tasks in it, and its data source
+        self.views: dict[str, tuple[list[str], str]] = {}
 
     def add(
         self,
@@ -44,16 +48,23 @@ class FakeNotion:
         pull: str | None = None,
         conversation: str | None = None,
         is_in_view: bool = True,
+        is_archived: bool = False,
+        **columns: Any,
     ) -> str:
+        """`columns` are more of them, as Notion gives them."""
+        archived = {"Archived": {"type": "checkbox", "checkbox": is_archived}}
         page_id = id_of(number)
         self.pages[page_id] = {
             "id": page_id,
             "last_edited_time": edited.isoformat(),
+            "url": f"https://www.notion.so/{page_id}",
             "properties": {
                 "Name": {"id": "title", "type": "title", "title": [text(title)]},
                 "Status": {"type": "status", "status": {"name": status}},
                 "Pull request": {"type": "url", "url": pull},
                 "Conversation": {"type": "url", "url": conversation},
+                **(archived if self.has_archive else {}),
+                **columns,
             },
         }
         self.texts[page_id] = "Do it"
@@ -107,11 +118,15 @@ class FakeNotion:
             return _answer(200, {"data_sources": [{"id": "ds"}]})
         if path == "/v1/users/me":
             return _answer(200, {"id": "bot"})
+        if path == "/v1/data_sources/ds":
+            return _answer(200, {"properties": self._schema()})
+        if path.startswith("/v1/views/") and path != VIEW:
+            return self._view(*path.split("/")[3:])
         if path == VIEW:
             rows = [{"id": page_id} for page_id in self.in_view]
             return _answer(200, {"id": "q", "results": rows, "has_more": False})
         if path == "/v1/data_sources/ds/query":
-            return self._query(body)
+            return self._query(request, body)
         if path == "/v1/comments":
             return self._comments(request, body)
         page_id = path.split("/")[3]
@@ -121,17 +136,55 @@ class FakeNotion:
             return self._markdown(request.method, page_id, body)
         return self._page(request.method, page_id, body)
 
-    def _query(self, body: Any) -> httpx.Response:
+    def _schema(self) -> Any:
+        columns = {
+            name: {"type": column["type"]}
+            for page in self.pages.values()
+            for name, column in page["properties"].items()
+        }
+        archived = {"Archived": {"type": "checkbox"}} if self.has_archive else {}
+        return {**columns, **archived}
+
+    def _view(self, view_id: str, *rest: str) -> httpx.Response:
+        if view_id == "view":
+            view = {"name": "For agents", "url": VIEW_URL, "data_source_id": "ds"}
+            return _answer(200, view)
+        if view_id not in self.views:
+            return _answer(404)
+        in_view, source = self.views[view_id]
+        if rest:
+            rows = [{"id": page_id} for page_id in in_view]
+            return _answer(200, {"id": "q", "results": rows, "has_more": False})
+        return _answer(200, {"name": "Mine", "data_source_id": source})
+
+    def _query(self, request: httpx.Request, body: Any) -> httpx.Response:
         """One page at a time, so every list needs paging."""
+        rules = body["filter"].get("and", [body["filter"]])
+        asked = request.url.params.get_list("filter_properties")
+        # Notion refuses a column that doesn't exist
+        if not {rule["property"] for rule in rules} <= {*self._schema(), "Status"}:
+            return _answer(400)
+
+        def value(page: Any, rule: Any) -> tuple[Any, Any]:
+            column = page["properties"][rule["property"]]
+            if "checkbox" in rule:
+                return column["checkbox"], rule["checkbox"]
+            return column["status"]["name"], rule["status"]
 
         def fits(page: Any) -> bool:
-            status = page["properties"]["Status"]["status"]["name"]
-            rules = body["filter"].get("and", [body["filter"]])
             return all(
-                (status == rule["status"].get("equals", status))
-                and status != rule["status"].get("does_not_equal")
-                for rule in rules
+                found == wanted.get("equals", found)
+                and found != wanted.get("does_not_equal")
+                for found, wanted in (value(page, rule) for rule in rules)
             )
+
+        def only_asked(page: Any) -> Any:
+            columns = {
+                name: column
+                for name, column in page["properties"].items()
+                if name in asked or column["type"] in asked
+            }
+            return {**page, "properties": columns}
 
         (sort,) = body["sorts"]
         found = [page for page in self.pages.values() if fits(page)]
@@ -143,7 +196,7 @@ class FakeNotion:
         return _answer(
             200,
             {
-                "results": found[at : at + 1],
+                "results": [only_asked(page) for page in found[at : at + 1]],
                 "has_more": has_more,
                 "next_cursor": str(at + 1),
             },
@@ -178,4 +231,4 @@ class FakeNotion:
         return _answer(200, self.pages[page_id])
 
 
-__all__ = ["NOW", "OWNER_NAME", "FakeNotion", "id_of", "text"]
+__all__ = ["NOW", "OWNER_NAME", "VIEW_URL", "FakeNotion", "id_of", "text"]

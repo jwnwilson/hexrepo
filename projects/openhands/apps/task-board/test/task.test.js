@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { DOWN, TASK, later, pass, settle, start } from "./helpers.js";
+import { DOWN, HOME, TASK, later, pass, settle, start } from "./helpers.js";
 
 let world;
 beforeEach(async () => {
@@ -10,19 +10,35 @@ beforeEach(async () => {
 });
 afterEach(() => world.stop());
 
-const reply = (text, id = "c2") => ({ id, author: "You", writtenAt: "2027-01-05T09:01:00+00:00", parts: [{ text, link: null }] });
+const reply = (text, id = "c2") => ({ id, author: "You", writtenAt: "2027-01-05T09:01:00+00:00", text });
+/** What the owner reads, or the markdown while editing. */
+const description = () => {
+  const field = world.field("Description");
+  return field.hidden ? world.find(".description .written").textContent : field.value;
+};
+const status = () => world.find(".status");
+const choose = async (name) => {
+  status().click();
+  world.all('[role="menuitemradio"]').find(({ textContent }) => textContent.startsWith(name)).click();
+  await settle();
+};
 const changed = (task) => ({ error: "changed", message: "This task changed in Notion. Your text is still here.", task });
 const alerts = () => world.all('[role="alert"]').map(({ textContent }) => textContent);
 
 test("shows a task and its messages, as text", () => {
   assert.equal(world.field("Title").value, "Date format");
-  assert.equal(world.field("Description").value, "Pick one");
-  assert.deepEqual([...world.field("Status").options].map(({ value }) => value), TASK.statuses);
-  assert.match(world.text(), /Agent.*<script>A or B\?<\/script> docs/);
+  assert.equal(description(), "Pick one");
+  assert.deepEqual(
+    world.all('[role="menuitemradio"]').map(({ textContent }) => textContent),
+    ["Blocked", "Backlog", "To DoAn agent starts on it", "In Review", "Done"],
+  );
+  assert.match(world.text(), /Agent.*Well, <script>A or B\?<\/script> docs/);
+  assert.match(world.find("aside").textContent, /PriorityHigh/);
   assert.equal(world.find("main script"), null);
-  const links = world.all("main a[target]").map((link) => [link.textContent, link.href, link.rel]);
+  const links = world.all("dialog a[target]").map((link) => [link.textContent, link.href, link.rel]);
   assert.deepEqual(links, [
     ["Pull request", "https://github.com/o/r/pull/7", "noopener noreferrer"],
+    ["Open in Notion", "https://www.notion.so/t1", "noopener noreferrer"],
     ["docs", "https://example.com/", "noopener noreferrer"],
   ]);
 });
@@ -38,30 +54,32 @@ test("saves only what I changed", async () => {
   assert.equal(world.button("Save").disabled, true);
 });
 
-test("sets a status only when I confirm it, and not over text I haven't saved", async () => {
+test("sets the status I choose, not one I pass, and not over text I haven't saved", async () => {
   // The arrow keys pass To Do on the way to Done, and To Do starts an agent
   world.answers.save = { ok: { ...TASK, status: "To Do", version: "v2" } };
-  world.type("Status", "Done");
-  world.type("Status", "To Do");
-  await pass(15_000);
+  const press = (key) =>
+    world.window.document.activeElement.dispatchEvent(
+      new world.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+  status().click();
+  for (const key of ["ArrowDown", "ArrowDown", "Escape"]) press(key);
+  await settle();
   assert.deepEqual(world.of("save"), []);
-  assert.equal(world.field("Status").value, "To Do");
+  assert.equal(world.find('[role="menu"]').hidden, true);
 
-  await world.click("Change status");
+  await choose("To Do");
   assert.deepEqual(world.of("save"), [{ do: "save", id: "t1", version: "v1", status: "To Do" }]);
 
   world.type("Description", "Pick B");
   // Or an agent could start on the old text
-  assert.equal(world.field("Status").disabled, true);
-  assert.match(world.text(), /Save your changes before you change the status\./);
+  assert.equal(status().disabled, true);
 });
 
 test("puts the status back when saving it fails", async () => {
   world.answers.save = DOWN;
-  world.type("Status", "Done");
-  await world.click("Change status");
+  await choose("Done");
 
-  assert.equal(world.field("Status").value, "Blocked");
+  assert.equal(status().textContent, "Blocked");
   assert.match(alerts().join(), /Notion can't be reached/);
 });
 
@@ -73,18 +91,19 @@ test("a refresh shows what is new and keeps what I typed", async () => {
 
   assert.equal(world.field("Title").value, "Mine");
   assert.equal(world.field("Reply").value, "Use B");
-  assert.equal(world.field("Status").value, "In Review");
+  assert.equal(status().textContent, "In Review");
   assert.match(world.text(), /Hm/);
   assert.deepEqual(alerts(), []);
 });
 
 test("leaving and coming back keeps what I typed", async () => {
+  await world.click("Edit");
   world.type("Description", "Mine");
   world.type("Reply", "Use B");
   await world.open("");
   await world.open("t1");
 
-  assert.equal(world.field("Description").value, "Mine");
+  assert.equal(description(), "Mine");
   assert.equal(world.field("Reply").value, "Use B");
 });
 
@@ -100,7 +119,7 @@ for (const [choice, saved, shown] of [
     await world.click("Save");
 
     assert.equal(world.of("save").length, 1);
-    assert.equal(world.field("Description").value, "Mine");
+    assert.equal(description(), "Mine");
     assert.match(world.text(), /Theirs/);
     assert.equal(world.button("Save").disabled, true);
     assert.equal(alerts().length, 1);
@@ -109,7 +128,7 @@ for (const [choice, saved, shown] of [
     await world.click(choice);
     if (saved.length > 0) await world.click("Save");
     assert.deepEqual(world.of("save").slice(1), saved);
-    assert.equal(world.field("Description").value, shown);
+    assert.equal(description(), shown);
     assert.deepEqual(alerts(), []);
   });
 }
@@ -123,10 +142,18 @@ test("saves again by itself when only the status had changed", async () => {
 });
 
 test("a text the board can't edit is read-only", async () => {
-  world.answers.read = { ok: { ...TASK, text: null } };
+  const text = (key) => `Mine\n\n![A plan](https://files.example/a.png?X-Amz-Date=${key})`;
+  world.answers.read = { ok: { ...TASK, text: null, readOnlyText: text(1) } };
   await pass(15_000);
 
-  assert.equal(world.field("Description").readOnly, true);
+  assert.equal(world.button("Edit").hidden, true);
+  assert.equal(description(), "Mine");
+  const image = world.find(".description img");
+  assert.equal(image.alt, "A plan");
+  // Notion gives the picture a new address each time
+  world.answers.read = { ok: { ...TASK, text: null, readOnlyText: text(2) } };
+  await pass(15_000);
+  assert.equal(world.find(".description img"), image);
   assert.match(world.text(), /This text can't be edited here\. Edit it in Notion\./);
 });
 
@@ -179,8 +206,8 @@ test("cannot reply when no agent would read it", async () => {
   world.answers.read = { ok: { ...TASK, status: "Done", reply: { isOpen: false, hint: "Set the status to To Do." } } };
   await pass(15_000);
 
-  assert.equal(world.field("Reply").disabled, true);
-  assert.equal(world.button("Send").disabled, true);
+  assert.equal(world.field("Reply").hidden, true);
+  assert.equal(world.button("Send").hidden, true);
   assert.match(world.text(), /Set the status to To Do\./);
 });
 
@@ -194,8 +221,9 @@ test("a deleted task still gives back what I typed", async () => {
 });
 
 test("goes back to the board", async () => {
-  world.all("a").find(({ textContent }) => textContent.includes("All tasks")).click();
-  assert.deepEqual(world.visited, ["/extensions/task-board/board"]);
+  await world.click("Close");
+  world.find("dialog").dispatchEvent(new world.window.Event("cancel", { cancelable: true })); // Esc
+  assert.deepEqual(world.visited, [HOME, HOME]);
 });
 
 test("a read from before my save doesn't bring the old text back", async () => {
@@ -212,7 +240,7 @@ test("a read from before my save doesn't bring the old text back", async () => {
   old.answer({ ok: TASK });
   await settle();
 
-  assert.equal(world.field("Description").value, "Mine");
+  assert.equal(description(), "Mine");
 });
 
 test("a failed save doesn't hide that I'm signed out, and signing in clears it", async () => {
@@ -280,7 +308,7 @@ test("nothing can be typed or changed while a request is on its way", async () =
   await world.click("Send");
 
   for (const name of ["Title", "Description", "Reply"]) assert.equal(world.field(name).readOnly, true, name);
-  assert.equal(world.field("Status").disabled, true);
+  assert.equal(status().disabled, true);
 });
 
 test("says when a title or reply is too long, and cuts nothing", async () => {
@@ -300,8 +328,7 @@ test("doesn't send a reply while the task has unsaved changes", async () => {
   world.type("Description", "Pick B");
 
   // The agent would carry on with the old text
-  assert.equal(world.button("Send").disabled, true);
-  assert.match(world.text(), /Save your changes before you reply\./);
+  assert.equal(world.button("Send").closest(".bar").hidden, true);
 });
 
 test("gives up on a request that never ends", async (context) => {
@@ -356,4 +383,76 @@ test("a second try with only another space says the same as the first", async ()
   await world.click("Send");
 
   assert.deepEqual(world.of("reply").map(({ after }) => after), ["c1", "c1", "c2"]);
+});
+
+test("shows what I typed as markdown before I save it", async () => {
+  await world.click("Edit");
+  world.type("Description", "Use **B**");
+  await world.click("Preview");
+
+  assert.equal(world.find(".description strong").textContent, "B");
+  assert.equal(world.button("Save").disabled, false);
+});
+
+test("adds a picture by its link", async () => {
+  const submit = () => world.find(".image-form").dispatchEvent(new world.window.Event("submit", { cancelable: true }));
+  await world.click("Edit");
+  await world.click("Add an image");
+  world.type("Link to the image", "http://example.com/a.png");
+  submit();
+  assert.match(world.find(".image-form").textContent, /must start with https/);
+  assert.equal(description(), "Pick one");
+
+  world.type("Link to the image", "https://example.com/a.png");
+  world.type("What it shows", "A [plan]");
+  submit();
+  assert.match(description(), /!\[A plan\]\(<https:\/\/example\.com\/a\.png>\)/);
+});
+
+test("archives the task and goes back to the board", async () => {
+  await world.click("Archive");
+
+  assert.deepEqual(world.of("archive"), [{ do: "archive", isArchived: true, id: "t1" }]);
+  assert.deepEqual(world.visited, [HOME]);
+  assert.match(world.text(), /Archived Date format/);
+});
+
+test("says why a task can't be archived", async () => {
+  world.answers.read = { ok: { ...TASK, canArchive: false, archiveHint: "An agent is working on this." } };
+  await pass(15_000);
+
+  assert.equal(world.button("An agent is working on this.").disabled, true);
+});
+
+test("an archived task can be restored, but not started", async () => {
+  world.answers.read = { ok: { ...TASK, isArchived: true } };
+  await pass(15_000);
+  assert.equal(status().disabled, true);
+  assert.equal(world.button("Archive").hidden, true);
+
+  world.answers.read = { ok: TASK };
+  await world.click("Restore");
+  assert.deepEqual(world.of("archive"), [{ do: "archive", isArchived: false, id: "t1" }]);
+  assert.equal(status().disabled, false);
+  assert.equal(world.find(".banner").hidden, true);
+});
+
+test("stays in full screen for the next task", async () => {
+  await world.click("Full screen");
+  await world.open("");
+  await world.open("t2");
+
+  assert.equal(world.find("dialog").hasAttribute("data-wide"), true);
+  assert.ok(world.button("Exit full screen"));
+});
+
+test("doesn't offer to save my text over one with files from Notion", async () => {
+  world.type("Description", "Mine");
+  const readOnlyText = "Theirs ![Plan](https://files.example/a.png?X-Amz-Date=1)";
+  world.answers.read = { ok: { ...TASK, text: null, readOnlyText, version: "v2" } };
+  await pass(15_000);
+
+  assert.match(world.find(".clash").textContent, /Theirs.*can only be edited in Notion/);
+  assert.equal(world.button("Use mine"), undefined);
+  assert.equal(description(), "Mine");
 });

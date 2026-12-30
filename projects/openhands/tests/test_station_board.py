@@ -14,7 +14,8 @@ SESSION = "https://roam.example.com/session/1"
 
 
 def ask(notion: FakeNotion, *, is_on: bool = True, **request: Any) -> Any:
-    return handle(request, notion.board(), lambda: is_on, NOW, "Pi Roam")
+    board = notion.board()
+    return handle(request, board, lambda: is_on, NOW, "Pi Roam", lambda _: None)
 
 
 def opened(notion: FakeNotion, page_id: str) -> Any:
@@ -41,10 +42,10 @@ def test_puts_every_status_in_its_column() -> None:
         (column["title"], column["drop"], [card["title"] for card in column["cards"]])
         for column in answer["columns"]
     ] == [
-        ("Needs you", None, ["blocked", "review", "odd"]),
-        ("In Progress", None, ["progress"]),
-        ("To Do", "To Do", ["sooner", "later", "(no title)"]),
         ("Backlog", "Backlog", ["idea"]),
+        ("To Do", "To Do", ["sooner", "later", "(no title)"]),
+        ("In Progress", None, ["progress"]),
+        ("Needs you", None, ["blocked", "review", "odd"]),
         ("Done", "Done", ["done"]),
     ]
 
@@ -114,6 +115,9 @@ def test_opens_a_task_with_its_messages() -> None:
         {"text": "Done. ", "link": None},
         {"text": "screenshot", "link": "https://img.example.com/1"},
     ]
+    assert (
+        task["messages"][0]["text"] == "Done. [screenshot](<https://img.example.com/1>)"
+    )
     assert (task["pullRequest"], task["conversation"]) == (PULL, SESSION)
     assert (task["title"], task["text"], task["status"]) == (
         "Fix it",
@@ -217,7 +221,7 @@ def test_does_not_replace_a_text_it_only_saw_part_of() -> None:
 
     answer = ask(notion, do="save", id=page_id, version=task["version"], text="Short")
 
-    assert task["text"] is None
+    assert (task["text"], task["readOnlyText"]) == (None, None)
     assert answer["error"] == "invalid"
     assert notion.writes == []
 
@@ -232,6 +236,7 @@ def test_a_text_with_a_file_in_notion_stays_as_it_is() -> None:
     save = {"do": "save", "id": page_id, "version": task["version"]}
 
     assert task["text"] is None
+    assert "X-Amz-Signature=1" in task["readOnlyText"]
     assert ask(notion, **save, text="Mine")["error"] == "invalid"
     assert ask(notion, **save, title="Mine")["ok"]["title"] == "Mine"
 
@@ -379,7 +384,9 @@ def test_refuses_bad_requests(request_body: object) -> None:
     notion = FakeNotion()
     notion.add(1, "To Do")
 
-    answer = handle(request_body, notion.board(), lambda: True, NOW, "Pi Roam")
+    answer = handle(
+        request_body, notion.board(), lambda: True, NOW, "Pi Roam", lambda _: None
+    )
 
     assert answer["error"] == "invalid"
     assert notion.sent == []
@@ -400,3 +407,32 @@ def test_errors_say_nothing_about_notions_answer(
         "message": "Notion can't be reached. Try again.",
     }
     assert "ntn_123" not in caplog.text
+
+
+def test_shows_the_tasks_other_columns() -> None:
+    notion = FakeNotion()
+    priority = {"type": "select", "select": {"name": "High"}}
+    docs = {"type": "url", "url": "https://example.com/docs"}
+    page_id = notion.add(1, "Backlog", Priority=priority, Docs=docs)
+
+    task = opened(notion, page_id)
+    (card,) = ask(notion, do="list")["ok"]["columns"][0]["cards"]
+
+    assert card["tags"] == ["High"]
+    assert task["notionUrl"] == f"https://www.notion.so/{page_id}"
+    assert task["attributes"] == [
+        {
+            "name": "Docs",
+            "values": [
+                {
+                    "text": "https://example.com/docs",
+                    "link": "https://example.com/docs",
+                    "isTag": False,
+                }
+            ],
+        },
+        {
+            "name": "Priority",
+            "values": [{"text": "High", "link": None, "isTag": True}],
+        },
+    ]
