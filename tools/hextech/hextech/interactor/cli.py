@@ -17,13 +17,6 @@ def setup():
 
 
 @app.command()
-def destroy():
-    from .commands import destroy
-
-    destroy()
-
-
-@app.command()
 def create_library():
     from .commands import create_library
 
@@ -42,34 +35,6 @@ def add_library():
     from .commands import add_library
 
     add_library()
-
-
-@app.command()
-def shared_infra_plan():
-    from .commands import shared_infra_plan
-
-    shared_infra_plan()
-
-
-@app.command()
-def shared_infra_apply():
-    from .commands import shared_infra_apply
-
-    shared_infra_apply()
-
-
-@app.command()
-def env_infra_plan(env: str):
-    from .commands import env_infra_plan
-
-    env_infra_plan(env)
-
-
-@app.command()
-def env_infra_apply(env: str):
-    from .commands import env_infra_apply
-
-    env_infra_apply(env)
 
 
 @app.command()

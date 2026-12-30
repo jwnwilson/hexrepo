@@ -15,16 +15,9 @@ from hextech.domain.infra.bastion import (
 from hextech.domain.infra.bastion import start_bastion as start_bastion_command
 from hextech.domain.infra.bastion import stop_bastion as stop_bastion_command
 from hextech.domain.infra.deployment import (
-    apply_env_infra,
-    create_shared_infra,
-    destroy_env_infra,
-    destroy_shared_infra,
-    plan_env_infra_command,
     project_infra_apply,
     project_infra_plan,
     publish_libs,
-    shared_infra_apply_command,
-    shared_infra_plan_command,
 )
 from hextech.domain.infra.deployment import deploy_projects as deploy_projects_command
 from hextech.domain.infra.deployment import migrate_db as migrate_db_func
@@ -50,9 +43,7 @@ from hextech.domain.prompts.common import (
     prompt_project,
 )
 from hextech.domain.prompts.infra import (
-    prompt_destroy,
     prompt_setup_project_infra,
-    prompt_setup_shared_infra,
     prompt_setup_tf,
 )
 from hextech.domain.system import run_system_command
@@ -68,24 +59,6 @@ def setup():
     # Create initial terraform state infra
     if prompt_setup_tf():
         create_tf_state(config)
-
-    # Setup initial infra for all projects
-    if prompt_setup_shared_infra():
-        create_shared_infra(config)
-        for env in config.environments:
-            apply_env_infra(config, env)
-
-
-@cli_setup
-def destroy():
-    config: HexrepoConfig
-    config, _ = get_or_create_config(no_input=True)
-    if prompt_destroy():
-        for project in get_projects():
-            run_system_command(f"cd projects/{project} && make tf_destroy")
-        for env in config.environments:
-            destroy_env_infra(config, env)
-        destroy_shared_infra(config)
 
 
 @cli_setup
@@ -142,34 +115,6 @@ def add_library():
     project: str = prompt_project()
     # Install library from repo if available
     install_library_in_project(library, project)
-
-
-@cli_setup
-def shared_infra_plan():
-    config: HexrepoConfig
-    config, _ = get_or_create_config(no_input=True)
-    shared_infra_plan_command(config)
-
-
-@cli_setup
-def shared_infra_apply():
-    config: HexrepoConfig
-    config, _ = get_or_create_config(no_input=True)
-    shared_infra_apply_command(config, no_input=True)
-
-
-@cli_setup
-def env_infra_plan(env: str):
-    config: HexrepoConfig
-    config, _ = get_or_create_config(no_input=True)
-    plan_env_infra_command(config, env)
-
-
-@cli_setup
-def env_infra_apply(env: str, no_input: bool = True):
-    config: HexrepoConfig
-    config, _ = get_or_create_config(no_input=no_input)
-    apply_env_infra(config, env, no_input=no_input)
 
 
 @cli_setup

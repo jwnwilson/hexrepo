@@ -16,22 +16,6 @@ setup: hextech
 	@echo "Setting up hexrepo..."
 	hextech setup
 
-shared_infra_plan: hextech
-	@echo "Planning shared infra..."
-	hextech shared-infra-plan
-
-shared_infra_apply: hextech
-	@echo "Applying shared infra..."
-	hextech shared-infra-apply
-
-env_infra_plan: hextech
-	@echo "Planning shared env infra..."
-	hextech env-infra-plan $(ENV)
-
-env_infra_apply: hextech
-	@echo "Applying shared env infra..."
-	hextech env-infra-apply $(ENV)
-
 create_project: hextech
 	@echo "Creating project..."
 	hextech create-project
@@ -111,10 +95,6 @@ stop_infra: hextech
 start_infra: hextech
 	@echo "Starting infra..."
 	hextech start-infra
-
-destroy_infra: hextech
-	@echo "Destroying infra..."
-	hextech destroy
 
 bastion: hextech
 	@echo "Starting bastion..."

@@ -11,6 +11,23 @@ For any coding agent, whichever model or tool it uses. For the repo itself, star
 - **Never merge a pull request** unless the owner asks for that one.
 - Stay on the project you were asked about. Report problems elsewhere instead of fixing them.
 
+## Retired
+
+The owner shut these down on AWS on 2026-12-30 to save money. **Never deploy them or create their infrastructure again, by Terraform, the AWS CLI or CI, unless the owner asks for it by name.**
+
+| Retired | What is left |
+|---|---|
+| `projects/aipet_be` | Code and tests. Its database and backups are gone for good. The live game is `projects/aipet`, a separate project |
+| `projects/monitor` | Code and tests |
+| Shared AWS network: VPC, NAT server and bastion | Nothing |
+| CodeArtifact store for `libs` | Nothing. Projects use the libraries by path |
+
+- `projects/fastapi_admin` and `projects/job_finder_9000` aren't deployed either. `fastapi_admin`'s Terraform stops because the shared network is gone, and `job_finder_9000`'s is invalid. Use `fastapi_admin` only as an example to copy.
+- Their old Terraform is in git history. `tools/ci/test_retired_infra.py` fails if it comes back. If a task seems to need it, ask the owner instead of changing the test.
+- `projects/aipet_fe` is still live, but its pet no longer gets AI suggestions, because they came from `aipet_be`. That is expected.
+- **ECR stays.** `infra/tf/aws/shared` in `aipet_be` and `monitor` manages image repositories the owner is keeping. Never destroy it.
+- Still on AWS: Route 53, ECR, the static sites, and the older PDF, email and attachment APIs, whose code is in other repositories. New backends go on the home cluster: see the `k3s` skill.
+
 ## Skills
 
 Skills are instructions for one kind of work, in [.agents/skills](.agents/skills). Read the ones that match **before** you start. If your tool doesn't load them by itself, open the file.
