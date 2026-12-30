@@ -59,6 +59,16 @@ class FindTargetsTest(unittest.TestCase):
 
         self.assertEqual(targets["test_projects"], ["projects/monitor"])
 
+    def test_selects_every_changed_project(self) -> None:
+        targets = self.targets(
+            "projects/fastapi_admin/src/main.py",
+            "projects/monitor/src/main.py",
+        )
+
+        self.assertEqual(
+            targets["test_projects"], ["projects/monitor", "projects/fastapi_admin"]
+        )
+
     def test_does_not_confuse_projects_whose_names_start_the_same(self) -> None:
         targets = self.targets("projects/monitor_two/src/main.py")
 

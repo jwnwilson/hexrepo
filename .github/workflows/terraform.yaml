@@ -1,6 +1,6 @@
 name: Terraform Validate
 
-# Needs no credentials, so it runs without approval. Plans need them, so the owner runs those by hand.
+# Needs no credentials, so it runs without approval. Plans need them, so they never run on a pull request.
 on:
   pull_request:
     branches: [ main ]
