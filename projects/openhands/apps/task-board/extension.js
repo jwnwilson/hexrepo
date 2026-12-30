@@ -4,6 +4,9 @@
 
 const HOME = "/extensions/task-board/board";
 const REFRESH_MS = 15_000;
+const TIMEOUT_MS = 120_000; // Longer than the server waits for Notion
+const MAX_TITLE = 200; // As in board.py
+const MAX_REPLY = 1900;
 const NOT_REACHED = "The task board can't be reached. Try again.";
 const SIGNED_OUT = "signedOut";
 const EMPTY = {};
@@ -19,11 +22,12 @@ async function ask(request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.status === 401) return problem(SIGNED_OUT, "You've been signed out.");
     if (response.ok) return await response.json();
   } catch {
-    // Offline, or an answer that isn't JSON
+    // Offline, too slow, or an answer that isn't JSON
   }
   return problem("unreachable", NOT_REACHED);
 }
@@ -31,9 +35,9 @@ async function ask(request) {
 /**
  * Asks at once, every 15 seconds and when the tab shows again: never twice at a
  * time, and never for a hidden tab. `draw` gets the last good answer, its time and
- * what is wrong now.
+ * what is wrong now. `loaded` hears of each good answer first.
  */
-function keepFresh(load, draw) {
+function keepFresh(load, draw, loaded) {
   let shown = { value: null, at: null, trouble: null };
   let underway = null;
   let changes = 0;
@@ -44,7 +48,10 @@ function keepFresh(load, draw) {
     shown = next;
     draw(shown);
   };
-  const show = (value) => set({ value, at: new Date(), trouble: null });
+  const show = (value) => {
+    loaded(value);
+    set({ value, at: new Date(), trouble: null });
+  };
   const loadOnce = async () => {
     const before = changes;
     const answer = await load();
@@ -67,7 +74,12 @@ function keepFresh(load, draw) {
   tick();
 
   return {
-    show,
+    /** What a change answered. Newer than a request that is still on its way. */
+    show(value) {
+      changes += 1;
+      show(value);
+    },
+    update: (edit) => set({ ...shown, value: edit(shown.value) }),
     draw: () => set(shown),
     async refresh() {
       await underway;
@@ -125,6 +137,12 @@ function pageLink(href, navigate, properties, ...children) {
   return link;
 }
 
+/** Being signed out ends with the next good answer. Other refusals are about what the owner tried. */
+const unlessSignedOut = (refusal) => (refusal?.error === SIGNED_OUT ? null : refusal);
+
+/** What is wrong now comes before what went wrong earlier. */
+const troubleNow = (refusal, now, at) => (now ? [now, at] : [refusal, null]);
+
 /** What went wrong, and how old what is still shown is. */
 function drawTrouble(trouble, at) {
   if (!trouble) return [];
@@ -162,8 +180,14 @@ function openBoard(root, navigate) {
     const answer = await fresh.change(() => ask({ do: "move", id: card.id, from: card.status, to: drop }));
     if ("error" in answer) refusal = answer;
     moving = null;
+    // It stays there, even if the refresh fails
+    if ("ok" in answer) {
+      const moved = { card: { ...card, status: drop }, title };
+      fresh.update((list) => ({ ...list, columns: columnsNow(list.columns, moved) }));
+    } else {
+      fresh.draw();
+    }
     await fresh.refresh();
-    fresh.draw();
   };
 
   const accepts = ({ drop }) => dragged !== null && moving === null && drop !== null && drop !== dragged.status;
@@ -184,7 +208,7 @@ function openBoard(root, navigate) {
   const fresh = keepFresh(
     () => ask({ do: "list" }),
     ({ value: list, at, trouble: now }) => {
-      showTrouble(refusal ?? now, at);
+      showTrouble(...troubleNow(refusal, now, at));
       if (!list) {
         state.textContent = now ? "" : "Loading tasks…";
         return;
@@ -197,6 +221,9 @@ function openBoard(root, navigate) {
       const focused = document.activeElement?.dataset.card;
       drawColumns(list.columns, moving);
       if (focused) [...columns.querySelectorAll("a")].find(({ dataset }) => dataset.card === focused)?.focus();
+    },
+    () => {
+      refusal = unlessSignedOut(refusal);
     },
   );
   return fresh.stop;
@@ -255,6 +282,15 @@ function changesOf(draft, task) {
   return Object.keys(changes).length > 0 ? changes : null;
 }
 
+/** Whether the edit has arrived, though perhaps its answer hasn't. */
+const isSaved = ({ base, ...draft }, task) =>
+  Boolean(base) && (base.title !== task.title || base.text !== task.text) && !changesOf(draft, task);
+
+const excess = (text, most) => {
+  const over = [...text.trim()].length - most;
+  return over > 0 ? `${over} character${over === 1 ? "" : "s"} too long.` : "";
+};
+
 /** Whether someone else changed the words being edited. Not if they are now the same. */
 function isOutdated({ base, title, text }, task) {
   if (!base) return false;
@@ -288,9 +324,11 @@ function openTask(root, id, memory, navigate) {
     const task = answer.ok ?? answer.task;
     // Words that clash get an explanation of their own
     const isClash = task && changesOf(kept.draft, task) && isOutdated(kept.draft, task);
+    // An earlier try had arrived
+    const isDone = request.do === "save" && task && isSaved(kept.draft, task);
     kept.isBusy = false;
-    kept.refusal = "ok" in answer || isClash ? null : answer;
-    return answer;
+    kept.refusal = "ok" in answer || isClash || isDone ? null : answer;
+    return isDone ? { ok: task } : answer;
   };
   /** `finish` clears the draft first, so that the page never shows both. */
   const send = async (request, finish) => {
@@ -301,7 +339,7 @@ function openTask(root, id, memory, navigate) {
   };
 
   const draw = ({ value: task, at, trouble: now }) => {
-    showTrouble(kept.refusal ?? now, at);
+    showTrouble(...troubleNow(kept.refusal, now, at));
     if (!task) {
       const typed = [kept.draft.title, kept.draft.text, kept.draft.reply].filter(Boolean);
       // So that nothing typed is lost with a deleted task
@@ -314,7 +352,14 @@ function openTask(root, id, memory, navigate) {
     }
     for (const part of parts) part.draw(task);
   };
-  const fresh = keepFresh(() => ask({ do: "read", id }), draw);
+  const fresh = keepFresh(
+    () => ask({ do: "read", id }),
+    draw,
+    (task) => {
+      kept.refusal = unlessSignedOut(kept.refusal);
+      if (isSaved(kept.draft, task)) kept.draft = withoutEdit(kept.draft);
+    },
+  );
   kept.redraw = (task) => {
     if (task) fresh.show(task);
     else fresh.draw();
@@ -341,9 +386,12 @@ function setValue(field, value) {
 
 function wordsOf({ kept, setDraft, send }) {
   let task = null;
-  const title = element("input", { type: "text", maxLength: 200 });
+  let chosen = null;
+  const title = element("input", { type: "text" });
+  const titleHint = element("p", { className: "quiet" });
   const text = element("textarea", { className: "description" });
   const status = element("select");
+  const change = element("button", { type: "button", textContent: "Change status" });
   const statusHint = element("p", { className: "quiet" });
   const links = element("p", { className: "links" });
   const note = element("p", { className: "quiet" });
@@ -372,7 +420,14 @@ function wordsOf({ kept, setDraft, send }) {
     }
   });
   status.addEventListener("change", () => {
-    send({ do: "save", version: task.version, status: status.value }, (draft) => draft);
+    chosen = status.value;
+    kept.redraw();
+  });
+  // Not at once: the arrow keys pass To Do on the way to Done, and that starts an agent
+  change.addEventListener("click", async () => {
+    await send({ do: "save", version: task.version, status: chosen }, (draft) => draft);
+    chosen = null;
+    kept.redraw();
   });
 
   const drawStatuses = drawer(status, (names) => names.map((name) => element("option", { value: name, textContent: name })));
@@ -383,7 +438,7 @@ function wordsOf({ kept, setDraft, send }) {
   const drawConflict = drawer(conflict, (newer) => (newer ? [drawClash(newer, kept, setDraft)] : []));
 
   return {
-    nodes: [labelled("Title", title), labelled("Status", status), statusHint, links, labelled("Description", text), note, conflict, save],
+    nodes: [labelled("Title", title), titleHint, labelled("Status", status), change, statusHint, links, labelled("Description", text), note, conflict, save],
     draw(next) {
       task = next;
       const { draft, isBusy } = kept;
@@ -395,13 +450,17 @@ function wordsOf({ kept, setDraft, send }) {
       text.readOnly = isBusy || task.text === null;
       note.textContent = task.text === null ? "This text can't be edited here. Edit it in Notion." : "";
       drawStatuses(task.statuses);
-      status.value = task.status;
+      if (chosen === task.status || !task.statuses.includes(chosen)) chosen = null;
+      status.value = chosen ?? task.status;
+      change.hidden = chosen === null;
+      change.disabled = isBusy || changes !== null;
       // Moving it to To Do first would start an agent on the old text
       status.disabled = isBusy || changes !== null;
       statusHint.textContent = changes ? "Save your changes before you change the status." : "";
       drawLinks(task.pullRequest, task.conversation);
       drawConflict(isClash ? { title: task.title, text: task.text } : null);
-      save.disabled = changes === null || isClash || isBusy;
+      titleHint.textContent = excess(title.value, MAX_TITLE);
+      save.disabled = changes === null || isClash || isBusy || titleHint.textContent !== "";
     },
   };
 }
@@ -454,7 +513,7 @@ function drawMessage({ author, writtenAt, parts }) {
 
 function replyOf({ kept, setDraft, send }) {
   let task = null;
-  const box = element("textarea", { maxLength: 1900 });
+  const box = element("textarea");
   const hint = element("p", { className: "quiet" });
   const button = element("button", { type: "button", className: "primary", textContent: "Send" });
 
@@ -475,8 +534,11 @@ function replyOf({ kept, setDraft, send }) {
       setValue(box, reply);
       box.disabled = !task.reply.isOpen;
       box.readOnly = kept.isBusy;
-      hint.textContent = task.reply.hint;
-      button.disabled = !task.reply.isOpen || kept.isBusy || reply.trim() === "";
+      // The agent would carry on with the old text
+      const isUnsaved = changesOf(kept.draft, task) !== null;
+      const problemNow = excess(reply, MAX_REPLY) || (isUnsaved && reply ? "Save your changes before you reply." : "");
+      hint.textContent = problemNow || task.reply.hint;
+      button.disabled = !task.reply.isOpen || kept.isBusy || reply.trim() === "" || problemNow !== "";
     },
   };
 }

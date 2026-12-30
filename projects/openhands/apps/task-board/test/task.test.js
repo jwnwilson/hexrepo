@@ -38,10 +38,16 @@ test("saves only what I changed", async () => {
   assert.equal(world.button("Save").disabled, true);
 });
 
-test("saves a new status at once, but not over text I haven't saved", async () => {
+test("sets a status only when I confirm it, and not over text I haven't saved", async () => {
+  // The arrow keys pass To Do on the way to Done, and To Do starts an agent
   world.answers.save = { ok: { ...TASK, status: "To Do", version: "v2" } };
+  world.type("Status", "Done");
   world.type("Status", "To Do");
-  await settle();
+  await pass(15_000);
+  assert.deepEqual(world.of("save"), []);
+  assert.equal(world.field("Status").value, "To Do");
+
+  await world.click("Change status");
   assert.deepEqual(world.of("save"), [{ do: "save", id: "t1", version: "v1", status: "To Do" }]);
 
   world.type("Description", "Pick B");
@@ -53,7 +59,7 @@ test("saves a new status at once, but not over text I haven't saved", async () =
 test("puts the status back when saving it fails", async () => {
   world.answers.save = DOWN;
   world.type("Status", "Done");
-  await settle();
+  await world.click("Change status");
 
   assert.equal(world.field("Status").value, "Blocked");
   assert.match(alerts().join(), /Notion can't be reached/);
@@ -190,4 +196,116 @@ test("a deleted task still gives back what I typed", async () => {
 test("goes back to the board", async () => {
   world.all("a").find(({ textContent }) => textContent.includes("All tasks")).click();
   assert.deepEqual(world.visited, ["/extensions/task-board/board"]);
+});
+
+test("a read from before my save doesn't bring the old text back", async () => {
+  world.type("Description", "Mine");
+  const save = later();
+  const old = later();
+  world.answers.save = save.promise;
+  await world.click("Save");
+  await world.open("");
+  world.answers.read = old.promise;
+  await world.open("t1");
+  save.answer({ ok: { ...TASK, text: "Mine", version: "v2" } });
+  await settle();
+  old.answer({ ok: TASK });
+  await settle();
+
+  assert.equal(world.field("Description").value, "Mine");
+});
+
+test("a failed save doesn't hide that I'm signed out, and signing in clears it", async () => {
+  world.type("Title", "Mine");
+  world.answers.save = DOWN;
+  await world.click("Save");
+  world.answers.read = new Response("{}", { status: 401 });
+  await pass(15_000);
+  assert.match(alerts().join(), /You've been signed out\./);
+
+  world.answers.save = new Response("{}", { status: 401 });
+  await world.click("Save");
+  world.answers.read = { ok: TASK };
+  await pass(15_000);
+  assert.deepEqual(alerts(), []);
+  assert.equal(world.field("Title").value, "Mine");
+});
+
+test("an error that stays is not read out again at every refresh", async () => {
+  world.type("Title", "Mine");
+  world.answers.save = DOWN;
+  await world.click("Save");
+  const [before] = world.all('[role="alert"]');
+  await pass(15_000);
+
+  assert.equal(world.all('[role="alert"]')[0], before);
+});
+
+test("typing on after someone else's change still ends in a choice", async () => {
+  world.type("Description", "Mi");
+  world.answers.read = { ok: { ...TASK, text: "Theirs", version: "v2" } };
+  await pass(15_000);
+  world.type("Description", "Mine");
+
+  assert.equal(world.button("Save").disabled, true);
+  assert.match(world.text(), /Theirs/);
+});
+
+test("a save that arrived without an answer leaves no draft", async () => {
+  world.type("Title", "Mine ");
+  world.answers.save = DOWN;
+  await world.click("Save");
+  world.answers.read = { ok: { ...TASK, title: "Mine", version: "v2" } };
+  await pass(15_000);
+  world.answers.read = { ok: { ...TASK, title: "Later", version: "v3" } };
+  await pass(15_000);
+
+  assert.equal(world.field("Title").value, "Later");
+  assert.equal(world.button("Save").disabled, true);
+});
+
+test("a second try of a save that had arrived is not an error", async () => {
+  world.type("Title", "Mine");
+  world.answers.save = changed({ ...TASK, title: "Mine", version: "v2" });
+  await world.click("Save");
+
+  assert.equal(world.of("save").length, 1);
+  assert.deepEqual(alerts(), []);
+  assert.equal(world.button("Save").disabled, true);
+});
+
+test("nothing can be typed or changed while a request is on its way", async () => {
+  world.type("Reply", "Use B");
+  world.answers.reply = later().promise;
+  await world.click("Send");
+
+  for (const name of ["Title", "Description", "Reply"]) assert.equal(world.field(name).readOnly, true, name);
+  assert.equal(world.field("Status").disabled, true);
+});
+
+test("says when a title or reply is too long, and cuts nothing", async () => {
+  world.type("Reply", "x".repeat(1903));
+  world.type("Title", "x".repeat(201));
+
+  assert.equal(world.field("Reply").value.length, 1903);
+  assert.equal(world.field("Title").value.length, 201);
+  assert.match(world.text(), /3 characters too long/);
+  assert.match(world.text(), /1 character too long/);
+  assert.equal(world.button("Send").disabled, true);
+  assert.equal(world.button("Save").disabled, true);
+});
+
+test("doesn't send a reply while the task has unsaved changes", async () => {
+  world.type("Reply", "Use B");
+  world.type("Description", "Pick B");
+
+  // The agent would carry on with the old text
+  assert.equal(world.button("Send").disabled, true);
+  assert.match(world.text(), /Save your changes before you reply\./);
+});
+
+test("gives up on a request that never ends", async () => {
+  await pass(15_000);
+
+  assert.ok(world.sentTo.signal instanceof AbortSignal);
 });

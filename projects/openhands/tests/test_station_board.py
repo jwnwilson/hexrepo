@@ -284,7 +284,9 @@ def test_moves_a_card_unless_it_already_moved() -> None:
 
     assert ask(notion, **move) == {"ok": {}}
     assert notion.status_of(page_id) == "To Do"
-    assert ask(notion, **move)["error"] == "changed"
+    refusal = ask(notion, **move)
+    assert refusal["error"] == "changed"
+    assert "wasn't moved" in refusal["message"]
     assert len(notion.writes) == 1
 
 

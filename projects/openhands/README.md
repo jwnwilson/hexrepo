@@ -282,7 +282,7 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 
 **Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. It runs only on the home cluster, and needs [the Notion settings](#8-start-tasks-from-notion-optional).
 
-- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task and change its status. A task in **To Do** is picked up by an agent.
+- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task, choose its status and tap **Change status**. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
 - **Edit a task or reply to the agent:** click it. Your reply also appears as a comment in Notion.
 - Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
 - It can't approve or merge a pull request. Use the link in the task.

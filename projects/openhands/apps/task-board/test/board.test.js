@@ -37,7 +37,8 @@ test("draws the server's columns, with titles as text", async () => {
   assert.equal(world.find("main img"), null);
   assert.match(world.text(), /Service: on/);
   assert.match(column("Needs you").textContent, /Question/);
-  assert.deepEqual(world.sentTo, { url: "/board-api/ask", method: "POST", type: "application/json" });
+  const { signal, ...sentTo } = world.sentTo;
+  assert.deepEqual(sentTo, { url: "/board-api/ask", method: "POST", type: "application/json" });
 });
 
 test("says when no task will start", async () => {
@@ -193,6 +194,29 @@ test("a refresh from before a move doesn't put the card back", async () => {
   await settle();
 
   assert.deepEqual(columns()[4], ["Done", ["Date format"]]);
+});
+
+test("a move that worked stays, even if the refresh after it fails", async () => {
+  await world.open();
+  world.answers.list = DOWN;
+  drag("dragstart", column("Needs you").querySelector("a"));
+  drag("drop", column("To Do"));
+  await settle();
+
+  assert.deepEqual(columns()[2], ["To Do", ["Date format"]]);
+  assert.deepEqual(columns()[0], ["Needs you", []]);
+});
+
+test("moves one card at a time", async () => {
+  await world.open();
+  world.answers.move = later().promise;
+  drag("dragstart", column("Needs you").querySelector("a"));
+  drag("drop", column("To Do"));
+  drag("dragstart", column("Backlog").querySelector("a"));
+  drag("drop", column("Done"));
+  await settle();
+
+  assert.equal(world.of("move").length, 1);
 });
 
 test("accepts no card where the agent decides, or where it already is", async () => {

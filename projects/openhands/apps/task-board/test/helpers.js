@@ -60,10 +60,10 @@ export function start() {
     answers: { list: { ok: LIST }, read: { ok: TASK }, move: { ok: {} }, save: { ok: TASK }, reply: { ok: TASK } },
     of: (kind) => world.asked.filter((request) => request.do === kind),
   };
-  globalThis.fetch = async (url, { method, headers, body }) => {
+  globalThis.fetch = async (url, { method, headers, body, signal }) => {
     const request = JSON.parse(body);
     world.asked.push(request);
-    world.sentTo = { url, method, type: headers["Content-Type"] };
+    world.sentTo = { url, method, type: headers["Content-Type"], signal };
     const answer = await world.answers[request.do];
     if (answer instanceof Error) throw answer;
     if (answer instanceof Response) return answer;
