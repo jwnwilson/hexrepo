@@ -78,6 +78,9 @@ configMapGenerator:
   - name: install-kubectl
     files:
       - install-kubectl.sh
+  - name: docker-start
+    files:
+      - dockerd=dockerd.sh
   - name: docker-ids
     files:
       - ids/passwd

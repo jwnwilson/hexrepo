@@ -51,6 +51,11 @@ others_cannot_reach_openhands() {
       { curl -s -m 5 http://board.$NAMESPACE:8010/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
 }
 
+pod_address=$(kubectl get pod canvas-0 -n "$NAMESPACE" -o jsonpath='{.status.podIP}')
+service_address=$(kubectl get service canvas -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
+[[ "$pod_address $service_address" =~ ^[0-9.]+\ [0-9.]+$ ]] ||
+  { echo "Can't look up OpenHands' addresses" >&2; exit 1; }
+
 # After a first install, the certificate can need a few minutes
 for _ in {1..18}; do
   curl -s -o /dev/null -m 10 "https://$ui_host/" && break
@@ -71,6 +76,8 @@ check "OpenHands accepts its public name" in_pod canvas \
   "curl -fsS -o /dev/null -H 'Host: $ui_host' http://127.0.0.1:8000/"
 check "OpenHands still needs its own key" in_pod canvas \
   "test \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: $ui_host' http://127.0.0.1:8000/api/settings) = 401"
+check "a new browser connects without asking for the key" in_pod canvas \
+  "curl -fsS -H 'Host: $ui_host' http://127.0.0.1:8000/canvas/ | grep -q __AGENT_CANVAS_SESSION_API_KEY__="
 check "other pods cannot reach OpenHands, a sandbox or the task board" others_cannot_reach_openhands
 
 check "agent has a GitHub token" in_pod canvas "test -s /run/harness/github-token"
@@ -90,6 +97,8 @@ check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"
 check "agent's Docker cannot change the node" as_docker_root \
   "! ( : >> /proc/sys/kernel/panic ) 2> /dev/null"
+check "agent's containers cannot load the page with the key" is_blocked "$pod_address:8000"
+check "nor through its service" is_blocked "$service_address:8000"
 check "agent cannot reach the router" is_blocked "${node_address%.*}.1:80"
 check "agent cannot reach the node's SSH" is_blocked "$node_address:22"
 check "agent cannot reach the node's kubelet" is_blocked "$node_address:10250"
