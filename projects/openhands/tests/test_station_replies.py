@@ -123,6 +123,22 @@ def test_a_reply_saved_while_openhands_is_full_runs_later(
     assert len([text for text in world.messages if "Blue" in text]) == 1
 
 
+def test_to_do_starts_again_while_a_reply_waits_to_be_sent(
+    world: World, asked: Service
+) -> None:
+    world.owner_says("Blue")
+    world.is_full = True
+    with pytest.raises(Full):
+        asked.run()
+    world.set_status("p1", Status.TO_DO)
+    world.is_full = False
+
+    asked.run()
+    asked.run()
+
+    assert len(world.sessions) == 2
+
+
 @pytest.mark.parametrize("problem", ["full", "deleted"])
 def test_says_when_a_reply_could_not_be_sent(
     world: World, asked: Service, problem: str

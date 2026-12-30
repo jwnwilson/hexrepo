@@ -245,7 +245,7 @@ class Station:
         except PageGone:
             return True
         # Before the launch, a new task is still To Do
-        is_restarted = status == Status.TO_DO and run.is_launched
+        is_restarted = status == Status.TO_DO and (run.is_launched or run.is_reply)
         return status in CLOSED or is_restarted
 
     def _has_arrived(self, run: Run, status: str | None) -> bool:
