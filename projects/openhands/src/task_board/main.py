@@ -17,7 +17,10 @@ from notion_station.state import Store
 from task_board.api import create_app
 
 PORT = 8010
+NOTION_TIMEOUT_SECONDS = 15  # Someone is waiting
 SETTINGS_FOLDER = Path("/etc/notion")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -35,13 +38,20 @@ def read_settings(folder: Path) -> Settings | None:
         )
     except FileNotFoundError:
         return None
+    except OSError as error:
+        logger.error("Can't read the Notion settings: %s", type(error).__name__)
+        return None
     return Settings(token, database_id, view_id)
 
 
 @lru_cache(maxsize=1)
 def board_for(settings: Settings) -> Board:
     """Kept, because a new one asks Notion for its own IDs first."""
-    return Board(notion_client(settings.token), settings.database_id, settings.view_id)
+    return Board(
+        notion_client(settings.token, NOTION_TIMEOUT_SECONDS),
+        settings.database_id,
+        settings.view_id,
+    )
 
 
 def answerer(settings_folder: Path, state_folder: Path) -> Callable[[object], Json]:

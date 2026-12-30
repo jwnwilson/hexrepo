@@ -4,35 +4,70 @@ from collections.abc import Callable
 from threading import Lock
 from typing import Annotated, Any
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI
+from starlette.datastructures import Headers
+from starlette.responses import Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from notion_station.board import Json
+from notion_station.board import Json, problem
 
 READING = ("list", "read")
+MAX_BODY = 1_000_000  # Bytes. The longest text of a task fits several times
+MAX_WAIT = 20.0  # Seconds, for an earlier change to finish
+BUSY = "An earlier change isn't finished yet. Try again."
 
 
-def create_app(answer: Callable[[object], Json], origin: str) -> FastAPI:
-    """`origin` is where OpenHands lives. A browser adds the owner's login to requests
-    from any page under the same domain, sandboxes included, so the login isn't enough.
+class SenderCheck:
+    """Refuses a request before reading its body, which could fill the memory.
+
+    A browser adds the owner's login to requests from any page under the same domain,
+    sandboxes included, so having the login isn't enough.
     """
+
+    def __init__(self, app: ASGIApp, origin: str) -> None:
+        self._app = app
+        self._origin = origin
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        is_change = scope["type"] == "http" and scope["method"] != "GET"
+        if is_change and (status := self._refusal(Headers(scope=scope))):
+            await Response(status_code=status)(scope, receive, send)
+            return
+        await self._app(scope, receive, send)
+
+    def _refusal(self, headers: Headers) -> int | None:
+        kind = headers.get("content-type", "").partition(";")[0].strip()
+        if headers.get("origin") != self._origin or kind != "application/json":
+            return 403
+        length = headers.get("content-length", "")
+        if not length.isdecimal():
+            return 411
+        return 413 if int(length) > MAX_BODY else None
+
+
+def create_app(
+    answer: Callable[[object], Json], origin: str, max_wait: float = MAX_WAIT
+) -> FastAPI:
+    """`origin` is where OpenHands lives."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(SenderCheck, origin=origin)
     writing = Lock()
 
-    def check_sender(request: Request) -> None:
-        kind = request.headers.get("content-type", "").partition(";")[0].strip()
-        if request.headers.get("origin") != origin or kind != "application/json":
-            raise HTTPException(403)
-
+    # Async, so that it needs none of the threads that wait for Notion
     @app.get("/board-api/health")
-    def health() -> Json:
+    async def health() -> Json:
         return {}
 
-    @app.post("/board-api/ask", dependencies=[Depends(check_sender)])
+    @app.post("/board-api/ask")
     def ask(request: Annotated[Any, Body()]) -> Json:
         if isinstance(request, dict) and request.get("do") in READING:
             return answer(request)
         # One at a time, so that a second try can see what the first one did
-        with writing:
+        if not writing.acquire(timeout=max_wait):
+            return problem("unavailable", BUSY)
+        try:
             return answer(request)
+        finally:
+            writing.release()
 
     return app

@@ -1,5 +1,6 @@
 """The task board's API, in front of the shared rules in notion_station."""
 
+import asyncio
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -10,10 +11,10 @@ import pytest
 from fake_notion import OWNER_NAME, FakeNotion, id_of
 from fastapi.testclient import TestClient
 
-from notion_station.board import NOT_SET_UP
+from notion_station.board import NOT_SET_UP, Json
 from notion_station.notion import Board
 from task_board import main
-from task_board.api import create_app
+from task_board.api import BUSY, MAX_BODY, create_app
 
 ORIGIN = "https://agents.example.com"
 SETTINGS = {
@@ -33,7 +34,7 @@ def tokens(notion: FakeNotion, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The token of every connection made to Notion."""
     used: list[str] = []
 
-    def client(token: str) -> httpx.Client:
+    def client(token: str, timeout: float) -> httpx.Client:
         used.append(token)
         return httpx.Client(transport=httpx.MockTransport(notion), base_url="http://x")
 
@@ -101,6 +102,70 @@ def test_refuses_requests_from_other_sites(
     assert response.status_code == 403
     assert notion.sent == []
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_refuses_a_large_request_before_reading_it(folder: Path) -> None:
+    """A page in a sandbox could fill the memory with a few of them."""
+
+    async def send() -> list[Any]:
+        async def never() -> Any:
+            raise AssertionError("The body was read")
+
+        answers: list[Any] = []
+
+        async def keep(message: Any) -> None:
+            answers.append(message)
+
+        for headers in (
+            {"origin": "https://sandbox-1.example.com", "content-length": "9"},
+            {"origin": ORIGIN, "content-length": str(MAX_BODY + 1)},
+            {"origin": ORIGIN},
+        ):
+            all_headers = {"content-type": "application/json", **headers}
+            scope = {
+                "type": "http",
+                "method": "POST",
+                "path": "/board-api/ask",
+                "query_string": b"",
+                "headers": [(k.encode(), v.encode()) for k, v in all_headers.items()],
+            }
+            await app(scope, never, keep)
+        return [m["status"] for m in answers if m["type"] == "http.response.start"]
+
+    app = create_app(main.answerer(folder, folder), ORIGIN)
+
+    assert asyncio.run(send()) == [403, 413, 411]
+
+
+def test_a_stuck_change_does_not_hold_up_the_next_one_for_ever() -> None:
+    is_stuck, release = threading.Event(), threading.Event()
+
+    def answer(request: object) -> Json:
+        is_stuck.set()
+        release.wait(5)
+        return {"ok": {}}
+
+    app = create_app(answer, ORIGIN, max_wait=0.05)
+    client = TestClient(app, headers={"Origin": ORIGIN})
+    first = threading.Thread(
+        target=client.post, args=("/board-api/ask",), kwargs={"json": {"do": "move"}}
+    )
+    first.start()
+    is_stuck.wait(5)
+    second = client.post("/board-api/ask", json={"do": "move"}).json()
+    release.set()
+    first.join()
+
+    assert second == {"error": "unavailable", "message": BUSY}
+
+
+def test_settings_it_may_not_read_are_not_a_crash(
+    folder: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (folder / "NOTION_TOKEN").chmod(0)
+
+    assert ask(folder, do="list")["message"] == NOT_SET_UP
+    assert "PermissionError" in caplog.text
 
 
 @pytest.mark.parametrize("missing", SETTINGS)

@@ -390,6 +390,22 @@ def test_the_board_gets_only_the_notion_settings_and_the_switch(
     assert (state["subPath"], state["readOnly"]) == ("notion-station", True)
 
 
+def test_services_can_read_the_secrets_they_get(
+    canvas: Manifest, board: Manifest
+) -> None:
+    """Without an fsGroup, a file with mode 0440 is only for root."""
+    for pod in (canvas, board):
+        group = pod["securityContext"]["fsGroup"]
+        secrets = {
+            v["name"]
+            for v in pod["volumes"]
+            if v.get("secret", {}).get("defaultMode") == 0o440
+        }
+        readers = [c for c in containers(pod) if secrets & {*mounts(c).values()}]
+        assert readers
+        assert {c["securityContext"]["runAsGroup"] for c in readers} == {group}
+
+
 def test_the_board_answers_only_openhands_own_page(
     manifests: list[Manifest], board: Manifest
 ) -> None:

@@ -1,6 +1,7 @@
 # The task board's API. Its page runs in the browser, inside OpenHands, and asks
-# this through the login. A pod of its own, so that the agent never gets the Notion
-# token and can't ask the board for changes itself.
+# this through the login. In a pod of its own, so that the agent never gets the
+# Notion token. That alone doesn't stop an agent from using the owner's login:
+# OpenHands' own pod sees it too.
 apiVersion: v1
 kind: Service
 metadata:
@@ -31,6 +32,11 @@ spec:
         kubernetes.io/hostname: desktop-worker-01
       tolerations:
         - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      # Or only root could read the Notion settings. As in canvas.yaml, because the
+      # two share a volume
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: board
           image: agent-canvas

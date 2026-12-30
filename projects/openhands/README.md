@@ -222,7 +222,8 @@ What to know:
 - **The agent can read the cluster**, but not its secrets, **and run things in the `agent-work` namespace**, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Until then it can sign in and see nothing. The deploy stops if it finds that the agent could take over the cluster.
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
-- The address is also in `infra/k3s/app/ingress.yaml` and `board.yaml`, and the node's name in `infra/k3s/app/canvas.yaml`. Change them there too.
+- Deploying an older version leaves newer parts running. To remove the task board, run `kubectl delete deployment,service,networkpolicy board -n openhands`.
+- The address is also in `infra/k3s/app/ingress.yaml` and `board.yaml`, and the node's name in `canvas.yaml` and `board.yaml`. Change them there too.
 
 ### Try a pull request in a sandbox
 

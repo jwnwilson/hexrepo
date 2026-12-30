@@ -27,14 +27,12 @@ def setting(name: str) -> str:
     raise ServiceError(f"{name} is not set")
 
 
-def notion_client(token: str) -> httpx.Client:
+def notion_client(token: str, timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
     headers = {
         "Authorization": f"Bearer {token}",
         "Notion-Version": notion.API_VERSION,
     }
-    return httpx.Client(
-        base_url=notion.API_URL, headers=headers, timeout=TIMEOUT_SECONDS
-    )
+    return httpx.Client(base_url=notion.API_URL, headers=headers, timeout=timeout)
 
 
 @contextmanager
