@@ -3,8 +3,8 @@ name = "pi-roam"
 version = "0.1.0"
 description = "Runs Pi Roam on the home K3s cluster"
 requires-python = ">=3.12"
-# The settings check is shared with projects/openhands
-dependencies = ["python-dotenv>=1.0"]
+# The settings check and the Notion tasks are shared with projects/openhands
+dependencies = ["httpx>=0.28", "python-dotenv>=1.0"]
 
 [dependency-groups]
 dev = [

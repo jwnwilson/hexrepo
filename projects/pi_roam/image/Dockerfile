@@ -18,6 +18,20 @@ COPY --chmod=644 openhands/infra/host/gitconfig /etc/gitconfig
 RUN mkdir -p /etc/pi
 COPY --chmod=644 pi_roam/image/models.json /etc/pi/models.json
 
+# The Notion tasks: the rules, which OpenHands shares, and the plugin that runs
+# them. All root's, so the agent can't change them.
+COPY pi_roam/pyproject.toml pi_roam/uv.lock /opt/notion-station/
+RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
+  --python /usr/bin/python3 --project /opt/notion-station \
+  && rm /opt/notion-station/.venv/.lock
+COPY openhands/src/notion_station /opt/notion-station/src/notion_station
+COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
+RUN mkdir -p /opt/pi-plugins/agent-tasks
+COPY --chmod=644 pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
+  pi_roam/plugin/plugin.ts pi_roam/plugin/server.ts pi_roam/plugin/sessions.ts \
+  pi_roam/plugin/store.ts /opt/pi-plugins/agent-tasks/
+COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
+
 # Pi Roam doesn't start for a user without a name
 RUN groupadd -g 10001 pi && useradd -u 10001 -g 10001 -m -s /bin/bash pi
 ENV HOME=/home/pi

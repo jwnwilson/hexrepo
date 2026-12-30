@@ -3,3 +3,14 @@
 !openhands/infra/host/git-credential-harness
 !openhands/infra/host/gitconfig
 !pi_roam/image/models.json
+!pi_roam/image/notion-tasks
+!pi_roam/image/pi.json
+!pi_roam/pyproject.toml
+!pi_roam/uv.lock
+!pi_roam/plugin/pass.ts
+!pi_roam/plugin/plugin.json
+!pi_roam/plugin/plugin.ts
+!pi_roam/plugin/server.ts
+!pi_roam/plugin/sessions.ts
+!pi_roam/plugin/store.ts
+!openhands/src/notion_station
