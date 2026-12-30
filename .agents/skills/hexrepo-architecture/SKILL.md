@@ -96,7 +96,7 @@ A new backend project also needs:
 - `make check_library_bump` only works in CI. In a full clone it always says the version is valid, so check the diff yourself
 - Ask questions: `create_project`, `create_library`, `add_library`, `bump_library_version`
 - **Change AWS, so only the owner runs them:** `setup`, `infra_apply_project`, `deploy_projects`, `start_infra`, `stop_infra`
-- **No longer work on AWS**, because what they used is retired: `deploy_libs`, `bastion`, `start_bastion`, `stop_bastion`. `migrate_db`, `create_user` and `create_permissions` only work with `ENV=local`
+- **No longer work on AWS**, because what they used is retired and its Terraform is locked: `shared_infra_*`, `env_infra_*`, `deploy_libs`, `bastion`, `start_bastion`, `stop_bastion`. `migrate_db`, `create_user` and `create_permissions` only work with `ENV=local`
 - Avoid the root `make lint` and `test_projects`: they cover every project, and the second deletes Docker containers. Run the ones you changed
 
 ## Test locally

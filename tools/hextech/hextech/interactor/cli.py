@@ -38,6 +38,34 @@ def add_library():
 
 
 @app.command()
+def shared_infra_plan():
+    from .commands import shared_infra_plan
+
+    shared_infra_plan()
+
+
+@app.command()
+def shared_infra_apply():
+    from .commands import shared_infra_apply
+
+    shared_infra_apply()
+
+
+@app.command()
+def env_infra_plan(env: str):
+    from .commands import env_infra_plan
+
+    env_infra_plan(env)
+
+
+@app.command()
+def env_infra_apply(env: str):
+    from .commands import env_infra_apply
+
+    env_infra_apply(env)
+
+
+@app.command()
 def test_projects(run_all: bool = True):
     from .commands import test_projects
 

@@ -1,6 +1,6 @@
 # aipet_be Project
 
-> **Retired on 2026-12-30.** It no longer runs on AWS, and its database is gone. Don't deploy it. The code and tests stay. See "Retired" in [AGENTS.md](../../AGENTS.md).
+> **Retired on 2026-12-30.** It no longer runs on AWS, and its database is gone. Don't deploy it. The code, tests and Terraform stay, but the Terraform is locked. See "Retired" in [AGENTS.md](../../AGENTS.md).
 
 
 This is a python hexagonal project that is compatible with the hextech monorepo.
@@ -47,7 +47,7 @@ For detailed setup instructions, see [OpenRouter Setup Documentation](docs/OPENR
 
 ## Deploying
 
-Don't. CI only tests this project. The Terraform left in `infra/tf/aws/shared` manages its image repository, which the owner is keeping.
+Don't. CI only tests this project. Terraform refuses to run in `infra/tf/aws/environment`. `infra/tf/aws/shared` still works, because it manages the image repository the owner is keeping.
 
 ### Kubernetes
 
@@ -56,6 +56,10 @@ These manifests were for the old deployment and don't match what is live. Both r
 ```bash
 kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secrets.env
 ```
+
+### Terraform
+
+Only if the owner brings this project back. `TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` are optional. Without the first, pet recommendations fail but the rest of the API works. Without the second, no traces are sent.
 
 ## Testing
 

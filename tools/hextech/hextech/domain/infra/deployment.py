@@ -1,4 +1,5 @@
 import json
+import subprocess
 from contextlib import chdir
 from typing import Dict, List, Optional
 
@@ -19,6 +20,23 @@ from hextech.domain.project import (
     get_projects_usings_libraries,
 )
 from hextech.domain.system import run_system_command, run_system_command_with_output
+
+
+def create_shared_infra(config: HexrepoConfig) -> None:
+    typer.echo("Creating initial hexrepo infrastructure...")
+    project_root: str = find_repo_root()
+
+    # Placeholder for library infra setup
+    with chdir(project_root):
+        with chdir("infra"):
+            run_system_command("make tf_shared_init")
+            run_system_command("make tf_shared_apply")
+            code_repo_data = subprocess.getoutput("make tf_shared_output")
+            code_repo_url = json.loads(code_repo_data)[
+                "aws_codeartifact_repository_endpoint"
+            ]["value"]
+    config.set_config_var("hexrepo_lib_repo_url", code_repo_url, set_env=True)
+    typer.echo("Infrastructure setup complete.")
 
 
 def publish_libs(
@@ -114,6 +132,77 @@ def deploy_projects(
 
     # Placeholder for publishing libraries to repo
     typer.echo("Projects deployed successfully.")
+
+
+def create_per_env_infra(config: HexrepoConfig) -> None:
+    typer.echo("Setting up per env infrastructure...")
+    project_root: str = find_repo_root()
+    with chdir(project_root):
+        # Placeholder for shared infra setup
+        with chdir("infra"):
+            run_system_command("make tf_env_init ENV=dev")
+            for env in config.environments:
+                try:
+                    run_system_command(f"ENVIRONMENT={env} make tf_workspace")
+                except:  # noqa
+                    pass
+                # run_system_command(f"make tf_env_plan ")
+                run_system_command("make tf_env_apply ")
+    typer.echo("Shared infrastructure setup complete.")
+
+
+def shared_infra_plan_command(config: HexrepoConfig) -> None:
+    typer.echo("Planning shared infrastructure...")
+    project_root: str = find_repo_root()
+    with chdir(project_root):
+        with chdir("infra"):
+            run_system_command("make tf_shared_init")
+            run_system_command("make tf_shared_plan")
+    typer.echo("Shared infrastructure plan complete.")
+
+
+def shared_infra_apply_command(config: HexrepoConfig, no_input: bool = False) -> None:
+    typer.echo("Applying shared infrastructure...")
+    project_root: str = find_repo_root()
+    with chdir(project_root):
+        with chdir("infra"):
+            run_system_command("make tf_shared_init")
+            if no_input:
+                run_system_command("make tf_shared_apply_no_input")
+            else:
+                run_system_command("make tf_shared_apply")
+    typer.echo("Shared infrastructure apply complete.")
+
+
+def plan_env_infra_command(config: HexrepoConfig, env: str) -> None:
+    typer.echo("Planning shared infrastructure...")
+    project_root: str = find_repo_root()
+    with chdir(project_root):
+        with chdir("infra"):
+            run_system_command("make tf_env_init")
+            try:
+                run_system_command(f"ENVIRONMENT={env} make tf_workspace")
+            except:  # noqa
+                pass
+            run_system_command("make tf_env_plan")
+    typer.echo("Shared infrastructure plan complete.")
+
+
+def apply_env_infra(config: HexrepoConfig, env: str, no_input: bool = False) -> None:
+    typer.echo("Applying shared env infrastructure...")
+    project_root: str = find_repo_root()
+    with chdir(project_root):
+        with chdir("infra"):
+            run_system_command("make tf_env_init")
+            try:
+                run_system_command(f"ENVIRONMENT={env} make tf_workspace")
+            except:  # noqa
+                pass
+            if no_input:
+                run_system_command("make tf_env_apply_no_input")
+            else:
+                run_system_command("make tf_env_apply")
+    typer.echo("Shared infrastructure apply complete.")
 
 
 def get_terrform_output(env: str, project: str) -> str:
