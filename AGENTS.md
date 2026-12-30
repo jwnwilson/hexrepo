@@ -26,7 +26,7 @@ The owner shut these down on AWS on 2026-12-30 to save money. **Never deploy the
 - Their old Terraform is in git history. `tools/ci/test_retired_infra.py` fails if it comes back. If a task seems to need it, ask the owner instead of changing the test.
 - `projects/aipet_fe` is still live, but its pet no longer gets AI suggestions, because they came from `aipet_be`. That is expected.
 - **ECR stays.** `infra/tf/aws/shared` in `aipet_be` and `monitor` manages image repositories the owner is keeping. Never destroy it.
-- Still on AWS: Route 53, ECR, the static sites, and the older PDF, email and attachment APIs, whose code is in other repositories. New backends go on the home cluster: see the `k3s` skill.
+- **Not everything left on AWS is a leftover.** Still in use, among others: Route 53, ECR, the static sites, `llm_training_service`'s storage, the Terraform state, and the older PDF, email and attachment APIs, whose code is in other repositories. Ask before removing anything. New backends go on the home cluster: see the `k3s` skill.
 
 ## Skills
 

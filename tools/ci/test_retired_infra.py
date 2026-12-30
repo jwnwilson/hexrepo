@@ -18,7 +18,7 @@ RETIRED_TERRAFORM = (
 )
 # Their `shared` folders stay: they manage ECR repositories the owner is keeping
 RETIRED_PROJECTS = ("projects/aipet_be", "projects/monitor")
-RUNS_TERRAFORM = re.compile(r"terraform (apply|destroy)|deploy-projects|deploy\.sh")
+RUNS_TERRAFORM = re.compile(r"terraform\b.*\b(apply|destroy)|deploy-projects|deploy\.sh")
 
 
 class RetiredInfraTest(unittest.TestCase):
