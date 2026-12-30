@@ -188,13 +188,14 @@ def test_agent_can_read_but_not_replace_its_github_token(roam: Manifest) -> None
     assert mount["readOnly"] is True
 
 
-def test_probes_name_localhost(roam: Manifest) -> None:
-    # Pi Roam refuses requests that name the pod's address
+def test_probes_use_the_public_name(roam: Manifest) -> None:
+    # From outside the pod, Pi Roam refuses every other name, localhost included
     item = container(roam, "roam")
+    host = item["args"][item["args"].index("--public-host") + 1]
     for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
         request = item[probe]["httpGet"]
         assert request["path"] == "/healthz"
-        assert request["httpHeaders"] == [{"name": "Host", "value": "localhost"}]
+        assert request["httpHeaders"] == [{"name": "Host", "value": host}]
 
 
 def test_public_name_matches_the_ingress(

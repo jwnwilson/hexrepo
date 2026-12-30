@@ -32,6 +32,9 @@ check "is healthy" "curl -fs http://127.0.0.1:8799/healthz"
 check "answers its commands" "pi-roam status | grep -q '1.12.0'"
 check "makes sign-in links" "pi-roam login --link 2>&1 | grep -q /sign-in/owner/"
 check "reads the Claude settings" "pi-roam config check 2>&1 | grep -qE '/providers/anthropic +applied'"
+# As Kubernetes asks: at the container's own address, by the public name
+check "answers a health check from outside" \
+  "curl -fs -H 'Host: pi.example.com' http://\$(hostname -i):8799/healthz"
 check "refuses other names" \
   "test \$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: other.example' http://127.0.0.1:8799/) = 403"
 check "has the agent's tools" \
