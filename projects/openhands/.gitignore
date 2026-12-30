@@ -8,3 +8,7 @@ infra/**/*.tfvars
 # The repo ignores lock files, but a rebuild should use the same providers
 !infra/tf/.terraform.lock.hcl
 !infra/k3s/tf/.terraform.lock.hcl
+
+# The repo ignores lock files. This one pins the tools that test the App
+apps/**/node_modules/
+!apps/**/package-lock.json

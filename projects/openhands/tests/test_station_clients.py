@@ -291,3 +291,19 @@ def test_reads_the_last_message() -> None:
     http = client(lambda _: httpx.Response(200, json={"response": " Done. "}))
 
     assert Agent(http).last_message("c-1") == "Done."
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        ('Done.\n<!-- suggestions: ["Open a PR"] -->\n', "Done."),
+        ('<!-- suggestions: ["a"] -->', ""),
+        ('A\n<!-- suggestions: ["a"] -->\nB\n<!-- suggestions: ["b"] -->', "A\nB"),
+        ('Done. <!-- suggestions: ["a"] -->', "Done."),
+        ("Kept <!-- a note -->", "Kept <!-- a note -->"),
+    ],
+)
+def test_hidden_suggestions_stay_out_of_notion(response: str, expected: str) -> None:
+    http = client(lambda _: httpx.Response(200, json={"response": response}))
+
+    assert Agent(http).last_message("c1") == expected

@@ -68,13 +68,22 @@ install_secrets() {
 
 install_code() {
   install -d -m 0755 /opt/harness
-  rm -rf /opt/harness/src /opt/harness/edge
+  rm -rf /opt/harness/src /opt/harness/edge /opt/harness/apps
   cp -R "$RELEASE_DIR/src" /opt/harness/src
   cp -R "$RELEASE_DIR/infra/edge" /opt/harness/edge
+  cp -R "$RELEASE_DIR/apps" /opt/harness/apps
   chmod -R u=rwX,go=rX /opt/harness
   install -m 0755 "$HOST_DIR/git-credential-harness" "$HOST_DIR/gh" /usr/local/bin/
   install -m 0644 "$HOST_DIR/gitconfig" /etc/gitconfig
   install -m 0644 "$HOST_DIR"/*.service "$HOST_DIR"/*.timer /etc/systemd/system/
+}
+
+install_agent_instructions() {
+  # Written as the agent, because root would follow a link the agent left there
+  # shellcheck disable=SC2016 # The agent's shell fills in $HOME
+  as_agent sh -c 'mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/CLAUDE.md"' \
+    < "$RELEASE_DIR/infra/agent/CLAUDE.md" ||
+    echo "Claude's instructions were not installed. Run the deploy again to retry." >&2
 }
 
 install_agent_tools() {
@@ -103,6 +112,9 @@ start_services() {
     up -d --quiet-pull --force-recreate --remove-orphans
   # Takes no new tasks until "make notion-resume"
   systemctl enable --now notion-station.timer
+  systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
+    -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.canvas_app ||
+    echo "Chat extras were not installed. Run the deploy again to retry." >&2
   # Last, so that a GitHub problem cannot stop the rest from starting
   systemctl start github-token.service
 }
@@ -112,5 +124,6 @@ install_packages
 install_secrets
 install_code
 install_agent_tools
+install_agent_instructions
 start_services
 echo "Installed."

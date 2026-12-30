@@ -36,7 +36,8 @@ wait_for "$SSH_ATTEMPTS" "the server to accept SSH" accepts_ssh
 # Let's Encrypt limits failed attempts, so don't start until the name is right
 wait_for "$DNS_ATTEMPTS" "$ui_host to point to $server_ip" points_to_server
 
-cp -R infra src "$staging/"
+cp -R apps infra src "$staging/"
+rm -rf "$staging"/apps/*/node_modules "$staging"/apps/*/test
 rm -rf "$staging/infra/tf"
 find "$staging/src" -name __pycache__ -prune -exec rm -rf {} +
 

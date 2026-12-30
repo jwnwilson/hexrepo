@@ -106,6 +106,19 @@ spec:
               mountPath: /usr/local/bin/git-credential-harness
               subPath: git-credential-harness
             - {name: git-tools, mountPath: /etc/gitconfig, subPath: gitconfig}
+            # One by one, because a whole config map holds links, not files
+            - name: chat-extras
+              mountPath: /opt/harness/apps/chat-extras/canvas-extension.json
+              subPath: canvas-extension.json
+              readOnly: true
+            - name: chat-extras
+              mountPath: /opt/harness/apps/chat-extras/extension.js
+              subPath: extension.js
+              readOnly: true
+            - name: agent-instructions
+              mountPath: /home/openhands/.claude/CLAUDE.md
+              subPath: CLAUDE.md
+              readOnly: true
 
         # Rootless Docker for the agent. "Privileged" only counts inside the
         # user namespace, and Docker itself runs as the agent's own user.
@@ -181,6 +194,10 @@ spec:
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
         - name: harness-src
           configMap: {name: harness-src}
+        - name: chat-extras
+          configMap: {name: chat-extras}
+        - name: agent-instructions
+          configMap: {name: agent-instructions}
         - name: git-tools
           configMap: {name: git-tools, defaultMode: 0755}
         - name: docker-ids

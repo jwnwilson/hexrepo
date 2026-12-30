@@ -47,4 +47,7 @@ if [[ "$saved" == *configured* ]]; then
 fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
+kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
+  env PYTHONPATH=/opt/harness/src python3 -m harness.canvas_app ||
+  echo "Chat extras were not installed. Run the deploy again to retry." >&2
 echo "Deployed. Run 'make k3s-verify', then open https://$ui_host"
