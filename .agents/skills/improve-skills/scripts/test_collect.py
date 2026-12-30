@@ -89,6 +89,7 @@ class ReadChatTest(unittest.TestCase):
             said("event", uuid="a", origin="task-notification"),
             said("skill text", uuid="b", isMeta=True),
             said("<bash-input>ls</bash-input>", uuid="c"),
+            said("<task-notification>done</task-notification>", uuid="e"),
             said("old", uuid="d", when=SINCE - timedelta(days=1)),
             "not json",
         )

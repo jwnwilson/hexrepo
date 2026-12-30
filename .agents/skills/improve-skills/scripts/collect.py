@@ -56,7 +56,15 @@ HIDDEN = "[hidden]"
 
 # Added to a message by the app, in front of what the owner typed
 ADDED = re.compile(r"<(system-reminder|ide_\w+)>.*?</\1>", re.DOTALL)
-NOT_TYPED = ("<bash-", "<command-", "<local-command-", "<create-pr-command>")
+NOT_TYPED = (
+    "<bash-",
+    "<command-",
+    "<local-command-",
+    "<create-pr-command>",
+    "<task-notification>",
+    "<ci-monitor-event>",
+    "<agent-message",
+)
 
 
 def redact(text: str) -> str:
