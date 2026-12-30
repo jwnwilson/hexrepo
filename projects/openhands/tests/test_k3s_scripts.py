@@ -257,18 +257,26 @@ def resume(folder: Path, target: str, **stand_ins: str) -> tuple[int, str]:
 
 
 @pytest.mark.parametrize(
-    ("terraform", "pauses_hetzner", "switches_on"),
+    ("terraform", "has_state", "pauses_hetzner", "switches_on"),
     [
-        ("""echo '{"server_ip": {}}'""", True, True),
-        ("echo '{}'", False, True),
-        ("exit 1", False, False),
+        ("""echo '{"server_ip": {}}'""", True, True, True),
+        ("echo '{}'", True, False, True),
+        ("echo '{}'", False, False, False),
+        ("exit 1", True, False, False),
     ],
-    ids=["exists", "was deleted", "cannot tell"],
+    ids=["exists", "was deleted", "no record here", "cannot tell"],
 )
 def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
-    tmp_path: Path, terraform: str, pauses_hetzner: bool, switches_on: bool
+    tmp_path: Path,
+    terraform: str,
+    has_state: bool,
+    pauses_hetzner: bool,
+    switches_on: bool,
 ) -> None:
     """With both on, two agents would take the same task."""
+    if has_state:
+        (tmp_path / "infra/tf").mkdir(parents=True)
+        (tmp_path / "infra/tf/terraform.tfstate").touch()
     code, done = resume(
         tmp_path,
         "k3s-notion-resume",
