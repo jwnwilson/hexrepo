@@ -1,0 +1,94 @@
+"""What the command of every tool shares: settings, connections and errors."""
+
+import argparse
+import logging
+import os
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+
+import httpx
+
+from notion_station import github, notion
+from notion_station.agents import Tool
+from notion_station.calls import ServiceError
+from notion_station.github import PullRequests
+from notion_station.notion import WAITING, Board, Status
+from notion_station.state import StateError
+
+TIMEOUT_SECONDS = 60
+
+logger = logging.getLogger("notion_station")
+
+
+def setting(name: str) -> str:
+    if value := os.environ.get(name):
+        return value
+    raise ServiceError(f"{name} is not set")
+
+
+@contextmanager
+def connect(token_path: Path) -> Iterator[tuple[Board, PullRequests]]:
+    headers = {
+        "Authorization": f"Bearer {setting('NOTION_TOKEN')}",
+        "Notion-Version": notion.API_VERSION,
+    }
+    database_id, view_id = setting("NOTION_DATABASE_ID"), setting("NOTION_VIEW_ID")
+    repository = setting("TASK_REPOSITORY")
+    with (
+        httpx.Client(
+            base_url=notion.API_URL, headers=headers, timeout=TIMEOUT_SECONDS
+        ) as board,
+        httpx.Client(base_url=github.API_URL, timeout=TIMEOUT_SECONDS) as pulls,
+    ):
+        yield (
+            Board(board, database_id, view_id),
+            PullRequests(pulls, repository, token_path),
+        )
+
+
+def check(
+    board: Board,
+    pull_requests: PullRequests,
+    tool: Tool,
+    verify_agent: Callable[[], object],
+) -> bool:
+    """Tests every connection and lists what would start. Changes nothing."""
+    problems = board.problems()
+    for problem in problems:
+        logger.error("Board: %s", problem)
+    if problems:
+        return False
+    verify_agent()
+    logger.info("Connected to Notion, %s and %s", tool.name, pull_requests.repository())
+    tasks = board.tasks()
+    ready = [task for task in tasks if task.status == Status.TO_DO]
+    for task in ready:
+        logger.info("To Do: %s", task.title or "(no title)")
+    if not ready:
+        logger.info("No tasks are To Do")
+    waiting = sum(1 for task in tasks if task.status in WAITING)
+    logger.info("Waiting for you: %s", waiting)
+    return True
+
+
+def run_safely(action: Callable[[], bool]) -> int:
+    try:
+        return 0 if action() else 1
+    except (ServiceError, StateError) as error:
+        logger.error("%s", error)
+    except (KeyError, IndexError, TypeError, ValueError, StopIteration) as error:
+        logger.error("Unexpected response: %s", type(error).__name__)
+    return 1
+
+
+def run_command(
+    run: Callable[[bool], bool], description: str | None, argv: Sequence[str] | None
+) -> int:
+    """`run` gets whether to only check."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--check", action="store_true", help="change nothing")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    logger.setLevel(logging.INFO)
+    return run_safely(lambda: run(args.check))

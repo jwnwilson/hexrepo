@@ -1,7 +1,7 @@
 """Decides what happens to a task next. No network or files here."""
 
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum, auto
 
@@ -16,12 +16,13 @@ MINUTES = int(TIME_LIMIT.total_seconds() // 60)
 BLOCKED_REASONS = {
     "error": "The agent stopped with an error.",
     "stuck": "The agent got stuck repeating itself.",
-    "paused": "The session was paused in OpenHands.",
-    "waiting_for_confirmation": "The agent is waiting for you in OpenHands.",
-    "deleting": "The session was deleted in OpenHands.",
+    "paused": "The session was paused in {tool}.",
+    "waiting_for_confirmation": "The agent is waiting for you in {tool}.",
+    "deleting": "The session was deleted in {tool}.",
 }
 
-NOT_CONTINUED = "OpenHands would not take your reply. Please send it again."
+NOT_STARTED = "{tool} would not start the session."
+NOT_CONTINUED = "{tool} would not take your reply. Please send it again."
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,12 @@ class Decision:
     reason: str = ""
 
 
+def next_step(run: Run, status: str | None, now: datetime, tool_name: str) -> Decision:
+    """`status` is what the tool reports, or None if it has no such session."""
+    decision = _next_step(run, status, now)
+    return replace(decision, reason=decision.reason.format(tool=tool_name))
+
+
 def _next_step_for_unsent_reply(status: str, is_late: bool) -> Decision:
     if is_late:
         return Decision(Step.BLOCK, NOT_CONTINUED)
@@ -74,13 +81,12 @@ def _next_step_for_unsent_reply(status: str, is_late: bool) -> Decision:
     return Decision(Step.WAIT if status == "running" else Step.LAUNCH)
 
 
-def next_step(run: Run, status: str | None, now: datetime) -> Decision:
-    """`status` is what OpenHands reports, or None if it has no such session."""
+def _next_step(run: Run, status: str | None, now: datetime) -> Decision:
     is_late = now - run.started_at >= TIME_LIMIT
     if status is None and run.is_launched:
         return Decision(Step.BLOCK, BLOCKED_REASONS["deleting"])
     if status is None and is_late:
-        return Decision(Step.BLOCK, "OpenHands would not start the session.")
+        return Decision(Step.BLOCK, NOT_STARTED)
     if status is None:
         return Decision(Step.BLOCK if run.is_reply else Step.LAUNCH, NOT_CONTINUED)
     if not run.is_launched:

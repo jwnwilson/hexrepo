@@ -327,5 +327,5 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job, agent choice, App installer and weekly skills review |
-| `src/notion_station` | Takes tasks from Notion to a merged pull request |
+| `src/notion_station` | Takes tasks from Notion to a merged pull request. [Pi Roam](../pi_roam/README.md) uses it too |
 | `scripts` | What the `make` commands run |

@@ -7,11 +7,11 @@ from datetime import datetime
 from uuid import uuid4
 
 from notion_station import prompts
+from notion_station.agents import Agent, Tool
 from notion_station.calls import NotFound, ServiceError
 from notion_station.github import PullRequests
 from notion_station.merging import Merger
 from notion_station.notion import CLOSED, WAITING, Board, PageGone, Status
-from notion_station.openhands import Agent
 from notion_station.rules import (
     Comment,
     Run,
@@ -25,8 +25,6 @@ from notion_station.rules import (
 )
 from notion_station.state import Record, State, Store, digest
 
-WORK_FOLDER = "/home/agent/tasks"
-
 logger = logging.getLogger(__name__)
 
 
@@ -36,7 +34,7 @@ class Station:
     agent: Agent
     pull_requests: PullRequests
     store: Store
-    ui_host: str
+    tool: Tool
     now: datetime
 
     def run_pass(self) -> None:
@@ -78,7 +76,7 @@ class Station:
             return False
 
     def _follow_owner(self, state: State, waiting: Sequence[Task]) -> bool:
-        """The owner can also carry on a conversation in OpenHands itself."""
+        """The owner can also carry on a conversation in the tool itself."""
         for task in waiting:
             conversation = task.conversation_id
             if conversation and self._is_running(conversation):
@@ -197,14 +195,15 @@ class Station:
         if run.is_reply:
             self._send(run)
         else:
-            folder = f"{WORK_FOLDER}/{branch_name(run.page_id).rsplit('-', 1)[1]}"
-            self.agent.start(run.conversation_id, folder, run.message)
+            page = branch_name(run.page_id).rsplit("-", 1)[1]
+            folder = f"{self.tool.work_folder}/{page}"
+            self.agent.start(run.conversation_id, folder, run.message, run.title)
         self.store.save(state.mark_launched(self.now))
         logger.info("Started a turn in session %s", run.conversation_id)
 
     def _send(self, run: Run) -> None:
         if self._was_sent(run):
-            # OpenHands saved it, but was too full to run it
+            # The tool saved it, but was too full to run it
             self.agent.resume(run.conversation_id)
         else:
             self.agent.send(run.conversation_id, run.message)
@@ -223,7 +222,7 @@ class Station:
         if not run.is_launched and self._has_arrived(run, status):
             self.store.save(state.mark_launched(self.now))
             return
-        decision = next_step(run, status, self.now)
+        decision = next_step(run, status, self.now, self.tool.name)
         match decision.step:
             case Step.WAIT:
                 return
@@ -270,7 +269,7 @@ class Station:
         self._say(run.page_id, reason, message, prompts.REPLY_HERE)
 
     def _link(self, run: Run) -> str:
-        return f"https://{self.ui_host}/conversations/{run.conversation_id}"
+        return f"{self.tool.conversation_url}/{run.conversation_id}"
 
     def _last_message(self, run: Run) -> str:
         try:
@@ -280,7 +279,7 @@ class Station:
         except ServiceError as error:
             logger.warning("Could not read the last message. %s", error)
             return ""
-        return prompts.agent_comment(message, self._link(run))
+        return prompts.agent_comment(message, self._link(run), self.tool.name)
 
     def _say(self, page_id: str, *parts: str) -> None:
         """The status is already set, so a failure here must not hold up the rest."""

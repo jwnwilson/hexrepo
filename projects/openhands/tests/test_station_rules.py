@@ -1,7 +1,9 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from notion_station.prompts import MAX_QUOTE, agent_comment
 from notion_station.rules import (
     MAX_TASKS_PER_DAY,
     TIME_LIMIT,
@@ -30,17 +32,17 @@ LATE = NOW + TIME_LIMIT
 
 @pytest.mark.parametrize("status", ["idle", "running"])
 def test_waits_while_the_agent_works(status: str) -> None:
-    assert next_step(RUN, status, NOW).step is Step.WAIT
+    assert next_step(RUN, status, NOW, "OpenHands").step is Step.WAIT
 
 
 def test_finished_work_is_delivered_even_when_late() -> None:
-    assert next_step(RUN, "finished", NOW).step is Step.DELIVER
-    assert next_step(RUN, "finished", LATE).step is Step.DELIVER
+    assert next_step(RUN, "finished", NOW, "OpenHands").step is Step.DELIVER
+    assert next_step(RUN, "finished", LATE, "OpenHands").step is Step.DELIVER
 
 
 @pytest.mark.parametrize("status", ["idle", "running", "something-new"])
 def test_stops_a_task_that_passes_the_time_limit(status: str) -> None:
-    decision = next_step(RUN, status, LATE)
+    decision = next_step(RUN, status, LATE, "OpenHands")
 
     assert decision.step is Step.STOP
     assert "90 minutes" in decision.reason
@@ -50,22 +52,22 @@ def test_stops_a_task_that_passes_the_time_limit(status: str) -> None:
     "status", ["error", "stuck", "paused", "waiting_for_confirmation", "deleting"]
 )
 def test_blocks_with_a_reason_when_the_agent_cannot_go_on(status: str) -> None:
-    decision = next_step(RUN, status, NOW)
+    decision = next_step(RUN, status, NOW, "OpenHands")
 
     assert decision.step is Step.BLOCK
     assert decision.reason
 
 
 def test_launches_a_recorded_task_that_never_started() -> None:
-    assert next_step(NOT_LAUNCHED, None, NOW).step is Step.LAUNCH
+    assert next_step(NOT_LAUNCHED, None, NOW, "OpenHands").step is Step.LAUNCH
 
 
 def test_does_not_start_again_when_the_session_was_deleted() -> None:
-    assert next_step(RUN, None, NOW).step is Step.BLOCK
+    assert next_step(RUN, None, NOW, "OpenHands").step is Step.BLOCK
 
 
 def test_gives_up_on_a_task_that_would_not_start() -> None:
-    assert next_step(NOT_LAUNCHED, None, LATE).step is Step.BLOCK
+    assert next_step(NOT_LAUNCHED, None, LATE, "OpenHands").step is Step.BLOCK
 
 
 def test_daily_limit_counts_only_today() -> None:
@@ -86,7 +88,7 @@ def test_branch_is_the_same_for_every_attempt_at_a_page() -> None:
 
 
 def test_still_gives_the_time_limit_as_the_reason_after_stopping() -> None:
-    decision = next_step(RUN, "paused", LATE)
+    decision = next_step(RUN, "paused", LATE, "OpenHands")
 
     assert decision.step is Step.BLOCK
     assert "90 minutes" in decision.reason
@@ -126,7 +128,28 @@ def test_finds_replies_the_agent_has_not_had(
 def test_the_last_turns_status_does_not_end_a_new_one(status: str, after: Step) -> None:
     def step_at(seconds: int) -> Step:
         now = RUN.started_at + timedelta(seconds=seconds)
-        return next_step(RUN, status, now).step
+        return next_step(RUN, status, now, "OpenHands").step
 
     assert step_at(59) is Step.WAIT
     assert step_at(60) is after
+
+
+@pytest.mark.parametrize("tool", ["OpenHands", "Pi Roam"])
+def test_texts_name_the_tool(tool: str) -> None:
+    def reason(run: Run, status: str | None, now: datetime = NOW) -> str:
+        return next_step(run, status, now, tool).reason
+
+    reply = replace(NOT_LAUNCHED, is_reply=True)
+
+    assert reason(RUN, "paused") == f"The session was paused in {tool}."
+    assert reason(RUN, "waiting_for_confirmation") == (
+        f"The agent is waiting for you in {tool}."
+    )
+    assert reason(RUN, None) == f"The session was deleted in {tool}."
+    assert reason(NOT_LAUNCHED, None, LATE) == f"{tool} would not start the session."
+    assert reason(reply, None) == (
+        f"{tool} would not take your reply. Please send it again."
+    )
+    assert reason(reply, "finished", LATE) == reason(reply, None)
+    comment = agent_comment("a" * (MAX_QUOTE + 1), "https://h/c", tool)
+    assert comment.endswith(f"[Read the rest in {tool}](https://h/c)")
