@@ -41,7 +41,7 @@ To use the x86 node, a pod needs both a toleration and a node selector: copy the
 - **Private images** are in AWS ECR. In `default`, use the pull secret `ecr-credentials`. The `ecr-cred-refresh` job renews it every 6 hours. Another namespace can't use that secret, so ask the owner how the app should pull, or use a public image.
 - **Storage** is `local-path`: a folder on one node's disk, with no copies or backups. The pod can only run on that node, and deleting a claim deletes its data.
 - **Internet traffic** comes through an inlets tunnel to `ingress-nginx`. Use the ingress class `nginx`. Traefik and ngrok are installed, but no app uses them.
-- **DNS** is in Route 53, changed with Terraform. Point the record at the tunnel:
+- **DNS:** use a name directly under `k3s.jwnwilson.co.uk`, such as `myapp.k3s.jwnwilson.co.uk`. A wildcard record already sends those to the tunnel, so an Ingress puts the app on the internet at once. Any other name needs its own Route 53 record, added with Terraform and pointed at the tunnel:
   `kubectl get tunnel -n default ingress-nginx-controller-tunnel -o jsonpath='{.status.hostIP}'`
 - **HTTPS** comes from cert-manager, using the ClusterIssuer `letsencrypt`. Create the DNS record first. Every forced retry can use one of the five certificates a week that Let's Encrypt allows.
 

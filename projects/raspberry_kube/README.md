@@ -43,6 +43,29 @@ Note: Tried ngrok and removing as cost is too high.
 https://docs.inlets.dev/tutorial/kubernetes-ingress/#install-the-inlets-operator
 
 
+## Web addresses for apps
+
+One DNS record sends every name under `k3s.jwnwilson.co.uk` to the tunnel, so a new app needs no DNS change. Give its Ingress a name like `myapp.k3s.jwnwilson.co.uk`, and cert-manager gets the certificate:
+
+```yaml
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [myapp.k3s.jwnwilson.co.uk]
+      secretName: myapp-tls
+  rules:
+    - host: myapp.k3s.jwnwilson.co.uk
+```
+
+- **An Ingress puts the app on the internet at once.** Add a login first if it needs one.
+- Only use names directly under `k3s`, such as `myapp.k3s`, to keep them simple.
+- Apps with a record of their own, such as `rancher.jwnwilson.co.uk`, are unaffected.
+
+`make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make dns-test` needs no accounts.
+
 ## Temporal: pause / resume
 
 Temporal runs in the `default` namespace as `temporal`, `temporal-ui`, `temporal-worker`
