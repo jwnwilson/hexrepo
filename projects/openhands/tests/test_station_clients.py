@@ -44,6 +44,14 @@ def page(page_id: str, status: str = "To Do", link: str | None = None) -> Any:
     }
 
 
+def only(columns: Any, names: list[str]) -> Any:
+    return {
+        name: column
+        for name, column in columns.items()
+        if name in names or column["type"] in names
+    }
+
+
 def in_pages(results: list[Any], cursor: str | None) -> httpx.Response:
     """One result at a time, so every list needs paging."""
     at = int(cursor or 0)
@@ -75,7 +83,13 @@ class FakeNotion:
             schema = self.answers.get("schema", SCHEMA)
             return httpx.Response(200, json={"properties": schema})
         if path == "/v1/data_sources/ds/query":
-            return in_pages(self.answers.get("pages", []), sent.get("start_cursor"))
+            # Notion only gives the title unless asked for more
+            names = request.url.params.get_list("filter_properties") or ["title"]
+            pages = [
+                {**found, "properties": only(found["properties"], names)}
+                for found in self.answers.get("pages", [])
+            ]
+            return in_pages(pages, sent.get("start_cursor"))
         if path == "/v1/views/view":
             source = self.answers.get("view_source", "ds")
             return httpx.Response(
