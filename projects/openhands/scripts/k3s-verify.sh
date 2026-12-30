@@ -65,6 +65,8 @@ check "other pods cannot reach OpenHands" others_cannot_reach_openhands
 check "agent has a GitHub token" in_pod canvas "test -s /run/harness/github-token"
 check "agent has its own Docker" in_pod canvas "docker info"
 check "agent cannot see the GitHub App's key" in_pod canvas "! ls /etc/harness"
+check "agent cannot see the Notion settings" in_pod canvas \
+  "! test -e /etc/notion && ! test -e /var/lib/notion-station"
 check "agent has no Kubernetes login" in_pod canvas "! ls /var/run/secrets/kubernetes.io"
 check "agent cannot become root" in_pod canvas "! sudo -n true"
 check "root in the pod is not root on the node" in_pod docker \

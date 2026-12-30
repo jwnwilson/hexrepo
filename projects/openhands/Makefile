@@ -2,6 +2,7 @@
 	status logs ssh claude-login claude-status destroy \
 	notion-check notion-resume notion-pause \
 	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
+	k3s-notion-check k3s-notion-resume k3s-notion-pause \
 	k3s-shell k3s-claude-login k3s-claude-status k3s-copy-key k3s-destroy
 
 TF := terraform -chdir=infra/tf
@@ -29,7 +30,8 @@ lint:
 	uv run --frozen ruff check .
 	uv run --frozen ruff format --check .
 	uv run --frozen mypy src tests
-	shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness
+	shellcheck scripts/*.sh infra/host/install.sh infra/host/gh infra/host/git-credential-harness \
+		infra/k3s/app/notion-station.sh
 
 # Whether a release of OpenHands still has what our App relies on
 check-canvas:
@@ -105,6 +107,8 @@ notion-check:
 # Lets the server start Ready tasks. Runs the service once first, because that
 # creates the folder the switch is in.
 notion-resume: notion-check
+	@if kubectl $(IN_NOTION) -- test -e $(NOTION_SWITCH) 2> /dev/null; then \
+		echo "The cluster is taking tasks. Run make k3s-notion-pause first."; exit 1; fi
 	@$(SSH) 'sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)'
 	@echo "On. Ready tasks start within two minutes."
 
@@ -123,6 +127,7 @@ destroy:
 # --- The same thing on the home K3s cluster. See README.md. ---
 
 IN_CANVAS = exec -n openhands canvas-0 -c canvas
+IN_NOTION = exec -n openhands canvas-0 -c notion-station
 # The copy of Claude Code that comes with OpenHands' image
 K3S_CLAUDE = /acp-node/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
 # The DNS record follows the cluster's tunnel, so its address is never typed
@@ -166,6 +171,24 @@ k3s-claude-login:
 
 k3s-claude-status:
 	@kubectl $(IN_CANVAS) -- $(K3S_CLAUDE) auth status --text
+
+# Tests the connections and lists the waiting tasks. Changes nothing.
+k3s-notion-check:
+	@kubectl $(IN_NOTION) -- sh /opt/notion/run.sh --check
+
+# Lets the cluster take tasks from Notion. Pauses the Hetzner server first, or
+# both would take the same task.
+k3s-notion-resume: k3s-notion-check
+	@if $(TF) output -raw server_ip > /dev/null 2>&1; then \
+		$(SSH) 'sudo rm -f $(NOTION_SWITCH)' && echo "Paused on the Hetzner server."; \
+	else echo "Found no Hetzner server to pause."; fi
+	@kubectl $(IN_NOTION) -- touch $(NOTION_SWITCH)
+	@echo "On. The cluster checks Notion every 30 seconds."
+
+# Starts no more tasks. One that is already running carries on.
+k3s-notion-pause:
+	@kubectl $(IN_NOTION) -- rm -f $(NOTION_SWITCH)
+	@echo "Paused."
 
 k3s-copy-key:
 	@key=$$(ENV_FILE=.env.k3s ./scripts/setting.sh LOCAL_BACKEND_API_KEY) && printf %s "$$key" | pbcopy && echo Copied
