@@ -61,6 +61,7 @@ export function conversationIdFrom(pathname) {
 
 const NAME = "chat-extras";
 const CHAT_BOX = '[data-testid="interactive-chat-box"]';
+const AGENT_MESSAGE = '[data-testid="agent-message"]';
 const SEND_FAILED = "Couldn't send. Try again.";
 const STYLES = `
 [data-chat-extras="replies"] { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -137,6 +138,57 @@ function followReplies(host, id, onChange) {
   };
 }
 
+const mayNeedWorkspace = (src) => !/^([a-z][a-z0-9+.-]*:|\/\/|\/api\/|$)/i.test(src);
+
+/** Points images in one conversation's agent messages at its workspace. */
+function followImages(host, id, onReady) {
+  let workingDir = null;
+  let isAsking = false;
+  let isStopped = false;
+  // After a failure, wait for another message before asking again
+  let failedAt = null;
+
+  const ask = async (messageCount) => {
+    isAsking = true;
+    try {
+      const { workspace } = await host.agentServer.request({ path: `/api/conversations/${id}` });
+      // Sets the cookie that lets the page load files from a workspace
+      await host.agentServer.request({ method: "POST", path: "/api/auth/workspace-session" });
+      workingDir = workspace.working_dir;
+    } catch (error) {
+      failedAt = messageCount;
+      report("could not open the workspace for images", error);
+    }
+    isAsking = false;
+    // Checks the open conversation first, which may have changed by now
+    if (!isStopped) onReady();
+  };
+
+  const sync = () => {
+    if (isStopped || isAsking) return;
+    const images = [...document.querySelectorAll(`${AGENT_MESSAGE} img`)]
+      .map((image) => ({ image, src: image.getAttribute("src") ?? "" }))
+      .filter(({ src }) => mayNeedWorkspace(src));
+    if (images.length === 0) return;
+    if (workingDir === null) {
+      const messageCount = document.querySelectorAll(AGENT_MESSAGE).length;
+      if (messageCount !== failedAt) ask(messageCount);
+      return;
+    }
+    for (const { image, src } of images) {
+      const path = workspacePath(src, workingDir);
+      if (path) image.setAttribute("src", imageUrl(id, path));
+    }
+  };
+
+  return {
+    sync,
+    stop() {
+      isStopped = true;
+    },
+  };
+}
+
 /** The buttons, or null when there is nothing to offer. */
 function drawReplies(replies) {
   const { suggestions, isSending, error } = replies.offered();
@@ -164,6 +216,7 @@ export function activate(host) {
 
   const panels = new Set();
   let replies = null;
+  let images = null;
   let row = null;
   let frame = null;
 
@@ -190,12 +243,15 @@ export function activate(host) {
     const id = conversationIdFrom(location.pathname);
     if (id !== (replies?.id ?? null)) {
       replies?.stop();
+      images?.stop();
       replies = null;
+      images = id ? followImages(host, id, sync) : null;
       // Draws only once it is assigned: the history arrives while it starts
       if (id) replies = followReplies(host, id, () => replies && draw());
       draw();
     }
     placeRow();
+    images?.sync();
   };
 
   const observer = new MutationObserver(() => {
@@ -223,12 +279,18 @@ export function activate(host) {
   });
 
   sync();
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["src"],
+  });
 
   return () => {
     observer.disconnect();
     if (frame !== null) cancelAnimationFrame(frame);
     replies?.stop();
+    images?.stop();
     row?.remove();
     styles.remove();
     removePanel?.();
