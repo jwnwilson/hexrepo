@@ -1,0 +1,118 @@
+/* The container query below needs a container of our own: at home, nothing around an app is one. */
+.page {
+	container-type: inline-size;
+	padding-block: var(--semantic-dimension-space-padding-medium);
+}
+
+.header,
+.facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.trouble {
+	color: var(--semantic-color-text-negative);
+}
+
+.columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: start;
+	gap: var(--semantic-dimension-space-gap-medium);
+	margin-block-start: var(--semantic-dimension-space-padding-medium);
+}
+
+@container (width >= 40rem) {
+	.columns {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@container (width >= 64rem) {
+	.columns {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+	}
+}
+
+.column,
+.task,
+.messages,
+.conflict {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.column {
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.column[data-accepts] {
+	border-color: var(--semantic-color-focus-ring);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.card {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	text-decoration: none;
+}
+
+.card:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.title,
+.words {
+	overflow-wrap: anywhere;
+}
+
+.words {
+	white-space: pre-wrap;
+}
+
+.task {
+	max-inline-size: 48rem;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.status {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.status select {
+	min-block-size: var(--semantic-dimension-size-x-large);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.description {
+	min-block-size: 12rem;
+}
+
+.message,
+.conflict {
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
