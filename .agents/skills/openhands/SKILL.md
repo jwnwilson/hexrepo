@@ -51,6 +51,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - The network policies block the home network and other pods. The one exception is the Kubernetes API's own port.
 - The sandboxes' login (`sandbox.yaml`) reaches only ports 8101 to 8103, never OpenHands, and has its own cookie secret.
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
+- OpenHands' page holds that key, so only the login may load it. When `docker` starts, it blocks its own containers from port 8000.
 - Images are pinned by version and digest.
 - The agent can't approve or merge its own pull requests. The Notion service merges one only after the owner approved that exact commit on GitHub.
 

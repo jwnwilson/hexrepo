@@ -193,7 +193,7 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the one [for sandboxes](#try-a-pull-request-in-a-sandbox).
 3. Run `make k3s-apply` for the DNS records. It shows the plan and asks first.
 4. Run `make k3s-deploy`, then `make k3s-verify`. The first download is about 2 GB.
-5. Run `make k3s-claude-login`, then `make k3s-copy-key`. Open the address, log in, and paste the key when OpenHands asks. It asks once per browser.
+5. Run `make k3s-claude-login`, then open the address and log in.
 
 | Command | What it does |
 |---|---|

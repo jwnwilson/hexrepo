@@ -192,8 +192,18 @@ def test_openhands_enforces_its_key(canvas: Manifest) -> None:
     }
 
 
-def test_page_never_contains_the_key(manifests: list[Manifest]) -> None:
-    assert "AGENT_CANVAS_ALLOW_LAN_SESSION_KEY" not in str(manifests)
+def test_page_with_the_key_is_kept_from_the_agents_containers(
+    canvas: Manifest,
+) -> None:
+    """New browsers get the key from the page, so nothing else may load it."""
+    allowed = {"name": "AGENT_CANVAS_ALLOW_LAN_SESSION_KEY", "value": "true"}
+    assert allowed in container(canvas, "canvas")["env"]
+
+    docker = container(canvas, "docker")
+    pod_address = {"fieldRef": {"fieldPath": "status.podIP"}}
+    assert {"name": "POD_IP", "valueFrom": pod_address} in docker["env"]
+    [*_, script] = docker["lifecycle"]["postStart"]["exec"]["command"]
+    assert '-d "$POD_IP" -p tcp --dport 8000 -j DROP' in script
 
 
 def test_everything_is_blocked_unless_allowed(manifests: list[Manifest]) -> None:
