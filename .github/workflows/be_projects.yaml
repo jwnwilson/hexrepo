@@ -157,11 +157,19 @@ jobs:
       run: |
         export PROJ=`basename "${{ matrix.project }}"`
         make infra_apply_project PROJECT=${PROJ} ENV=${{ matrix.env }}
+    # Kept off to save money. The migration reaches the database through it
+    - id: start_bastion
+      name: Start bastion
+      run: make start_bastion ENV=${{ matrix.env }}
     - name: DB migration
       shell: bash
       run: |
         export PROJ=`basename "${{ matrix.project }}"`
         make migrate_db PROJECT=${PROJ} ENV=${{ matrix.env }} 
+    # Also runs if the start, the migration or the whole run fails or is cancelled
+    - name: Stop bastion
+      if: always() && steps.start_bastion.outcome != 'skipped'
+      run: make stop_bastion ENV=${{ matrix.env }}
     - name: Deploy Project
       shell: bash
       run: |

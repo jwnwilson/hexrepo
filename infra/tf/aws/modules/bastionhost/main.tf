@@ -108,8 +108,8 @@ resource "aws_instance" "bastion_host_ec2_instance" {
   }
 }
 
-# Off unless someone needs it, to save money. Start it by hand before a database
-# migration, and stop it afterwards.
+# Off unless someone needs it, to save money. CI starts it for a database migration
+# and stops it afterwards. By hand: make start_bastion and make stop_bastion.
 resource "aws_ec2_instance_state" "bastion_host" {
   instance_id = aws_instance.bastion_host_ec2_instance.id
   state       = "stopped"

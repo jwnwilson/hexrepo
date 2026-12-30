@@ -216,6 +216,20 @@ def bastion(
 
 
 @app.command()
+def start_bastion(env: str):
+    from .commands import start_bastion
+
+    start_bastion(env)
+
+
+@app.command()
+def stop_bastion(env: str):
+    from .commands import stop_bastion
+
+    stop_bastion(env)
+
+
+@app.command()
 def migrate_db(
     env: Annotated[Optional[str], typer.Argument()] = None,
     project: Annotated[Optional[str], typer.Argument()] = None,
