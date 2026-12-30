@@ -94,7 +94,7 @@ A new backend project also needs:
 - Need no terminal: `make test_tools`, `hextech --help`
 - `make check_library_bump` only works in CI. In a full clone it always says the version is valid, so check the diff yourself
 - Ask questions: `create_project`, `create_library`, `add_library`, `bump_library_version`
-- **Change AWS, so only the owner runs them:** `setup`, `*_apply`, `deploy_*`, `migrate_db`, `create_user`, `create_permissions`, `start_infra`, `stop_infra`, `destroy_infra`
+- **Change AWS, so only the owner runs them:** `setup`, `*_apply`, `deploy_*`, `migrate_db`, `create_user`, `create_permissions`, `start_infra`, `stop_infra`, `start_bastion`, `stop_bastion`, `destroy_infra`
 - Avoid the root `make lint` and `test_projects`: they cover every project, and the second deletes Docker containers. Run the ones you changed
 
 ## Test locally
@@ -136,6 +136,6 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 
 - Keep a pull request to one project or library where you can. It runs less and is easier to review.
 - To deploy without a code change, for example after changing a GitHub secret, the owner starts "Backend Projects Test & Deploy" by hand on `main`. It covers every project in `DEPLOYED_PROJECTS`. Approve one run at a time: nothing stops two deploys overlapping.
-- The bastion is kept off to save money, and a deploy's database migration fails without it. The owner starts it before approving a deploy, and stops it afterwards.
+- The bastion is kept off to save money. A deploy starts it for the database migration and always stops it afterwards. For other work, the owner runs `make start_bastion ENV=default`, then `make stop_bastion ENV=default`. Never use `stop_infra` for this: it stops every server, including the NAT that `aipet_be` needs.
 - Jobs that need secrets use the `production` environment, which waits for the owner. Limit them to `main`, so a pull request never waits.
 - **Never approve a waiting plan or deploy job.** An approval can create AWS resources that cost money.
