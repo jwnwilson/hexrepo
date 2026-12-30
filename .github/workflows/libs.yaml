@@ -69,16 +69,16 @@ jobs:
         lock_file: "${{ matrix.library }}/uv.lock"
     - name: Start LocalStack
       if: contains(fromJSON('["libs/db", "libs/task", "libs/cloud"]'), matrix.library)
-      uses: LocalStack/setup-localstack@v0.2.2
-      with:
-        # Newer images need a LocalStack account
-        image-tag: '4.12'
-        install-awslocal: 'true'
+      # Runs the image directly, because LocalStack's own action needs a paid account
+      run: |
+        docker run -d --name localstack -p 127.0.0.1:4566:4566 localstack/localstack:4.12
+        timeout 60 sh -c 'until curl -fs http://127.0.0.1:4566/_localstack/health; do sleep 1; done' \
+          || { docker logs localstack; exit 1; }
     # Keeps the storage test away from the real bucket, which holds Terraform state
     - name: Setup Test Bucket
       if: matrix.library == 'libs/cloud'
       run: |
-        awslocal s3 mb s3://hexrepo-jwn
+        docker exec localstack awslocal s3 mb s3://hexrepo-jwn
         echo "AWS_ENDPOINT_URL=http://127.0.0.1:4566" >> "$GITHUB_ENV"
     - name: Setup Test DBs
       if: matrix.library == 'libs/db'
