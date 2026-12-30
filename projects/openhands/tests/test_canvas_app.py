@@ -53,11 +53,12 @@ def test_waits_for_openhands_to_start(pauses: list[float]) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    answers = iter([refuse, lambda _: httpx.Response(502)])
+    first: list[Handler] = [refuse, lambda _: httpx.Response(502)]
 
-    status, seen = run(
-        lambda r: next(answers, lambda _: httpx.Response(200, json={}))(r)
-    )
+    def answer(request: httpx.Request) -> httpx.Response:
+        return first.pop(0)(request) if first else httpx.Response(200, json={})
+
+    status, seen = run(answer)
 
     assert status == 0
     assert [method for method, _, _ in seen] == ["POST", "POST", "POST", "PATCH"]
