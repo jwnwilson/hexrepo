@@ -99,6 +99,7 @@ spec:
           volumeMounts:
             - {name: state, mountPath: /home/openhands/.openhands, subPath: openhands}
             - {name: state, mountPath: /projects, subPath: projects}
+            - {name: state, mountPath: /home/agent/tasks, subPath: notion-tasks}
             - {name: state, mountPath: /home/openhands/.claude, subPath: claude}
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: github-token, mountPath: /run/harness, readOnly: true}
@@ -148,6 +149,7 @@ spec:
             # The same paths as in canvas, or Compose would mount empty folders
             - {name: state, mountPath: /home/openhands/.openhands, subPath: openhands}
             - {name: state, mountPath: /projects, subPath: projects}
+            - {name: state, mountPath: /home/agent/tasks, subPath: notion-tasks}
             - {name: docker-socket, mountPath: /run/docker-agent}
             - {name: docker-ids, mountPath: /etc/passwd, subPath: passwd}
             - {name: docker-ids, mountPath: /etc/group, subPath: group}
@@ -187,6 +189,44 @@ spec:
             - {name: harness-src, mountPath: /opt/harness/src/harness}
             - {name: app-key, mountPath: /etc/harness, readOnly: true}
 
+        # Starts tasks from Notion, once "make k3s-notion-resume" switches it on.
+        # Has a user of its own, so the agent never gets the Notion token.
+        - name: notion-station
+          image: agent-canvas
+          command:
+            - sh
+            - -c
+            - |
+              trap 'exit 0' TERM
+              while true; do
+                if [ -e /etc/notion/NOTION_TOKEN ]; then sh /opt/notion/run.sh; fi
+                sleep 30 & wait $!
+              done
+          env:
+            - {name: PYTHONPATH, value: /opt/harness/src}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
+            - name: LOCAL_BACKEND_API_KEY
+              valueFrom:
+                secretKeyRef: {name: canvas, key: LOCAL_BACKEND_API_KEY}
+          securityContext:
+            runAsUser: 10003
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/notion-station, subPath: notion-station}
+            - {name: notion, mountPath: /etc/notion, readOnly: true}
+            - {name: notion-run, mountPath: /opt/notion}
+            - {name: github-token, mountPath: /run/harness, readOnly: true}
+            - {name: harness-src, mountPath: /opt/harness/src/harness}
+            - {name: notion-src, mountPath: /opt/harness/src/notion_station}
+
       volumes:
         - name: docker-socket
           emptyDir: {}
@@ -206,6 +246,12 @@ spec:
           configMap: {name: docker-ids}
         - name: app-key
           secret: {secretName: github-app-key, defaultMode: 0440}
+        - name: notion
+          secret: {secretName: notion, optional: true, defaultMode: 0440}
+        - name: notion-run
+          configMap: {name: notion-run}
+        - name: notion-src
+          configMap: {name: notion-src}
 
   # Folders on the node's own disk. Deleting a claim deletes what it holds.
   volumeClaimTemplates:

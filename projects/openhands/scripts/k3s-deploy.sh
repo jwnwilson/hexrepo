@@ -38,6 +38,12 @@ saved=$(
     save_secret github-app --from-env-file="$secrets/github.env" &&
     save_secret github-app-key --from-file="$secrets/github-app.pem"
 )
+# Needs no restart: the Notion service reads its settings before each check
+if [[ -f "$secrets/notion.env" ]]; then
+  save_secret notion --from-env-file="$secrets/notion.env"
+else
+  kubectl delete secret notion -n "$NAMESPACE" --ignore-not-found
+fi
 kubectl apply -f - < "$staging/app.yaml"
 
 # Pods only read these secrets when they start

@@ -13,7 +13,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 
 ## Two separate installs
 
-They share only the Auth0 application and the GitHub App.
+**The home cluster is the main one.** The Hetzner server may be removed, so don't make anything depend on it. They share only the Auth0 application and the GitHub App.
 
 | | Hetzner server | Home cluster |
 |---|---|---|
@@ -36,6 +36,7 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | `canvas` | OpenHands, and the agent itself |
 | `docker` | Rootless Docker for the agent's builds and tests |
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
+| `notion-station` | Holds the Notion token, and starts tasks from Notion when switched on |
 
 ## Keep these protections
 
@@ -43,7 +44,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 
 - `hostUsers: false` stays on the `canvas` pod. The `docker` container is privileged, which is only safe with it.
 - No container in that pod runs as root, or gets a Kubernetes service account token.
-- The GitHub App's key and the login secrets are never mounted in `canvas` or `docker`.
+- The GitHub App's key, the Notion settings and the login secrets are never mounted in `canvas` or `docker`.
 - The network policies block the home network, other pods and the Kubernetes API.
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
 - Images are pinned by version and digest.
@@ -84,6 +85,6 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
-| A Notion task stays at Ready | Run `make notion-check`. Tasks may be paused, or the daily limit reached |
+| A Notion task stays at Ready | Run `make k3s-notion-check`, or `make notion-check` for Hetzner. Tasks may be paused, or the daily limit reached |
 | The browser warns about the certificate | `kubectl get certificate,order -n openhands`. Don't force a retry: see the `k3s` skill |
 | The address doesn't load | The tunnel, home broadband or DNS. Check whether other addresses on the cluster load |
