@@ -38,6 +38,4 @@ module "bastion_ec2" {
   instance_type                   = "t2.micro"
   bastion_host_security_group_ids = module.hexrepo_vpc.security_group_ids
   tag_application                 = "bastion"
-  start_time                      = "08:00:00"
-  stop_time                       = "20:00:00"
 }

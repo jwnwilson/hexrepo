@@ -101,4 +101,16 @@ resource "aws_instance" "bastion_host_ec2_instance" {
     Environment = terraform.workspace
 
   }
+
+  lifecycle {
+    # A newer image would replace the server with one that is running
+    ignore_changes = [ami]
+  }
+}
+
+# Off unless someone needs it, to save money. Start it by hand before a database
+# migration, and stop it afterwards.
+resource "aws_ec2_instance_state" "bastion_host" {
+  instance_id = aws_instance.bastion_host_ec2_instance.id
+  state       = "stopped"
 }

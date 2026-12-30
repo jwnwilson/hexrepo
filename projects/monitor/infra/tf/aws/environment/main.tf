@@ -75,7 +75,8 @@ module "monitor_lambda" {
   vpc_id                     = data.aws_vpc.hexrepo.id
   lambda_command             = ["src.app.interactor.event.aws.handler"]
   security_group_ids         = [data.aws_security_group.default_sg.id]
-  lambda_schedule_expression = "cron(5 * * * ? *)"
+  # No schedule: all it did was start the bastion every day, which costs money
+  lambda_schedule_expression = null
   keep_warm_schedule         = ""
 
   environment_variables = {
