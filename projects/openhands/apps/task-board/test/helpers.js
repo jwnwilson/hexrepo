@@ -63,8 +63,11 @@ export function start() {
   globalThis.fetch = async (url, { method, headers, body, signal }) => {
     const request = JSON.parse(body);
     world.asked.push(request);
-    world.sentTo = { url, method, type: headers["Content-Type"], signal };
-    const answer = await world.answers[request.do];
+    world.sentTo = { url, method, type: headers["Content-Type"] };
+    const cut = new Promise((_, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    const answer = await Promise.race([world.answers[request.do], cut]);
     if (answer instanceof Error) throw answer;
     if (answer instanceof Response) return answer;
     return new Response(JSON.stringify(answer));

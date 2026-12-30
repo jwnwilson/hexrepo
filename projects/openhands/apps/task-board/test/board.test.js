@@ -37,8 +37,7 @@ test("draws the server's columns, with titles as text", async () => {
   assert.equal(world.find("main img"), null);
   assert.match(world.text(), /Service: on/);
   assert.match(column("Needs you").textContent, /Question/);
-  const { signal, ...sentTo } = world.sentTo;
-  assert.deepEqual(sentTo, { url: "/board-api/ask", method: "POST", type: "application/json" });
+  assert.deepEqual(world.sentTo, { url: "/board-api/ask", method: "POST", type: "application/json" });
 });
 
 test("says when no task will start", async () => {

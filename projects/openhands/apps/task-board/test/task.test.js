@@ -304,10 +304,20 @@ test("doesn't send a reply while the task has unsaved changes", async () => {
   assert.match(world.text(), /Save your changes before you reply\./);
 });
 
-test("gives up on a request that never ends", async () => {
-  await pass(15_000);
+test("gives up on a request that never ends", async (context) => {
+  const deadline = new AbortController();
+  const limit = context.mock.method(AbortSignal, "timeout", () => deadline.signal);
+  world.type("Reply", "Use B");
+  world.answers.reply = later().promise;
+  await world.click("Send");
+  assert.equal(world.button("Send").disabled, true);
+  assert.deepEqual(limit.mock.calls[0].arguments, [120_000]);
 
-  assert.ok(world.sentTo.signal instanceof AbortSignal);
+  deadline.abort();
+  await settle();
+  assert.match(alerts().join(), /The task board can't be reached/);
+  assert.equal(world.button("Send").disabled, false);
+  assert.equal(world.field("Reply").value, "Use B");
 });
 
 test("a late read of a page I left doesn't touch what I typed since", async () => {
