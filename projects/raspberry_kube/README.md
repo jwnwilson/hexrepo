@@ -77,6 +77,36 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
 - Apps see the tunnel's address, not the visitor's. To change that, set `transport.proxyProtocolVersion = "v2"` in `frpc.toml` and `use-proxy-protocol` in ingress-nginx **together**: one without the other breaks every site.
 
 
+## Traefik (will replace ingress-nginx)
+
+The [plan](docs/traefik-plan.md) has the reasons and the order. Traefik runs beside ingress-nginx, reads the same Ingresses, and can only be reached through the tunnel. Visitors use it only after you switch.
+
+| To | Run |
+|---|---|
+| Install or update it | `make traefik-deploy` |
+| Compare every site through both | `make traefik-check` |
+| See whether it is running | `make traefik-status` |
+
+### Change the controller
+
+`kubectl` normally goes through the tunnel, so a failed switch would lock you out. `tunnel-deploy` refuses to switch until `kubectl` uses the home network.
+
+1. At home, send Rancher's name to a node:
+
+   ```bash
+   echo "<a node's address> rancher.jwnwilson.co.uk" | sudo tee -a /etc/hosts
+   ```
+
+2. Switch. To go back, use `INGRESS=ingress-nginx`:
+
+   ```bash
+   make tunnel-deploy IP=$(./scripts/tunnel-address.sh) INGRESS=traefik
+   ```
+
+3. Remove the line from `/etc/hosts`. Only do this once every site works.
+
+Later deploys keep your choice.
+
 ## Web addresses for apps
 
 One DNS record sends every name under `k3s.jwnwilson.co.uk` to the tunnel, so a new app needs no DNS change. Give its Ingress a name like `myapp.k3s.jwnwilson.co.uk`, and cert-manager gets the certificate:

@@ -53,14 +53,9 @@ check_blocked() { # name, address:port
   esac
   failures=$((failures + 1))
 }
-# In curl, 7 is "refused" and 28 is "timed out". Reaching the login first proves
-# that the network itself works.
 others_cannot_reach_openhands() {
-  kubectl exec -n default deploy/ingress-nginx-controller -- sh -c \
-    "curl -fsS -m 5 http://login.$NAMESPACE:4180/ping &&
-      { curl -s -m 5 http://canvas.$NAMESPACE:8000/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; } &&
-      { curl -s -m 5 http://sandbox.$NAMESPACE:8101/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; } &&
-      { curl -s -m 5 http://board.$NAMESPACE:8010/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
+  ../raspberry_kube/scripts/check-ingress-access.sh "login.$NAMESPACE:4180" \
+    "canvas.$NAMESPACE:8000" "sandbox.$NAMESPACE:8101" "board.$NAMESPACE:8010"
 }
 
 pod_address=$(kubectl get pod canvas-0 -n "$NAMESPACE" -o jsonpath='{.status.podIP}')

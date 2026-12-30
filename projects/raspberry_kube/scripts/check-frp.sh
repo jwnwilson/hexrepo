@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../infra/frp"
 version=$(sed -n 's/^VERSION=//p' server/install.sh)
 client=$(sed -n 's/^ *newTag: /ghcr.io\/fatedier\/frpc:/p' app/kustomization.yaml)
-INGRESS=ingress-nginx-controller.default.svc.cluster.local
+INGRESS=ingress.example
 name=frp-check-$$
 work=$(mktemp -d)
 
@@ -28,7 +28,7 @@ chmod -R a+rX "$work" # The images don't run as you
 docker network create "$name" > /dev/null
 run() { docker run -d --network "$name" --name "$name-$1" "${@:2}" > /dev/null; }
 
-# Stands in for ingress-nginx: says which port was reached
+# Stands in for the ingress controller: says which port was reached
 # shellcheck disable=SC2016 # The container expands it
 run ingress --network-alias "$INGRESS" --entrypoint sh "$client" -c '
   for port in 80 443; do
@@ -39,7 +39,7 @@ run server -v "$PWD/server:/config:ro" -v "$work/good:/credentials:ro" \
   "ghcr.io/fatedier/frps:v$version" -c /config/frps.toml
 
 start_client() { # credentials folder
-  run "$1" --read-only --cap-drop ALL --user 65532 -e FRP_SERVER="$name-server" \
+  run "$1" --read-only --cap-drop ALL --user 65532 -e FRP_SERVER="$name-server" -e FRP_INGRESS="$INGRESS" \
     -v "$PWD/app/frpc.toml:/etc/frp/frpc.toml:ro" -v "$work/$1:/etc/frp-credentials:ro" \
     "$client" -c /etc/frp/frpc.toml
 }

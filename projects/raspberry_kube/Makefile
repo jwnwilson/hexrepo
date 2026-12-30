@@ -7,6 +7,7 @@ ROLLOUT_TIMEOUT ?= 300s
 
 .PHONY: temporal-up temporal-down temporal-status \
 	tunnel-check tunnel-server tunnel-deploy tunnel-status \
+	traefik-deploy traefik-check traefik-status \
 	agent-access-on agent-access-off agent-access-verify \
 	dns-test dns-plan dns-apply
 
@@ -47,6 +48,7 @@ tunnel-server:
 	ssh root@$(IP) /root/frp-install/install.sh
 
 ## Install or update the tunnel on the cluster: make tunnel-deploy IP=<address>
+## Add INGRESS=traefik or INGRESS=ingress-nginx to change who answers visitors
 tunnel-deploy:
 	@[ -n "$(IP)" ] || { echo "Give the server's address: make $@ IP=<address>"; exit 1; }
 	./scripts/deploy-frp.sh $(IP)
@@ -55,6 +57,19 @@ tunnel-deploy:
 tunnel-status:
 	kubectl get pods -n frp -o wide
 	kubectl logs -n frp deployment/frpc --tail=20
+
+## Install or update Traefik beside ingress-nginx. Visitors don't notice
+traefik-deploy:
+	./scripts/deploy-traefik.sh
+
+## Compare every site through ingress-nginx and Traefik. Changes nothing
+traefik-check:
+	@./scripts/check-traefik.sh
+
+## Show Traefik and its last messages
+traefik-status:
+	kubectl get pods -n traefik -o wide
+	kubectl logs -n traefik deployment/traefik --tail=20
 
 ## Let the agents read the cluster, and OpenHands' agent run things in agent-work. Asks first
 agent-access-on:

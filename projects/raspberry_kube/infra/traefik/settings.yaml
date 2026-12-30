@@ -1,0 +1,7 @@
+# ingress-nginx sent this header by default, and Traefik doesn't
+http:
+  middlewares:
+    always-https:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true

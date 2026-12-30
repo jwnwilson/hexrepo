@@ -15,17 +15,18 @@ transport.tls.serverName = "frp-tunnel"
 webServer.addr = "127.0.0.1"
 webServer.port = 7400
 
-# Passed on untouched, so HTTPS still ends at ingress-nginx
+# Passed on untouched, so HTTPS still ends at the ingress controller. INGRESS in
+# scripts/deploy-frp.sh chooses which
 [[proxies]]
 name = "http"
 type = "tcp"
-localIP = "ingress-nginx-controller.default.svc.cluster.local"
+localIP = "{{ .Envs.FRP_INGRESS }}"
 localPort = 80
 remotePort = 80
 
 [[proxies]]
 name = "https"
 type = "tcp"
-localIP = "ingress-nginx-controller.default.svc.cluster.local"
+localIP = "{{ .Envs.FRP_INGRESS }}"
 localPort = 443
 remotePort = 443

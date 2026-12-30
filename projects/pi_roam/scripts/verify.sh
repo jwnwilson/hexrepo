@@ -49,10 +49,8 @@ is_blocked() { # address, port. GitHub first, to prove the network itself works
 # name, so only a failed connection counts.
 # shellcheck disable=SC2016 # The pod expands these, not this script
 unreachable='{ curl -s -m 5 http://roam.pi-roam:8799/; code=$?; [ $code = 7 ] || [ $code = 28 ]; }'
-# Reaching the login first proves that the network itself works
 ingress_only_reaches_the_login() {
-  kubectl exec -n default deploy/ingress-nginx-controller -- sh -c \
-    "curl -fsS -m 5 http://login.$NAMESPACE:4180/ping && $unreachable"
+  ../raspberry_kube/scripts/check-ingress-access.sh "login.$NAMESPACE:4180" roam.pi-roam:8799
 }
 openhands_cannot_reach_it() {
   kubectl exec -n openhands canvas-0 -c canvas -- sh -c \
