@@ -1,4 +1,4 @@
-"""Every command that changes DNS must agree on which tunnel the cluster uses."""
+"""Every command that changes DNS must point it at the cluster's tunnel."""
 
 import os
 import shutil
@@ -8,11 +8,10 @@ from pathlib import Path
 import pytest
 
 PROJECTS = Path(__file__).resolve().parents[2]
-INLETS, FRP = "192.0.2.1", "192.0.2.2"
+ADDRESS = "192.0.2.1"
 KUBECTL = """case "$*" in
-  "get tunnel "*) echo "$INLETS" ;;
   *deployment*) echo "$READY" ;;
-  *configmap*) echo "$FRP" ;;
+  *configmap*) echo "$ADDRESS" ;;
 esac"""
 
 
@@ -36,12 +35,11 @@ def plan(folder: Path, project: str, target: str, **env: str) -> tuple[int, str]
         folder / "bin/terraform",
         '[[ "$*" != *" plan" ]] || echo "address=$TF_VAR_ingress_ip"',
     )
-    base = {name: value for name, value in os.environ.items() if name != "TUNNEL"}
     result = subprocess.run(
         ["make", target],
         cwd=folder / project,
-        env=base
-        | {"INLETS": INLETS, "FRP": FRP, "READY": "1"}
+        env=os.environ
+        | {"ADDRESS": ADDRESS, "READY": "1"}
         | env
         | {"PATH": f"{folder}/bin{os.pathsep}{os.environ['PATH']}"},
         capture_output=True,
@@ -55,29 +53,17 @@ def plan(folder: Path, project: str, target: str, **env: str) -> tuple[int, str]
     ("project", "target"),
     [("openhands", "k3s-plan"), ("pi_roam", "plan"), ("raspberry_kube", "dns-plan")],
 )
-@pytest.mark.parametrize(
-    ("env", "address"),
-    [({}, FRP), ({"TUNNEL": "inlets"}, INLETS)],
-    ids=["frp", "inlets"],
-)
-def test_dns_points_at_the_chosen_tunnel(
-    tmp_path: Path, project: str, target: str, env: dict[str, str], address: str
-) -> None:
-    code, output = plan(tmp_path, project, target, **env)
+def test_dns_points_at_the_tunnel(tmp_path: Path, project: str, target: str) -> None:
+    code, output = plan(tmp_path, project, target)
 
     assert code == 0
-    assert f"address={address}" in output
+    assert f"address={ADDRESS}" in output
 
 
 @pytest.mark.parametrize(
     "env",
-    [
-        {"TUNNEL": "inlets", "INLETS": ""},
-        {"FRP": ""},
-        {"READY": ""},
-        {"TUNNEL": "ngrok"},
-    ],
-    ids=["no inlets address", "no frp address", "frp not connected", "unknown"],
+    [{"ADDRESS": ""}, {"READY": ""}],
+    ids=["no address", "not connected"],
 )
 def test_dns_stays_put_when_the_tunnel_is_not_there(
     tmp_path: Path, env: dict[str, str]

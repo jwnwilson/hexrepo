@@ -35,16 +35,9 @@ Confirm nodes are live on master with:
 3. Update host to master node ip
 4. Confirm kubectl setup with `kubectrl get nodes`
 
-## Ingress - Inlets
+## Ingress - frp
 
-Note: Tried ngrok and removing as cost is too high.
-
-1 Setup digital ocean and follow these docs:
-https://docs.inlets.dev/tutorial/kubernetes-ingress/#install-the-inlets-operator
-
-## Ingress - frp (replaces inlets)
-
-[frp](https://github.com/fatedier/frp) does the same job as inlets without the subscription. A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster.
+Internet traffic reaches the cluster through [frp](https://github.com/fatedier/frp). A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster.
 
 ```
 You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> ingress-nginx
@@ -52,7 +45,7 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
 
 ### Set it up
 
-1. Create a DigitalOcean droplet: Ubuntu 24.04, the smallest x86 size, your SSH key, no password. Don't reuse the inlets one, because the inlets operator owns it.
+1. Create a DigitalOcean droplet: Ubuntu 24.04, the smallest x86 size, your SSH key, no password.
 2. Install the server. It creates its own token and certificate:
 
    ```bash
@@ -71,31 +64,17 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
    curl -I --resolve roam.jwnwilson.co.uk:443:<address> https://roam.jwnwilson.co.uk
    ```
 
-### Finish moving from inlets
-
-Every site now uses frp, and so do the DNS commands. They stop if frp isn't connected. Inlets still runs, so you can go back.
-
-1. Leave both running for a few days, and check that a certificate renews.
-2. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription. Update the `k3s` skill, which describes inlets.
-
-To go back before step 2, run these, then change the records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53:
-
-| In | Run |
-|---|---|
-| `projects/pi_roam` | `TUNNEL=inlets make apply` |
-| `projects/openhands` | `TUNNEL=inlets make k3s-apply` |
-| `projects/raspberry_kube` | `TUNNEL=inlets make dns-apply` |
-
 ### Look after it
 
 | To | Do |
 |---|---|
 | See whether it is connected | `make tunnel-status` |
+| Move to a new server | Do steps 1 to 4 above, then run the DNS commands: `make apply` in `projects/pi_roam`, `make k3s-apply` in `projects/openhands`, `make tf-apply` in `projects/aipet` and `make dns-apply` here. Change the records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53 |
 | Upgrade frp | Change the version and checksum in `infra/frp/server/install.sh`, and the version and digest in `infra/frp/app/kustomization.yaml`. Run `make tunnel-check`, then `tunnel-server` and `tunnel-deploy` |
 | Replace the token and certificate | On the server, delete `token`, `server.key` and `server.crt` in `/etc/frp`. Then run `tunnel-server` and `tunnel-deploy`. The certificate lasts 10 years |
 
 - Ubuntu installs its own security updates, but not frp's. Watch [its releases](https://github.com/fatedier/frp/releases).
-- Apps see the tunnel's address, not the visitor's. To change that, set `transport.proxyProtocolVersion = "v2"` in `frpc.toml` and `use-proxy-protocol` in ingress-nginx **together**, after inlets is gone: one without the other breaks every site.
+- Apps see the tunnel's address, not the visitor's. To change that, set `transport.proxyProtocolVersion = "v2"` in `frpc.toml` and `use-proxy-protocol` in ingress-nginx **together**: one without the other breaks every site.
 
 
 ## Web addresses for apps
@@ -194,10 +173,6 @@ kubectl get nodes
 ```
 
 ## Cert Manager setup
-
-# To do
-
-1. Document inlet setup 
 
 ## ECR auth setup
 export USERNAME=noelwilson
