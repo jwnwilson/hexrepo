@@ -62,6 +62,11 @@ configMapGenerator:
     files:
       - ../../../apps/chat-extras/canvas-extension.json
       - ../../../apps/chat-extras/extension.js
+  - name: task-board
+    files:
+      - ../../../apps/task-board/canvas-extension.json
+      - ../../../apps/task-board/extension.js
+      - ../../../apps/task-board/icon.svg
   - name: agent-instructions
     files:
       - ../../agent/CLAUDE.md

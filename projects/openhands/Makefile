@@ -20,6 +20,8 @@ SSH = ssh ops@$$($(TF) output -raw server_ip)
 test:
 	npm --prefix apps/chat-extras ci --no-fund --no-audit
 	npm --prefix apps/chat-extras test
+	npm --prefix apps/task-board ci --no-fund --no-audit
+	npm --prefix apps/task-board test
 	uv run --frozen pytest --cov=harness --cov=notion_station --cov=task_board --cov-fail-under=80
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test

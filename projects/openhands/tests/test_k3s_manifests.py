@@ -297,13 +297,16 @@ def test_app_files_are_mounted_one_by_one(canvas: Manifest) -> None:
     mounted = {
         m["mountPath"]: m
         for m in container(canvas, "canvas")["volumeMounts"]
-        if m["name"] in {"chat-extras", "agent-instructions"}
+        if m["name"] in {"chat-extras", "task-board", "agent-instructions"}
     }
-    app = "/opt/harness/apps/chat-extras"
+    apps = "/opt/harness/apps"
 
     assert set(mounted) == {
-        f"{app}/canvas-extension.json",
-        f"{app}/extension.js",
+        f"{apps}/chat-extras/canvas-extension.json",
+        f"{apps}/chat-extras/extension.js",
+        f"{apps}/task-board/canvas-extension.json",
+        f"{apps}/task-board/extension.js",
+        f"{apps}/task-board/icon.svg",
         "/home/openhands/.claude/CLAUDE.md",
     }
     assert all(m["readOnly"] and m["subPath"] for m in mounted.values())

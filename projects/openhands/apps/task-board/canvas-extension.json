@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "task-board",
+  "display_name": "Agent tasks",
+  "version": "0.1.0",
+  "description": "Shows the Notion tasks that agents work on, and lets you edit them and reply.",
+  "entrypoint": "extension.js",
+  "icon": "icon.svg",
+  "contributes": {
+    "pages": [{ "id": "board", "title": "Agent tasks", "path": "/board", "nav_label": "Agent tasks" }]
+  }
+}
