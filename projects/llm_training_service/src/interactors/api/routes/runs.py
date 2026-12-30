@@ -17,7 +17,13 @@ from domain.laya_models import LAYA_BACKENDS, is_laya_model, model_kind
 from domain.models import EvaluationData, PaginatedResponse, QualityReport, RunConfig, RunRecord, RunStatus, UserContext
 from domain.ports import DatasetStorePort, ModelStorePort, RunStorePort, StoragePort
 from interactors.api.auth import require_approved
-from interactors.api.deps import get_dataset_store, get_model_store, get_run_store, get_storage
+from interactors.api.deps import (
+    get_dataset_store,
+    get_model_store,
+    get_run_store,
+    get_storage,
+    get_streaming_run_store,
+)
 
 log = logging.getLogger(__name__)
 
@@ -158,7 +164,7 @@ def get_run_logs(
 @router.get("/{run_id}/logs/stream")
 async def stream_run_logs(
     run_id: str,
-    run_store: RunStorePort = Depends(get_run_store),
+    run_store: RunStorePort = Depends(get_streaming_run_store),
     storage: StoragePort = Depends(get_storage),
     user: UserContext = Depends(require_approved),
 ) -> StreamingResponse:
@@ -220,7 +226,7 @@ async def stream_run_logs(
 @router.get("/{run_id}/progress/stream")
 async def stream_run_progress(
     run_id: str,
-    run_store: RunStorePort = Depends(get_run_store),
+    run_store: RunStorePort = Depends(get_streaming_run_store),
     user: UserContext = Depends(require_approved),
 ) -> StreamingResponse:
     run = run_store.get(run_id)
