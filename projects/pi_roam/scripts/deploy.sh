@@ -34,6 +34,9 @@ if ! kubectl get node "$NODE" > /dev/null; then
   exit 1
 fi
 
+../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
+kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
+
 save_secret() { # name, source...
   kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
     kubectl apply -f -
@@ -50,7 +53,7 @@ if [[ -f "$secrets/notion.env" ]]; then
 else
   kubectl delete secret roam-notion -n "$NAMESPACE" --ignore-not-found
 fi
-kubectl apply -f - < "$staging/app.yaml"
+sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"

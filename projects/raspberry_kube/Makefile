@@ -6,7 +6,18 @@ TEMPORAL_WORKER_REPLICAS ?= 2
 ROLLOUT_TIMEOUT ?= 300s
 
 .PHONY: temporal-up temporal-down temporal-status \
-	tunnel-check tunnel-server tunnel-deploy tunnel-status
+	tunnel-check tunnel-server tunnel-deploy tunnel-status \
+	agent-access-on agent-access-off agent-access-verify \
+	dns-test dns-plan dns-apply
+
+DNS_TF := terraform -chdir=infra/tf/aws/dns
+# Terraform can't read an `aws login` session itself
+DNS_LOGIN = TF_VAR_ingress_ip=$$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
+	-o jsonpath='{.status.hostIP}') || exit 1; \
+	[ -n "$$TF_VAR_ingress_ip" ] || { echo "The cluster's tunnel has no address"; exit 1; }; \
+	creds=$$(aws configure export-credentials --format env) \
+	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
+	export TF_VAR_ingress_ip; eval "$$creds"
 
 ## Scale Temporal back up: DB first, then server/UI, then workers
 temporal-up:
@@ -46,3 +57,29 @@ tunnel-deploy:
 tunnel-status:
 	kubectl get pods -n frp -o wide
 	kubectl logs -n frp deployment/frpc --tail=20
+
+## Let the agents read the cluster, and OpenHands' agent run things in agent-work. Asks first
+agent-access-on:
+	@./scripts/agent-access-on.sh
+
+## Take all of that away, at once. What runs in agent-work keeps running
+agent-access-off:
+	kubectl delete clusterrolebindings,clusterroles -l agent-access=true
+	kubectl delete rolebindings -A -l agent-access=true
+
+## Check what each agent may and may not do
+agent-access-verify:
+	@./scripts/agent-access-verify.sh
+
+## Test the DNS files. Needs no accounts
+dns-test:
+	$(DNS_TF) init -backend=false -input=false > /dev/null
+	$(DNS_TF) test
+
+## Show what dns-apply would change
+dns-plan:
+	@$(DNS_LOGIN); $(DNS_TF) init -reconfigure -input=false > /dev/null && $(DNS_TF) plan
+
+## Point *.k3s.jwnwilson.co.uk to the cluster's tunnel. Shows the changes and asks first
+dns-apply:
+	@$(DNS_LOGIN); $(DNS_TF) init -reconfigure -input=false > /dev/null && $(DNS_TF) apply

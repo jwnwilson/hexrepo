@@ -1,0 +1,142 @@
+# What the settings in namespace.yaml can't refuse. After a change, run
+# `make agent-access-verify`: only a cluster can test these rules.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-work-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: initContainers
+      expression: object.spec.?initContainers.orValue([])
+    - name: containers
+      expression: object.spec.containers + variables.initContainers
+  validations:
+    - expression: >-
+        object.spec.?priorityClassName.orValue('') == ''
+      message: Pods here can't have a priority class. It could push other apps out.
+    # Kubernetes sets nodeName later, as an update
+    - expression: >-
+        request.operation != 'CREATE'
+        || object.spec.?nodeName.orValue('') == ''
+      message: Pods here can't choose a node by name. Use a nodeSelector.
+    - expression: >-
+        object.spec.?tolerations.orValue([]).all(t,
+        t.?key.orValue('') == 'arch' || t.?key.orValue('').startsWith('node.kubernetes.io/'))
+      message: >-
+        Pods here can only tolerate the "arch" taint. The others keep them off the
+        control plane and the inference node.
+    # Zero would make every delete a forced one: see the last policy in this file
+    - expression: >-
+        object.spec.?terminationGracePeriodSeconds.orValue(30) > 0
+      message: Pods here need a terminationGracePeriodSeconds of at least 1.
+    # With it, a pod can send from an address that the network policy doesn't cover
+    - expression: >-
+        variables.containers.all(c,
+        c.?securityContext.?capabilities.?drop.orValue([]).exists(d, d in ['ALL', 'NET_RAW']))
+      message: >-
+        Every container here must drop NET_RAW or ALL in
+        securityContext.capabilities. Copy infra/agent-access/example.yaml.
+    # K3s blocks a new pod's network a moment after it starts. This waits for that:
+    # the DNS server answers, but its other port no longer does. Every field that
+    # could make it end early is fixed.
+    - expression: >-
+        size(variables.initContainers) > 0
+        && variables.initContainers[0].image == 'alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2'
+        && variables.initContainers[0].?command.orValue([]) == ['sh', '-c',
+        'until nc -z -w 3 10.43.0.10 53 && ! nc -z -w 3 10.43.0.10 9153 && ! nc -z -w 3 10.43.0.10 9153; do sleep 1; done']
+        && !has(variables.initContainers[0].args)
+        && !has(variables.initContainers[0].env)
+        && !has(variables.initContainers[0].envFrom)
+        && !has(variables.initContainers[0].volumeMounts)
+        && !has(variables.initContainers[0].volumeDevices)
+        && !has(variables.initContainers[0].workingDir)
+        && !has(variables.initContainers[0].restartPolicy)
+        && variables.initContainers[0].?terminationMessagePath.orValue('')
+        == '/dev/termination-log'
+      message: >-
+        The first init container here must be the "guard" from
+        infra/agent-access/example.yaml, unchanged.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-work-pods
+spec:
+  policyName: agent-work-pods
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: agent-work}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-work-services
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: >-
+        object.spec.type == 'ClusterIP'
+        && size(object.spec.?externalIPs.orValue([])) == 0
+      message: >-
+        Services here must be of type ClusterIP, with no externalIPs. The others open
+        a port to the home network, start a paid tunnel or take over an address.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-work-services
+spec:
+  policyName: agent-work-services
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: agent-work}
+---
+# A forced delete ends the network block at once, while the pod runs on for a moment.
+# Only for the agent: Kubernetes itself ends every delete with a forced one, and also
+# deletes pods that have finished or never started that way.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-work-deletes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [pods]
+  validations:
+    - expression: >-
+        !request.userInfo.username.startsWith('system:serviceaccount:openhands:')
+        || oldObject.?status.?phase.orValue('') in ['Succeeded', 'Failed']
+        || oldObject.spec.?nodeName.orValue('') == ''
+        || (request.options != null
+        && request.options.?gracePeriodSeconds.orValue(30) > 0)
+      message: Pods here can't be deleted by force. Use --grace-period=1 to be quick.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-work-deletes
+spec:
+  policyName: agent-work-deletes
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: agent-work}

@@ -120,6 +120,12 @@ bastion: hextech
 	@echo "Starting bastion..."
 	hextech bastion
 
+start_bastion: hextech
+	hextech start-bastion ${ENV}
+
+stop_bastion: hextech
+	hextech stop-bastion ${ENV}
+
 migrate_db: hextech
 	@echo "Starting bastion..."
 	hextech migrate-db ${ENV} ${PROJECT}

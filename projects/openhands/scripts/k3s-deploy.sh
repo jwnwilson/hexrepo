@@ -24,16 +24,22 @@ if ! kubectl get node "$NODE" > /dev/null; then
   exit 1
 fi
 
+./scripts/check-agent-permissions.sh "$NAMESPACE"
+kubernetes_api=$(./scripts/kubernetes-api-address.sh)
+
 save_secret() { # name, source...
   kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
     kubectl apply -f -
 }
+
+PYTHONPATH=src uv run --frozen python -m harness.sandbox_login "$secrets/edge.env" "$secrets/sandbox.env"
 
 kubectl apply -f infra/k3s/app/namespace.yaml
 # Joined with &&, because bash ignores "set -e" inside $(...)
 saved=$(
   save_secret canvas --from-env-file="$secrets/canvas.env" &&
     save_secret login --from-env-file="$secrets/edge.env" &&
+    save_secret sandbox-login --from-env-file="$secrets/sandbox.env" &&
     save_secret login-emails --from-file="$secrets/allowed-emails.txt" &&
     save_secret github-app --from-env-file="$secrets/github.env" &&
     save_secret github-app-key --from-file="$secrets/github-app.pem"
@@ -44,14 +50,15 @@ if [[ -f "$secrets/notion.env" ]]; then
 else
   kubectl delete secret notion -n "$NAMESPACE" --ignore-not-found
 fi
-kubectl apply -f - < "$staging/app.yaml"
+sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 
 # Pods only read these secrets when they start
 if [[ "$saved" == *configured* ]]; then
   echo "A secret changed, so OpenHands is restarting."
-  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login
+  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login deployment/sandbox-login
 fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
+kubectl rollout status -n "$NAMESPACE" deployment/sandbox-login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
 kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
   env PYTHONPATH=/opt/harness/src python3 -m harness.canvas_app ||

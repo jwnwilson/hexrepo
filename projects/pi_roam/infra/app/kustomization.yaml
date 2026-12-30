@@ -34,6 +34,9 @@ configMapGenerator:
     files:
       - ../../../openhands/src/harness/__init__.py
       - ../../../openhands/src/harness/github_token.py
+  - name: install-kubectl
+    files:
+      - ../../../openhands/infra/k3s/app/install-kubectl.sh
   - name: docker-ids
     files:
       - ../../../openhands/infra/k3s/app/ids/passwd

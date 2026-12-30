@@ -69,7 +69,7 @@ Passing tests don't count as running it. Start the app and use the change the wa
 | `monitor` | A Lambda with no server. Call its handler with a sample event |
 | `openhands`, `pi_roam` | See the `openhands` skill. Don't deploy to test |
 
-If an app's port is taken, use another one. The Compose files fix the database's port and container name, so if those are taken, use a temporary copy of the file with both changed, and point `DB_URL` at it. Don't stop what is using them. Before you migrate, wait for Postgres: `docker compose -p mytask exec -T db timeout 60 sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'`. If it fails, read `docker compose -p mytask logs db`. When you finish, stop what you started: `docker compose -p mytask down -v`.
+If an app's port is taken, use another one. The Compose files fix the database's port and container name, so if those are taken, use a temporary copy of the file with both changed, and point `DB_URL` at it. Don't stop what is using them. Before you migrate, wait for Postgres: `docker compose -p mytask exec -T db timeout 60 sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'`. If it fails, read `docker compose -p mytask logs db`. When you finish, stop what you started, unless a sandbox uses it: `docker compose -p mytask down -v`.
 
 ### If anything on screen changed
 
@@ -106,6 +106,26 @@ The script fails on page errors and broken steps. **Open every image and look at
 
 No screen? Save the real request and response, or the command and its output, before and after.
 
+### Start a sandbox
+
+The owner tries the change here before merging, so do this for every change to an app that runs in a browser or answers requests. The address needs the owner's login, and only works from OpenHands on the home cluster, where `SANDBOX_URLS` is set.
+
+Build the frontend so that it calls its own address, then start it. For `aipet_fe`:
+
+```bash
+VITE_API_BASE_URL=/api/v1 npx pnpm@10 build
+node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 8200   # prints the address
+```
+
+- `--api` is the backend's port. Leave it out if the change doesn't need one. Without a frontend, use only `--api`.
+- Ports 8000 and 8001 belong to OpenHands there. Run the backend on 8200 or above, start it with `setsid nohup ... &`, and leave it and its database running for the sandbox.
+- For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them.
+- You can't open the address yourself: the network rules block it, and it needs the owner's login. Open the port that the script prints instead, such as `http://localhost:8101`, and use the change there.
+- Run it again after every push that changes the app. The address stays the same.
+- There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
+
+If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
+
 ## 5. Finish the pull request
 
 Upload the images. They go on the `pr-media` branch, because GitHub has no command for attaching them:
@@ -122,6 +142,9 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 ```markdown
 ## What changed
 <two or three plain sentences: what is different for the user, and why>
+
+## Try it
+<the sandbox's address, and what to click or call there> or "No sandbox: <the reason>"
 
 ## See it
 <demo.gif>
@@ -160,4 +183,5 @@ Then tell the owner it is ready, with the link. **Never merge it yourself, and n
 | "Extra tests do no harm" | The owner reads each one. Merge or delete them |
 | "It's a small change" | Then each step takes a minute |
 | "The app won't start here" | Try the commands above. If it still fails, put the error under **Not checked** |
+| "The GIF already shows it" | The owner wants to try it. Start the sandbox |
 | "I'll say the interface is untested" | Only after you tried and can say what stopped you |
