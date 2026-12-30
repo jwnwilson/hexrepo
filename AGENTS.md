@@ -21,6 +21,7 @@ Skills are instructions for one kind of work, in [.agents/skills](.agents/skills
 | Decide where code goes, or work in `libs`, `projects`, `templates`, `tools`, `infra` or CI | [hexrepo-architecture](.agents/skills/hexrepo-architecture/SKILL.md) |
 | Work in `projects/openhands` or `projects/pi_roam`, or on those servers | [openhands](.agents/skills/openhands/SKILL.md) |
 | Work in `projects/raspberry_kube`, or use `kubectl`, manifests or anything on the home cluster | [k3s](.agents/skills/k3s/SKILL.md) |
+| Are asked by the owner to improve the skills from recent work | [improve-skills](.agents/skills/improve-skills/SKILL.md) |
 
 Several can apply. A change to OpenHands on the cluster needs `code-workflow`, `openhands` and `k3s`.
 
