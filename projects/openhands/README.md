@@ -231,7 +231,7 @@ Do this once the cluster has worked well for a while. Nothing on the cluster nee
 3. Run `make destroy`. It deletes the server, its backups and its DNS record, and stops the billing.
 4. Delete the `HCLOUD_TOKEN` in the Hetzner console, and the server's callback URL in Auth0. Keep the Auth0 application and the GitHub App, because the cluster uses them.
 
-Keep `.env.host` and `github-app.pem`. `make k3s-setup` and `make k3s-deploy` read them.
+Keep `.env.host`, `github-app.pem` and `infra/tf/terraform.tfstate`. The `make k3s-` commands read them. The last one shows that the server is gone.
 
 You lose the fallback for when your home broadband, the tunnel or the node is down. `make up` creates a new server if you need one.
 
