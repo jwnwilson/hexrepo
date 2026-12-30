@@ -55,6 +55,7 @@ jobs:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
     strategy:
+      fail-fast: false
       matrix:
         library: ${{ fromJSON(needs.changes.outputs.test_libs) }}
     runs-on: ubuntu-latest

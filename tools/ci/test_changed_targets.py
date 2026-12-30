@@ -17,6 +17,7 @@ REPO = {
     "projects/aipet_be/pyproject.toml": 'hexrepo-db = { path = "../../libs/db" }',
     "projects/monitor/pyproject.toml": '"hexrepo-log @ file:///${ROOT}/../../libs/log"',
     "projects/fastapi_admin/pyproject.toml": "",
+    "projects/monitor/docker-compose.yml": "dockerfile: infra/docker/lambda.Dockerfile",
     "projects/monitor/infra/tf/aws/shared/main.tf": "",
     "projects/openhands/infra/tf/main.tf": "",
     "infra/tf/aws/shared/main.tf": "",
@@ -52,6 +53,12 @@ class FindTargetsTest(unittest.TestCase):
         targets = self.targets("projects/openhands/README.md", "README.md")
 
         self.assertEqual([name for name, found in targets.items() if found], [])
+
+    def test_selects_projects_built_from_a_changed_dockerfile(self) -> None:
+        targets = self.targets("infra/docker/lambda.Dockerfile")
+
+        self.assertEqual(targets["test_projects"], ["projects/monitor"])
+        self.assertEqual(targets["deploy_projects"], ["projects/monitor"])
 
     def test_does_not_confuse_projects_whose_names_start_the_same(self) -> None:
         targets = self.targets("projects/monitor_two/src/main.py")

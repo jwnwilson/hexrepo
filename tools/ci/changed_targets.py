@@ -37,6 +37,8 @@ INVALID_TERRAFORM_ROOTS = (
 LIB_REFERENCE = re.compile(r"\.\./libs/([\w-]+)")
 SIBLING_LIB_REFERENCE = re.compile(r'"\.\./([\w-]+)"')
 
+SHARED_DOCKERFILE = re.compile(r"infra/docker/[\w.-]+")
+
 
 def is_under(path: str, folder: str) -> bool:
     return path.startswith(f"{folder.rstrip('/')}/")
@@ -61,12 +63,21 @@ def all_libs(root: Path, folder: str, seen: frozenset[str] = frozenset()) -> set
     return new.union(*nested)
 
 
+def shared_dockerfiles(root: Path, folder: str) -> set[str]:
+    compose = root / folder / "docker-compose.yml"
+    if not compose.exists():
+        return set()
+    return set(SHARED_DOCKERFILE.findall(compose.read_text()))
+
+
+def is_affected(root: Path, folder: str, changed: list[str]) -> bool:
+    if not shared_dockerfiles(root, folder).isdisjoint(changed):
+        return True
+    return any(has_changes(f, changed) for f in {folder, *all_libs(root, folder)})
+
+
 def affected(root: Path, folders: tuple[str, ...], changed: list[str]) -> list[str]:
-    return [
-        folder
-        for folder in folders
-        if any(has_changes(f, changed) for f in {folder, *all_libs(root, folder)})
-    ]
+    return [folder for folder in folders if is_affected(root, folder, changed)]
 
 
 def terraform_roots(root: Path, changed: list[str]) -> list[str]:

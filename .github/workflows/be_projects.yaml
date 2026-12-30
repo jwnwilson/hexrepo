@@ -8,6 +8,7 @@ on:
     branches: [ main ]
     paths:
       - libs/**
+      - infra/docker/**
       - projects/aipet_be/**
       - projects/fastapi_admin/**
       - projects/monitor/**
@@ -19,6 +20,7 @@ on:
     branches: [ main ]
     paths:
       - libs/**
+      - infra/docker/**
       - projects/aipet_be/**
       - projects/fastapi_admin/**
       - projects/monitor/**
