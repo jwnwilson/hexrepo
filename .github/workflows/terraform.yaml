@@ -1,0 +1,58 @@
+name: Terraform Validate
+
+# Needs no credentials, so it runs without approval. Plans need them, so they run after merge.
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - infra/tf/**
+      - projects/*/infra/tf/**
+      # Has its own Terraform tests
+      - '!projects/openhands/**'
+      - tools/ci/**
+      - .github/actions/changed_targets/**
+      - .github/workflows/terraform.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      terraform_roots: ${{ steps.targets.outputs.terraform_roots }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+    - id: targets
+      uses: ./.github/actions/changed_targets
+  validate:
+    needs: changes
+    if: needs.changes.outputs.terraform_roots != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.changes.outputs.terraform_roots) }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ matrix.root }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: "^1.3.7"
+        terraform_wrapper: false
+    - name: Validate
+      run: |
+        terraform init -backend=false -input=false
+        terraform validate

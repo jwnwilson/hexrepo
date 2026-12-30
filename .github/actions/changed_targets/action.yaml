@@ -1,0 +1,29 @@
+name: 'Changed targets'
+description: 'Lists what to test, deploy and validate. Check out with fetch-depth: 2 first'
+outputs:
+  test_projects:
+    description: 'Projects to test, as a JSON list'
+    value: ${{ steps.find.outputs.test_projects }}
+  deploy_projects:
+    description: 'Projects to deploy, as a JSON list'
+    value: ${{ steps.find.outputs.deploy_projects }}
+  test_libs:
+    description: 'Libraries to test, as a JSON list'
+    value: ${{ steps.find.outputs.test_libs }}
+  changed_libs:
+    description: 'Libraries that changed, as a JSON list'
+    value: ${{ steps.find.outputs.changed_libs }}
+  terraform_roots:
+    description: 'Terraform folders to validate, as a JSON list'
+    value: ${{ steps.find.outputs.terraform_roots }}
+runs:
+  using: "composite"
+  steps:
+    - name: Test the change detection
+      shell: bash
+      run: python3 -m unittest discover -s tools/ci
+    # HEAD^1 is the target branch in a pull request, and the commit before on main
+    - id: find
+      name: Find changed targets
+      shell: bash
+      run: python3 tools/ci/changed_targets.py HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"

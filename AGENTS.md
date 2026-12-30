@@ -57,6 +57,12 @@ kubectl apply --dry-run=server -f <file>
 
 If `kubectl` asks for credentials, the Rancher token has expired. The owner has to renew it: see [raspberry_kube](projects/raspberry_kube/README.md), which also covers adding nodes and pausing Temporal.
 
+## Checks on pull requests
+
+- Every workflow except the secret scan runs only when files it covers change. For backend projects, libraries and Terraform, `tools/ci/changed_targets.py` then picks which ones to test.
+- Jobs that use AWS or other secrets need the `production` environment, which waits for the owner's approval. Limit them to `main`, so a pull request never waits.
+- To add a backend project, add it to `PROJECTS` in `tools/ci/changed_targets.py` and to `paths` in `be_projects.yaml`.
+
 ## OpenHands
 
 [OpenHands](https://github.com/OpenHands/OpenHands) runs coding agents in a browser. Everything about it is in [projects/openhands](projects/openhands), and its [README](projects/openhands/README.md) has the full setup steps.
