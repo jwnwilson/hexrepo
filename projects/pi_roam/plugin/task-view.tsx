@@ -130,12 +130,12 @@ function Words({ task, draft, setDraft, isBusy, calls, run }: PartProps) {
 					onValueChange={(text) => type({ text })}
 				/>
 			</Field.Root>
-			{task.text === null && <Text className={styles.quiet}>{t("partOnly")}</Text>}
+			{task.text === null && <Text className={styles.quiet}>{t("notEditable")}</Text>}
 			{isConflict && (
 				<section className={styles.conflict} aria-label={t("newVersion")}>
 					<Text role="alert">{t("conflict")}</Text>
 					<Text className={styles.quiet}>{t("newVersion")}</Text>
-					<Text className={styles.words}>{`${task.title}\n\n${task.text ?? t("partOnly")}`}</Text>
+					<Text className={styles.words}>{`${task.title}\n\n${task.text ?? t("notEditable")}`}</Text>
 					<div className={styles.facts}>
 						<Button onClick={() => setDraft((last) => ({ ...last, base }))}>{t("useMine")}</Button>
 						<Button hierarchy="secondary" onClick={() => setDraft(withoutEdit)}>

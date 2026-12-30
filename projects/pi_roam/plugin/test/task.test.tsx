@@ -190,12 +190,12 @@ it("cannot reply when replying is closed", async () => {
 	page.screen.getByText("Replies are closed.");
 });
 
-it("cannot edit text that Notion only gave part of", async () => {
+it("cannot edit text that the rules don't give it", async () => {
 	const page = await componentPage({ as: "owner" });
 	show(page, standIn({ read: () => task({ text: null }) }));
 
 	assert.equal((await box(page, "Description")).readOnly, true);
-	page.screen.getByText("Notion only gave part of this text. Edit it in Notion.");
+	page.screen.getByText("This text can't be edited here. Edit it in Notion.");
 });
 
 it("a deleted task keeps my text", async () => {

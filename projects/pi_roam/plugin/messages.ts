@@ -14,7 +14,7 @@ export const messages = tasksPlugin.messages({
 		title: "Title",
 		status: "Status",
 		description: "Description",
-		partOnly: "Notion only gave part of this text. Edit it in Notion.",
+		notEditable: "This text can't be edited here. Edit it in Notion.",
 		save: "Save",
 		pullRequest: "Pull request",
 		session: "Session",

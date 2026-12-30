@@ -29,7 +29,7 @@ const TaskDetail = obj({
 	status: str(),
 	/** What the status may be changed to, and the one it has. */
 	statuses: arr(str()),
-	/** Null if Notion only gave part of it. */
+	/** Null if the board can't edit it. */
 	text: nullable(str()),
 	/** Changes with the title, text and status. */
 	version: str(),

@@ -222,6 +222,31 @@ def test_does_not_replace_a_text_it_only_saw_part_of() -> None:
     assert notion.writes == []
 
 
+def test_a_text_with_a_file_in_notion_stays_as_it_is() -> None:
+    # Its address changes each time, and would stop working if it was written back
+    notion = FakeNotion()
+    page_id = notion.add(1, "Backlog")
+    notion.texts[page_id] = "![](https://files.example/a.png?X-Amz-Signature=1)"
+    task = opened(notion, page_id)
+    notion.texts[page_id] = "![](https://files.example/a.png?X-Amz-Signature=2)"
+    save = {"do": "save", "id": page_id, "version": task["version"]}
+
+    assert task["text"] is None
+    assert ask(notion, **save, text="Mine")["error"] == "invalid"
+    assert ask(notion, **save, title="Mine")["ok"]["title"] == "Mine"
+
+
+def test_a_task_deleted_while_saving_is_gone() -> None:
+    notion = FakeNotion()
+    page_id = notion.add(1, "Backlog")
+    version = opened(notion, page_id)["version"]
+    notion.fail("PATCH", "/markdown", 404)
+
+    answer = ask(notion, do="save", id=page_id, version=version, text="x")
+
+    assert answer["error"] == "gone"
+
+
 def test_a_text_notion_refuses_is_not_an_outage() -> None:
     notion = FakeNotion()
     page_id = notion.add(1, "Backlog")

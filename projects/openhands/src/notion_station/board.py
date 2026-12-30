@@ -30,6 +30,7 @@ COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
     ("Backlog", (Status.BACKLOG,), Status.BACKLOG),
     ("Done", (Status.DONE,), Status.DONE),
 )
+SIGNED_FILE = "X-Amz-"  # In the address of a file that Notion stores
 SOON = "The agent carries on within a minute, unless it's busy or tasks are paused."
 REPLY_HINTS: dict[str, str] = {
     Status.BLOCKED: SOON,
@@ -60,7 +61,7 @@ class TextRefused(Exception):
 
 @dataclass(frozen=True)
 class Opened:
-    """A task with its text, or None if Notion only gave part of it."""
+    """A task with its text, or None if the board can't edit that."""
 
     page: Page
     text: str | None
@@ -220,9 +221,16 @@ def _note(page: Page, now: datetime) -> str:
     return page.status or "No status"
 
 
+def _read(board: Board, page_id: str) -> str | None:
+    """The text, unless it holds a file that Notion stores. The file's address changes
+    each time, and would soon stop working if the board wrote it back."""
+    text = board.read(page_id)
+    return None if text is None or SIGNED_FILE in text else text
+
+
 def _open(board: Board, page_id: str) -> Opened:
     page = board.page(page_id)
-    return Opened(page, board.read(page_id))
+    return Opened(page, _read(board, page_id))
 
 
 def _show(board: Board, opened: Opened) -> Json:
@@ -277,12 +285,12 @@ def _save(board: Board, request: dict[str, Any]) -> Json:
 
 def _replace_text(board: Board, old: Opened, text: str) -> str | None:
     if old.text is None:
-        raise Invalid("Notion only gave part of this text. Edit it in Notion.")
+        raise Invalid("This text can't be edited here. Edit it in Notion.")
     try:
         board.replace_text(old.page.page_id, text)
     except BadRequest:
         raise TextRefused from None
-    return board.read(old.page.page_id)  # Notion may write it differently
+    return _read(board, old.page.page_id)  # Notion may write it differently
 
 
 def _move(board: Board, request: dict[str, Any]) -> Json:
@@ -290,7 +298,7 @@ def _move(board: Board, request: dict[str, Any]) -> Json:
     expected = _words(request, "from", 0, MAX_TITLE)
     page = board.page(page_id)
     if page.status != expected:
-        raise Changed(_show(board, Opened(page, board.read(page_id))))
+        raise Changed(_show(board, Opened(page, _read(board, page_id))))
     board.edit(page_id, status=status)
     return {}
 
