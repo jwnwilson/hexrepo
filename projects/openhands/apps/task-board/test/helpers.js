@@ -1,0 +1,130 @@
+import { mock } from "node:test";
+import { JSDOM } from "jsdom";
+
+import { activate } from "../extension.js";
+
+export const HOME = "/extensions/task-board/board";
+const card = (id, title, status, note = "") => ({ id, title, status, note });
+
+export const LIST = {
+  isOn: true,
+  notice: "",
+  columns: [
+    { title: "Needs you", drop: null, cards: [card("t1", "Date format", "Blocked", "Question")] },
+    { title: "In Progress", drop: null, cards: [] },
+    { title: "To Do", drop: "To Do", cards: [] },
+    { title: "Backlog", drop: "Backlog", cards: [card("t2", "<img src=x onerror=alert(1)>", "Backlog")] },
+    { title: "Done", drop: "Done", cards: [] },
+  ],
+};
+export const TASK = {
+  id: "t1",
+  title: "Date format",
+  status: "Blocked",
+  statuses: ["Blocked", "Backlog", "To Do", "In Review", "Done"],
+  text: "Pick one",
+  version: "v1",
+  pullRequest: "https://github.com/o/r/pull/7",
+  conversation: null,
+  messages: [
+    {
+      id: "c1",
+      author: "Agent",
+      writtenAt: "2027-01-05T09:00:00+00:00",
+      parts: [{ text: "<script>A or B?</script> ", link: null }, { text: "docs", link: "https://example.com/" }],
+    },
+  ],
+  reply: { isOpen: true, hint: "The agent carries on within a minute." },
+};
+export const DOWN = { error: "unavailable", message: "Notion can't be reached. Try again." };
+
+/** Lets finished requests reach the page. */
+export async function settle() {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+export async function pass(ms) {
+  mock.timers.tick(ms);
+  await settle();
+}
+
+/** OpenHands with the App on, and a server that answers with what `answers` says for each kind of request. */
+export function start() {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const { window } = new JSDOM("<main></main>", { url: `https://openhands.test${HOME}`, pretendToBeVisual: true });
+  Object.defineProperty(globalThis, "document", { value: window.document, configurable: true, writable: true });
+  const world = {
+    window,
+    asked: [],
+    visited: [],
+    answers: { list: { ok: LIST }, read: { ok: TASK }, move: { ok: {} }, save: { ok: TASK }, reply: { ok: TASK } },
+    of: (kind) => world.asked.filter((request) => request.do === kind),
+  };
+  globalThis.fetch = async (url, { method, headers, body }) => {
+    const request = JSON.parse(body);
+    world.asked.push(request);
+    world.sentTo = { url, method, type: headers["Content-Type"] };
+    const answer = await world.answers[request.do];
+    if (answer instanceof Error) throw answer;
+    if (answer instanceof Response) return answer;
+    return new Response(JSON.stringify(answer));
+  };
+  const pages = new Map();
+  const turnOff = activate({
+    apiVersion: "1",
+    registerPage(id, mount) {
+      pages.set(id, mount);
+      return () => pages.delete(id);
+    },
+  });
+  let close = null;
+  world.pages = pages;
+  world.leave = () => {
+    close?.();
+    close = null;
+  };
+  /** As OpenHands does it: every address gets a new mount in an empty container. */
+  world.open = async (path = "") => {
+    world.leave();
+    const container = window.document.querySelector("main");
+    container.replaceChildren();
+    close = pages.get("board")({ container, path, navigate: (to) => world.visited.push(to) });
+    await settle();
+  };
+  world.stop = () => {
+    world.leave();
+    turnOff();
+    mock.timers.reset();
+  };
+  world.find = (selector) => window.document.querySelector(selector);
+  world.all = (selector) => [...window.document.querySelectorAll(selector)];
+  world.text = () => window.document.querySelector("main").textContent;
+  world.button = (name) => world.all("button").find((button) => button.textContent === name);
+  world.field = (name) => {
+    const label = world.all("label").find(({ textContent }) => textContent === name);
+    return window.document.getElementById(label.htmlFor);
+  };
+  world.type = (name, value) => {
+    const field = world.field(name);
+    field.value = value;
+    field.dispatchEvent(new window.Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+  };
+  world.click = async (name) => {
+    world.button(name).click();
+    await settle();
+  };
+  world.hide = (isHidden) => {
+    Object.defineProperty(window.document, "hidden", { value: isHidden, configurable: true });
+    window.document.dispatchEvent(new window.Event("visibilitychange"));
+  };
+  return world;
+}
+
+/** An answer that arrives when the test says so. */
+export function later() {
+  let answer;
+  const promise = new Promise((resolve) => {
+    answer = resolve;
+  });
+  return { promise, answer };
+}

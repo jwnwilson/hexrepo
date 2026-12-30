@@ -276,7 +276,19 @@ To look at one commit at a time, use the **Commits** tab. That is part of OpenHa
 
 To turn the App off, use **Customize > Apps**. The next deploy turns it on again.
 
-Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. If something is missing, the chat itself still works.
+Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. Open **Agent tasks** too. If something is missing, the chat itself still works.
+
+## Task board
+
+**Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. It runs only on the home cluster, and needs [the Notion settings](#8-start-tasks-from-notion-optional).
+
+- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task and change its status. A task in **To Do** is picked up by an agent.
+- **Edit a task or reply to the agent:** click it. Your reply also appears as a comment in Notion.
+- Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
+- It can't approve or merge a pull request. Use the link in the task.
+- It uses OpenHands' own login, so a misbehaving agent could use it to change tasks or reply as you.
+
+It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`.
 
 ## Weekly skills review
 
@@ -341,19 +353,23 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
 | An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
+| **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |
+| **Agent tasks** is missing from the menu | Turn on the App in **Customize > Apps**, or deploy again |
+| The task board can't be reached | Run `make k3s-status` and look for the `board` pod |
 
 ## Where things are
 
 | Path | Purpose |
 |---|---|
 | `apps/chat-extras` | Images, suggested replies and the **Changes** tab |
+| `apps/task-board` | The task board's page. On the cluster only |
 | `infra/agent` | What Claude is told about replying in OpenHands |
 | `infra/tf` | Server, firewall and DNS record |
 | `infra/host` | Accounts, packages and services on the server |
 | `infra/edge` | HTTPS and login |
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
-| `src/harness` | Settings check, GitHub token job, agent choice, App installer and weekly skills review |
+| `src/harness` | Settings check, GitHub token job, agent choice, Apps installer and weekly skills review |
 | `src/notion_station` | Takes tasks from Notion to a merged pull request. [Pi Roam](../pi_roam/README.md) uses it too |
-| `src/task_board` | Answers the task board's page. Runs only on the cluster, in a pod of its own, because it holds the Notion token. The page itself isn't built yet |
+| `src/task_board` | Answers the task board's page. Runs only on the cluster, in a pod of its own, because it holds the Notion token. |
 | `scripts` | What the `make` commands run |

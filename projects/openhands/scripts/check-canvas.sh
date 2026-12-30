@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks that a release of OpenHands still has what our App relies on.
+# Checks that a release of OpenHands still has what our Apps rely on.
 set -euo pipefail
 
 version=${1:-}
@@ -31,6 +31,7 @@ check "message box" 'interactive-chat-box'
 # Its name is built from who sent the message
 check "agent messages" '\$\{[A-Za-z_$]+\}-message'
 check "Replies tab" 'registerConversationPanel'
+check "task board page" 'registerPage'
 check "following a conversation" 'watch needs a listener'
 check "image access" '/api/auth/workspace-session'
 check "changed files" '/api/git/changes'
