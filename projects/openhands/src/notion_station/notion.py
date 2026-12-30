@@ -1,9 +1,11 @@
 """Reads tasks from the Notion board and reports back on them."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
+from itertools import islice
 from typing import Any
 from uuid import UUID
 
@@ -22,6 +24,7 @@ OWNER_NAME = "Owner (board)"  # On what the owner writes in our own task board
 STATUS = "Status"
 PULL_REQUEST = "Pull request"
 CONVERSATION = "Conversation"
+MAX_DONE = 10  # The latest ones are enough for a task board
 COLUMN_TYPES = {STATUS: "status", PULL_REQUEST: "url", CONVERSATION: "url"}
 
 
@@ -42,6 +45,32 @@ class PageGone(ServiceError):
     """Someone deleted or archived the task."""
 
 
+@dataclass(frozen=True)
+class Page:
+    """A task as its owner sees it. Links are None unless they are safe to open."""
+
+    page_id: str
+    title: str
+    status: str
+    edited_at: datetime
+    pull_request: str | None
+    conversation: str | None
+
+
+@dataclass(frozen=True)
+class Part:
+    text: str
+    link: str | None
+
+
+@dataclass(frozen=True)
+class Message:
+    id: str
+    is_ours: bool
+    written_at: datetime
+    parts: tuple[Part, ...]
+
+
 def _plain(rich_text: Any) -> str:
     return "".join(part["plain_text"] for part in rich_text).strip()
 
@@ -56,14 +85,38 @@ def _conversation_id(link: str | None) -> str | None:
     return conversation_id
 
 
+def _title(columns: Any) -> str:
+    title = next(column for column in columns.values() if column["type"] == "title")
+    return _plain(title["title"])
+
+
+def _status(columns: Any) -> str:
+    status = columns[STATUS]["status"]
+    return status["name"] if status else ""
+
+
+def _safe_link(link: str | None) -> str | None:
+    return link if link and link.startswith("https://") else None
+
+
+def _page(page: Any) -> Page:
+    columns = page["properties"]
+    return Page(
+        page_id=page["id"],
+        title=_title(columns),
+        status=_status(columns),
+        edited_at=datetime.fromisoformat(page["last_edited_time"]),
+        pull_request=_safe_link(columns[PULL_REQUEST]["url"]),
+        conversation=_safe_link(columns[CONVERSATION]["url"]),
+    )
+
+
 def _task(page: Any) -> Task:
     columns = page["properties"]
-    title = next(column for column in columns.values() if column["type"] == "title")
-    status = columns[STATUS]["status"]
     return Task(
         page_id=page["id"],
-        title=_plain(title["title"]),
-        status=status["name"] if status else "",
+        title=_title(columns),
+        status=_status(columns),
         edited_at=datetime.fromisoformat(page["last_edited_time"]),
         conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
     )
@@ -105,28 +158,32 @@ class Board:
             cursor = {"start_cursor": found["next_cursor"]}
             found = self._call("GET", path, params=cursor)
 
-    def _open_pages(self) -> Iterator[Any]:
-        query: dict[str, Any] = {
-            "filter": {
-                "and": [
-                    {"property": STATUS, "status": {"does_not_equal": status}}
-                    for status in CLOSED
-                ]
-            },
-            "sorts": [{"timestamp": "created_time", "direction": "ascending"}],
+    def _query(self, rules: Any, sort: str, *columns: str) -> Iterator[Any]:
+        """Latest edit first, or oldest task first."""
+        direction = "descending" if sort == "last_edited_time" else "ascending"
+        query = {
+            "filter": rules,
+            "sorts": [{"timestamp": sort, "direction": direction}],
         }
         # Notion only gives the title unless asked for more
-        columns = {"filter_properties": ["title", STATUS, CONVERSATION]}
+        asked = {"filter_properties": ["title", *columns]}
         cursor: dict[str, str] = {}
         while True:
             body = {**query, **cursor}
-            found = self._call(
-                "POST", f"{self._source}/query", params=columns, json=body
-            )
+            found = self._call("POST", f"{self._source}/query", params=asked, json=body)
             yield from found["results"]
             if not found["has_more"]:
                 return
             cursor = {"start_cursor": found["next_cursor"]}
+
+    def _open_pages(self) -> Iterator[Any]:
+        rules = {
+            "and": [
+                {"property": STATUS, "status": {"does_not_equal": status}}
+                for status in CLOSED
+            ]
+        }
+        return self._query(rules, "created_time", STATUS, CONVERSATION)
 
     def tasks(self) -> tuple[Task, ...]:
         """Open tasks in the view, oldest first. A view only gives page IDs."""
@@ -135,24 +192,62 @@ class Board:
             _task(page) for page in self._open_pages() if page["id"] in in_view
         )
 
+    def pages(self) -> tuple[Page, ...]:
+        """Every task in the view, but only the Done ones edited last."""
+        in_view = frozenset(self._in_view())
+        columns = (STATUS, PULL_REQUEST, CONVERSATION)
+        done = {"property": STATUS, "status": {"equals": Status.DONE}}
+        rest = {"property": STATUS, "status": {"does_not_equal": Status.DONE}}
+        latest = self._query(done, "last_edited_time", *columns)
+        found = (
+            *self._query(rest, "created_time", *columns),
+            *islice((page for page in latest if page["id"] in in_view), MAX_DONE),
+        )
+        return tuple(_page(page) for page in found if page["id"] in in_view)
+
     def task(self, page_id: str) -> Task:
+        return _task(self._get(page_id))
+
+    def page(self, page_id: str) -> Page:
+        if page_id not in self._in_view():
+            raise PageGone("The page is not in the view")
+        return _page(self._get(page_id))
+
+    def _get(self, page_id: str) -> Any:
         try:
             page = self._call("GET", f"/v1/pages/{page_id}")
         except NotFound:
             raise PageGone("The page was deleted") from None
         if _is_deleted(page):
             raise PageGone("The page was deleted")
-        return _task(page)
+        return page
 
     def comments(self, page_id: str) -> tuple[Comment, ...]:
         """Notion leaves out resolved ones."""
+        return tuple(map(self._comment, self._comments(page_id)))
+
+    def messages(self, page_id: str) -> tuple[Message, ...]:
+        """The same comments, with their times and links."""
+        return tuple(
+            Message(
+                id=comment["id"],
+                is_ours=self._comment(comment).is_ours,
+                written_at=datetime.fromisoformat(comment["created_time"]),
+                parts=tuple(
+                    Part(part["plain_text"], _safe_link(part.get("href")))
+                    for part in comment["rich_text"]
+                ),
+            )
+            for comment in self._comments(page_id)
+        )
+
+    def _comments(self, page_id: str) -> Iterator[Any]:
         params = {"block_id": page_id}
-        found: tuple[Comment, ...] = ()
         while True:
             answer = self._call("GET", "/v1/comments", params=params)
-            found = (*found, *map(self._comment, answer["results"]))
+            yield from answer["results"]
             if not answer["has_more"]:
-                return found
+                return
             params = {**params, "start_cursor": answer["next_cursor"]}
 
     def _comment(self, comment: Any) -> Comment:
@@ -187,6 +282,24 @@ class Board:
             STATUS: {"status": {"name": status}},
             **{name: {"url": url} for name, url in links.items() if url},
         }
+        self._change(page_id, properties)
+
+    def edit(
+        self, page_id: str, *, title: str | None = None, status: Status | None = None
+    ) -> None:
+        # "title" is the ID of that column, whatever its name
+        properties: dict[str, Any] = {
+            **({"title": {"title": [{"text": {"content": title}}]}} if title else {}),
+            **({STATUS: {"status": {"name": status}}} if status else {}),
+        }
+        if properties:
+            self._change(page_id, properties)
+
+    def replace_text(self, page_id: str, text: str) -> None:
+        body = {"type": "replace_content", "replace_content": {"new_str": text}}
+        self._call("PATCH", f"/v1/pages/{page_id}/markdown", json=body)
+
+    def _change(self, page_id: str, properties: dict[str, Any]) -> None:
         path = f"/v1/pages/{page_id}"
         try:
             self._call("PATCH", path, json={"properties": properties})
