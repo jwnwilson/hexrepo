@@ -1,9 +1,11 @@
 import os
 import signal
 import subprocess
+import time
 from contextlib import contextmanager
 from typing import Any, List, Optional
 
+import boto3
 import typer
 from hexrepo_cloud.compute import AWSEc2Manager, AWSEcsManager
 from hexrepo_cloud.db import AWSRDSManager
@@ -11,6 +13,9 @@ from hexrepo_cloud.db import AWSRDSManager
 from hextech.config import HexrepoConfig
 
 from ..system import run_system_command
+
+CONNECT_ATTEMPTS = 60
+CONNECT_WAIT_SECONDS = 5
 
 
 def ecs_exec_cli(
@@ -33,6 +38,52 @@ def ecs_exec_cli(
     except Exception as e:
         typer.echo(f"Failed to execute command: {str(e)}")
         raise typer.Abort(f"Failed to execute command: {str(e)}")
+
+
+def find_bastion(compute_manager: AWSEc2Manager, env: str) -> Any:
+    instances = [
+        instance
+        for instance in compute_manager.get_instances(
+            tags={"Type": "bastion", "Environment": env}
+        )
+        # AWS lists a deleted server for about an hour
+        if instance["State"]["Name"] != "terminated"
+    ]
+    if len(instances) != 1:
+        raise RuntimeError(f"Expected one bastion in {env}, found {len(instances)}")
+    return instances[0]
+
+
+def start_bastion(config: HexrepoConfig, env: str) -> None:
+    """Start the bastion, and wait until a tunnel can be opened through it."""
+    compute_manager = AWSEc2Manager(config.cloud_provider_config)
+    instance = find_bastion(compute_manager, env)
+    instance_id: str = instance["InstanceId"]
+    if instance["State"]["Name"] == "stopping":
+        # AWS refuses to start a server that is still stopping
+        waiter = compute_manager.client.get_waiter("instance_stopped")
+        waiter.wait(InstanceIds=[instance_id])
+    compute_manager.start_instances(instance_ids=[instance_id])
+
+    ssm = boto3.client("ssm", region_name=config.cloud_provider_config.AWS_REGION)
+    for _ in range(CONNECT_ATTEMPTS):
+        if ssm.get_connection_status(Target=instance_id)["Status"] == "connected":
+            typer.echo("Bastion is ready")
+            return
+        time.sleep(CONNECT_WAIT_SECONDS)
+    raise RuntimeError("The bastion started but didn't connect in time")
+
+
+def stop_bastion(config: HexrepoConfig, env: str) -> None:
+    compute_manager = AWSEc2Manager(config.cloud_provider_config)
+    instance = find_bastion(compute_manager, env)
+    instance_id: str = instance["InstanceId"]
+    if instance["State"]["Name"] == "pending":
+        # A deploy cancelled just after the start must not leave it running
+        waiter = compute_manager.client.get_waiter("instance_running")
+        waiter.wait(InstanceIds=[instance_id])
+    compute_manager.stop_instances(instance_ids=[instance_id])
+    typer.echo("Bastion is stopping")
 
 
 def bastion_ssh_tunnel(
