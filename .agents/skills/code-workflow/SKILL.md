@@ -119,7 +119,8 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 
 - `--api` is the backend's port. Leave it out if the change doesn't need one. Without a frontend, use only `--api`.
 - Ports 8000 and 8001 belong to OpenHands there. Run the backend on 8200 or above, start it with `setsid nohup ... &`, and leave it and its database running for the sandbox.
-- The script checks that the app answers and that the address asks for a login. You can't sign in, so also open `http://localhost:8101` (the port matches the address: `sandbox-2` is 8102) and use the change there.
+- For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them.
+- You can't open the address yourself: the network rules block it, and it needs the owner's login. Open the port that the script prints instead, such as `http://localhost:8101`, and use the change there.
 - Run it again after every push that changes the app. The address stays the same.
 - There are three addresses. A new sandbox replaces the oldest, and all of them stop when OpenHands restarts.
 

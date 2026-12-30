@@ -112,6 +112,21 @@ test("stops at once if the address answers without a login", async () => {
   await assert.rejects(get("/"));
 });
 
+test("keeps running when the network rules hide its own address", async () => {
+  env.SANDBOX_URLS = "http://127.0.0.1:1/one";
+  const { code, stdout, stderr } = await start("a");
+  assert.equal(code, 0, stderr);
+  assert.match(stdout, /\/one\/\?sandbox=a$/);
+  assert.match(stderr, /normal/);
+  assert.match(await (await get("/")).text(), /app/);
+});
+
+test("stops when the address leads to an error instead of the login", async () => {
+  loginStatus = 500;
+  assert.equal((await start("a")).code, 1);
+  await assert.rejects(get("/"));
+});
+
 test("fails when the backend isn't running", async () => {
   const { code, stderr } = await start("a", "--api", "1");
   assert.equal(code, 1);
