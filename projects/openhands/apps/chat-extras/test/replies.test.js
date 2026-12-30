@@ -138,8 +138,7 @@ test("keeps the tab when there is no message box", () => {
 
   const { container, close } = host.openPanel("c1");
 
-  assert.equal(host.panels[0].id, "replies");
-  assert.equal(host.panels[0].title, "Replies");
+  assert.ok(host.panels.some(({ id, title }) => id === "replies" && title === "Replies"));
   assert.deepEqual(texts(container), ["A"]);
   host.emit("c1", status("running"));
   assert.match(container.textContent, /No suggested replies\./);

@@ -13,6 +13,8 @@ RELEASE = {
     "Replies tab": "registerConversationPanel(e){}",
     "following a conversation": 'Error("watch needs a listener function.")',
     "image access": 'post("/api/auth/workspace-session")',
+    "changed files": "get(`/api/git/changes`)",
+    "file comparison": "get(`/api/git/diff`)",
 }
 NPM = """#!/bin/bash
 [[ "$*" == "pack --silent @openhands/agent-canvas@9.9.9" ]] || exit 1
