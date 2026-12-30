@@ -140,6 +140,30 @@ def test_saving_a_secret_keeps_a_last_line_without_a_newline(project: Path) -> N
     )
 
 
+def test_can_save_a_setting_added_since_the_file_was_made(project: Path) -> None:
+    (project / ".env.host").write_text("GITHUB_REPOSITORIES=hexrepo")
+    (project / ".env.host.example").write_text("NOTION_TOKEN=\n")
+    stand_in(project, "pbpaste", f"printf {'x' * 40}")
+    stand_in(project, "pbcopy", "exit 0")
+
+    result = run(project, "save-setting.sh", "NOTION_TOKEN")
+
+    assert result.returncode == 0, result.stderr
+    assert (project / ".env.host").read_text() == (
+        f"GITHUB_REPOSITORIES=hexrepo\nNOTION_TOKEN={'x' * 40}\n"
+    )
+    assert run(project, "save-setting.sh", "NOTION_TOKN").returncode == 1
+
+
+def test_setup_does_not_ask_for_optional_settings(project: Path) -> None:
+    (project / ".env.host").write_text("ACME_EMAIL=\nNOTION_TOKEN=\n")
+
+    output = run(project, "setup.sh").stdout
+
+    assert "ACME_EMAIL" in output
+    assert "NOTION_TOKEN" not in output
+
+
 def test_a_lost_connection_does_not_count_as_refused(project: Path) -> None:
     stand_in(project, "terraform", "echo 192.0.2.1")
     stand_in(project, "uv", "echo a.example")

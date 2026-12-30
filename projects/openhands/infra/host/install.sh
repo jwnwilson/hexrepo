@@ -59,6 +59,8 @@ install_packages() {
 
 install_secrets() {
   install -d -m 0700 -o root -g root /etc/harness
+  # Left out of the release when Notion is not set up
+  rm -f /etc/harness/notion.env
   install -m 0600 -o root -g root "$RELEASE_DIR"/secrets/* /etc/harness/
   # The login container reads this as its own user. /etc/harness stays closed.
   chmod 0644 /etc/harness/allowed-emails.txt
@@ -99,6 +101,8 @@ start_services() {
   # Recreated each time, so a changed email list always takes effect
   docker compose --env-file /etc/harness/edge.env -f /opt/harness/edge/compose.yaml \
     up -d --quiet-pull --force-recreate --remove-orphans
+  # Takes no new tasks until "make notion-resume"
+  systemctl enable --now notion-station.timer
   # Last, so that a GitHub problem cannot stop the rest from starting
   systemctl start github-token.service
 }

@@ -1,0 +1,25 @@
+[Unit]
+Description=Start Notion tasks and report back on them
+After=network-online.target agent-canvas.service github-token.service
+Wants=network-online.target
+# Without Notion settings there is nothing to do
+ConditionPathExists=/etc/harness/notion.env
+
+[Service]
+Type=oneshot
+# A user of its own. systemd reads the settings as root, so the agent never can
+DynamicUser=yes
+# Only for reading the agent's GitHub token
+SupplementaryGroups=agent
+EnvironmentFile=/etc/harness/notion.env
+EnvironmentFile=/etc/harness/canvas.env
+Environment=PYTHONPATH=/opt/harness/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m notion_station.main
+TimeoutStartSec=5min
+StateDirectory=notion-station
+StateDirectoryMode=0700
+UMask=0077
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=

@@ -44,6 +44,7 @@ else
 fi
 
 while IFS='=' read -r name value || [[ -n "$name" ]]; do
+  [[ "$name" != NOTION_* ]] || continue # Optional
   [[ "$name" =~ ^[A-Z0-9_]+$ && -z "$value" ]] && todo+=("Fill in $name in .env.host")
 done < .env.host
 

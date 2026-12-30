@@ -57,6 +57,8 @@ check "OpenHands still needs its own key" on_server "test \$(curl -s -o /dev/nul
 check "agent has a GitHub token" on_server sudo -u agent test -r /run/harness/github-token
 check "agent has its own Docker" on_server sudo -u agent DOCKER_HOST=unix:///run/user/1100/docker.sock docker info
 check "agent cannot read the server's secrets" agent_cannot "ls /etc/harness"
+check "agent cannot read the Notion service's records" agent_cannot "ls /var/lib/private"
+check "Notion service has not failed" on_server "! systemctl is-failed --quiet notion-station"
 check "agent cannot use root's Docker" agent_cannot "docker -H unix:///var/run/docker.sock ps"
 check "agent cannot become root" agent_cannot "sudo -n true"
 

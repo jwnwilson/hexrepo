@@ -90,6 +90,35 @@ Open `https://<UI_HOST>` and log in with Google. OpenHands connects to this serv
 
 Don't choose **Connect to OpenHands** or **OpenHands Cloud**: that switches the page to their paid service instead of this server.
 
+### 8. Start tasks from Notion (optional)
+
+Set a task to **Ready** and the server starts the agent on it. When a pull request is open, the task gets its link and moves to **Ready for you**. If something goes wrong, it moves to **Blocked** with a comment.
+
+1. In Notion, create a full-page database called **Agent tasks** with these columns:
+
+   | Column | Type | Options |
+   |---|---|---|
+   | Name | Title | |
+   | Status | Status | Draft, Ready, Building, Ready for you, Blocked, Done |
+   | Pull request | URL | |
+   | Conversation | URL | |
+
+2. Make **Draft** the default status, so a new task never starts by itself.
+3. Create an internal connection in the [Notion developer portal](https://www.notion.so/profile/integrations). Allow it to read and update content, and to read and insert comments. It needs no user information.
+4. Give the connection access to **Agent tasks** and nothing else.
+5. Copy its token, then run `make secret NAME=NOTION_TOKEN`.
+6. Open the database as a full page. Copy the 32 characters before `?v=` in its address, then run `make secret NAME=NOTION_DATABASE_ID`.
+7. Run `make deploy`, then `make notion-check`. It tests the connections and lists the Ready tasks, but changes nothing.
+8. Run `make notion-resume` to let it start tasks.
+
+It runs one task at a time, up to three a day (UTC) and 45 minutes each. Tasks go to the first repository in `GITHUB_REPOSITORIES`. To try a Blocked task again, update its page and set it to Ready. It continues on the same branch.
+
+**Before you turn it on:**
+
+- Keep the board private. Anyone who can edit it can tell the agent what to do.
+- Don't put secrets in tasks. They can end up in a public pull request.
+- Anthropic [prefers an API key](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account) over a Claude plan for third-party tools, and its [consumer terms](https://www.anthropic.com/legal/consumer-terms) limit automated use of a plan. Check which one you should use.
+
 ## Tear down and rebuild
 
 ```bash
@@ -153,6 +182,8 @@ What to know:
 | `make deploy` | Install or update everything on the server |
 | `make verify` | Check the login, open ports and the agent's limits |
 | `make claude-login`, `make claude-status` | Sign in to Claude on the server, or check the login |
+| `make notion-check` | Test the Notion connection and list the Ready tasks |
+| `make notion-resume`, `make notion-pause` | Start or stop taking tasks from Notion |
 | `make status`, `make logs`, `make ssh` | Look at the running server |
 | `make destroy` | Delete everything `make up` created |
 | `make test`, `make lint` | Check this code. Needs no accounts |
@@ -167,6 +198,7 @@ To change `UI_HOST`, update the callback URL in Auth0 and run `make apply` first
 - OpenHands runs as `agent`, which has no root access and its own rootless Docker.
 - Login secrets and the GitHub App's key are in `/etc/harness`, which only root can read.
 - The agent gets a GitHub token that lasts an hour and only covers `GITHUB_REPOSITORIES`. A root job renews it every 30 minutes.
+- The Notion token is in `/etc/harness` too. The service that uses it has its own user, and the agent can't read its files.
 - The server has no AWS credentials. Terraform uses your own AWS login, on your computer, to manage one DNS record.
 - The Auth0 login is the only thing between the internet and OpenHands, so turn on two-step verification for the Google account in `ALLOWED_EMAIL`.
 
@@ -182,6 +214,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |
 | Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
 | The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
+| A Notion task stays at Ready | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 
 ## Where things are
@@ -194,4 +227,5 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job and agent choice |
+| `src/notion_station` | Takes tasks from Notion to a pull request |
 | `scripts` | What the `make` commands run |
