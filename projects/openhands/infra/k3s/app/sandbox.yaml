@@ -1,0 +1,259 @@
+# Where a pull request's app can be tried: sandbox-1 to sandbox-3. Each address
+# goes through the Auth0 login to one port of the agent's container, where
+# .agents/skills/code-workflow/scripts/sandbox.mjs serves the app.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox
+spec:
+  selector: {app: canvas}
+  ports:
+    - {name: sandbox-1, port: 8101}
+    - {name: sandbox-2, port: 8102}
+    - {name: sandbox-3, port: 8103}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-login
+spec:
+  selector: {app: sandbox-login}
+  ports:
+    - {name: sandbox-1, port: 4181, targetPort: sandbox-1}
+    - {name: sandbox-2, port: 4182, targetPort: sandbox-2}
+    - {name: sandbox-3, port: 4183, targetPort: sandbox-3}
+---
+# One login per address, because each only passes visitors on to one app.
+# The settings match login.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-login
+spec:
+  selector:
+    matchLabels: {app: sandbox-login}
+  template:
+    metadata:
+      labels: {app: sandbox-login}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: sandbox-1
+          image: oauth2-proxy
+          envFrom: &settings
+            - secretRef: {name: sandbox-login}
+          env:
+            - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4181"}
+            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://sandbox:8101"}
+            - {name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sandbox-1.jwnwilson.co.uk/oauth2/callback"}
+            - &reverse-proxy {name: OAUTH2_PROXY_REVERSE_PROXY, value: "true"}
+            - &trusted {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 10.42.0.0/16}
+            - &provider {name: OAUTH2_PROXY_PROVIDER, value: oidc}
+            - &challenge {name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256}
+            - &emails
+              name: OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE
+              value: /etc/oauth2-proxy/allowed-emails.txt
+            - &verified {name: OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL, value: "false"}
+            # Not the name OpenHands uses, and signed with another secret
+            - &cookie {name: OAUTH2_PROXY_COOKIE_NAME, value: __Host-sandbox}
+            - &secure {name: OAUTH2_PROXY_COOKIE_SECURE, value: "true"}
+            - &samesite {name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax}
+            - &expire {name: OAUTH2_PROXY_COOKIE_EXPIRE, value: 168h}
+            - &routes {name: OAUTH2_PROXY_API_ROUTES, value: ^/api/}
+            # The app doesn't need to know who is visiting
+            - &no-user {name: OAUTH2_PROXY_PASS_USER_HEADERS, value: "false"}
+            - &no-basic {name: OAUTH2_PROXY_PASS_BASIC_AUTH, value: "false"}
+          ports:
+            - {name: sandbox-1, containerPort: 4181}
+          readinessProbe:
+            httpGet: {path: /ping, port: sandbox-1}
+          livenessProbe:
+            httpGet: {path: /ping, port: sandbox-1}
+            periodSeconds: 30
+          securityContext: &locked
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources: &small
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          volumeMounts: &allowed
+            - {name: emails, mountPath: /etc/oauth2-proxy, readOnly: true}
+        - name: sandbox-2
+          image: oauth2-proxy
+          envFrom: *settings
+          env:
+            - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4182"}
+            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://sandbox:8102"}
+            - {name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sandbox-2.jwnwilson.co.uk/oauth2/callback"}
+            - *reverse-proxy
+            - *trusted
+            - *provider
+            - *challenge
+            - *emails
+            - *verified
+            - *cookie
+            - *secure
+            - *samesite
+            - *expire
+            - *routes
+            - *no-user
+            - *no-basic
+          ports:
+            - {name: sandbox-2, containerPort: 4182}
+          readinessProbe:
+            httpGet: {path: /ping, port: sandbox-2}
+          livenessProbe:
+            httpGet: {path: /ping, port: sandbox-2}
+            periodSeconds: 30
+          securityContext: *locked
+          resources: *small
+          volumeMounts: *allowed
+        - name: sandbox-3
+          image: oauth2-proxy
+          envFrom: *settings
+          env:
+            - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4183"}
+            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://sandbox:8103"}
+            - {name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sandbox-3.jwnwilson.co.uk/oauth2/callback"}
+            - *reverse-proxy
+            - *trusted
+            - *provider
+            - *challenge
+            - *emails
+            - *verified
+            - *cookie
+            - *secure
+            - *samesite
+            - *expire
+            - *routes
+            - *no-user
+            - *no-basic
+          ports:
+            - {name: sandbox-3, containerPort: 4183}
+          readinessProbe:
+            httpGet: {path: /ping, port: sandbox-3}
+          livenessProbe:
+            httpGet: {path: /ping, port: sandbox-3}
+            periodSeconds: 30
+          securityContext: *locked
+          resources: *small
+          volumeMounts: *allowed
+      volumes:
+        - name: emails
+          secret: {secretName: login-emails}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sandbox
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: 50m
+    # The login's cookies don't fit in the default 4k
+    nginx.ingress.kubernetes.io/proxy-buffer-size: 16k
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - sandbox-1.jwnwilson.co.uk
+        - sandbox-2.jwnwilson.co.uk
+        - sandbox-3.jwnwilson.co.uk
+      secretName: sandbox-tls
+  rules:
+    - host: sandbox-1.jwnwilson.co.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sandbox-login
+                port: {number: 4181}
+    - host: sandbox-2.jwnwilson.co.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sandbox-login
+                port: {number: 4182}
+    - host: sandbox-3.jwnwilson.co.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sandbox-login
+                port: {number: 4183}
+---
+# Adds to the canvas policy, which only lets the OpenHands login in
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox
+spec:
+  podSelector:
+    matchLabels: {app: canvas}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: sandbox-login}
+      ports:
+        - {port: 8101, protocol: TCP}
+        - {port: 8102, protocol: TCP}
+        - {port: 8103, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-login
+spec:
+  podSelector:
+    matchLabels: {app: sandbox-login}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: default}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: ingress-nginx}
+      ports:
+        - {port: 4181, protocol: TCP}
+        - {port: 4182, protocol: TCP}
+        - {port: 4183, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - podSelector:
+            matchLabels: {app: canvas}
+      ports:
+        - {port: 8101, protocol: TCP}
+        - {port: 8102, protocol: TCP}
+        - {port: 8103, protocol: TCP}
+    # Auth0
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - {port: 443, protocol: TCP}

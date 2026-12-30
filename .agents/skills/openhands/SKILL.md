@@ -34,7 +34,7 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 |---|---|
 | `guard` | Runs first. Holds the pod back until the network block works |
 | `kubectl` | Runs second. Downloads `kubectl` for the agent, and checks it |
-| `canvas` | OpenHands, and the agent itself |
+| `canvas` | OpenHands, the agent itself, and the sandboxes it starts on ports 8101 to 8103 |
 | `docker` | Rootless Docker for the agent's builds and tests |
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
 | `notion-station` | Holds the Notion token, and starts tasks from Notion when switched on |
@@ -48,6 +48,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - That account only reads, and never secrets or `pi-roam`. What it may do is in `projects/raspberry_kube/infra/agent-access`, and `tests/test_agent_access.py` checks it.
 - The GitHub App's key, the Notion settings and the login secrets are never mounted in `canvas` or `docker`.
 - The network policies block the home network and other pods. The one exception is the Kubernetes API's own port.
+- The sandboxes' login (`sandbox.yaml`) reaches only ports 8101 to 8103, never OpenHands, and has its own cookie secret.
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
 - Images are pinned by version and digest.
 - The agent can't approve or merge its own pull requests. The Notion service merges one only after the owner approved that exact commit on GitHub.
