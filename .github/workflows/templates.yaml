@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Each run on main gets its own group, so a deploy is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test_templates:
     strategy:
@@ -38,4 +43,3 @@ jobs:
         git submodule update --init --recursive
         make lint
         make test
-  

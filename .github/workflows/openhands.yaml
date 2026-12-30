@@ -1,14 +1,25 @@
 name: OpenHands Harness Test
 
-# Runs for every pull request, because it guards all workflow files
+# Also runs when .github changes, because it checks that no workflow leaks secrets
 on:
   push:
     branches: [ main ]
+    paths:
+      - projects/openhands/**
+      - .github/**
   pull_request:
     branches: [ main ]
+    paths:
+      - projects/openhands/**
+      - .github/**
 
 permissions:
   contents: read
+
+concurrency:
+  # Each run on main gets its own group, so a deploy is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:

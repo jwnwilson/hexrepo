@@ -10,6 +10,7 @@ import yaml
 WORKFLOWS_DIR = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 WORKFLOW_PATHS = sorted([*WORKFLOWS_DIR.glob("*.yml"), *WORKFLOWS_DIR.glob("*.yaml")])
 APPROVED_ENVIRONMENT = "production"
+MAIN_ONLY = "github.ref == 'refs/heads/main'"
 # Skips quoted strings, which can contain braces. Context names ignore case.
 SECRET_EXPRESSION = re.compile(r"\$\{\{(?:'[^']*'|[^'}])*?\bsecrets\b", re.IGNORECASE)
 
@@ -48,6 +49,22 @@ def test_secrets_only_reach_jobs_in_production(workflow_path: Path) -> None:
 
     assert not uses_secrets(workflow.get("env", {})), "secrets in workflow-level env"
     assert exposed_jobs == []
+
+
+@pytest.mark.parametrize("workflow_path", WORKFLOW_PATHS, ids=lambda path: path.name)
+def test_pull_requests_never_wait_for_production_approval(workflow_path: Path) -> None:
+    workflow = yaml.safe_load(workflow_path.read_text())
+    # YAML reads the key `on` as true
+    if "pull_request" not in workflow[True]:
+        return
+
+    waiting_jobs = [
+        name
+        for name, job in workflow["jobs"].items()
+        if environment_name(job) and MAIN_ONLY not in job.get("if", "")
+    ]
+
+    assert waiting_jobs == []
 
 
 @pytest.mark.parametrize(

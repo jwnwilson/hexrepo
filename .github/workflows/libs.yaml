@@ -8,10 +8,16 @@ on:
     branches: [ main ]
     paths:
       - libs/**
+      - tools/ci/**
+      - .github/actions/**
+      - .github/workflows/libs.yaml
   pull_request:
     branches: [ main ]
     paths:
       - libs/**
+      - tools/ci/**
+      - .github/actions/**
+      - .github/workflows/libs.yaml
 
 env:
   # Setting an environment variable with the value of a configuration variable
@@ -23,23 +29,36 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  # Each run on main gets its own group, so a deploy is never cancelled
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      test_libs: ${{ steps.targets.outputs.test_libs }}
+      changed_libs: ${{ steps.targets.outputs.changed_libs }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+    - id: targets
+      uses: ./.github/actions/changed_targets
   test_libs:
+    needs: changes
+    if: needs.changes.outputs.test_libs != '[]'
     # LocalStack accepts any value
     env:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
     strategy:
+      fail-fast: false
       matrix:
-        library:
-        - "libs/db"
-        - "libs/cloud"
-        - "libs/log"
-        - "libs/api"
-        - "libs/task"
+        library: ${{ fromJSON(needs.changes.outputs.test_libs) }}
     runs-on: ubuntu-latest
-    outputs:
-      skip: ${{ steps.check_modified.outputs.skip }}
     steps:
     - uses: actions/checkout@v4
       with:
@@ -49,54 +68,36 @@ jobs:
       uses: ./.github/actions/be_venv
       with:
         lock_file: "${{ matrix.library }}/uv.lock"
-    - name: Check Library Modified
-      id: check_modified
-      run: |
-        set +e
-        export LIB=`basename "${{ matrix.library }}"`
-        make check_library_modified LIBRARY=${LIB}
-        if [ $? -ne 0 ]; then
-            echo "Setting skip = false"
-            echo "skip=false" >> $GITHUB_OUTPUT
-        else
-            echo "Setting skip = true"
-            echo "skip=true" >> $GITHUB_OUTPUT
-        fi
     - name: Start LocalStack
-      if: contains(fromJSON('["libs/db", "libs/task", "libs/cloud"]'), matrix.library) && steps.check_modified.outputs.skip == 'false'
-      uses: LocalStack/setup-localstack@v0.2.2
-      with:
-        # Newer images need a LocalStack account
-        image-tag: '4.12'
-        install-awslocal: 'true'
+      if: contains(fromJSON('["libs/db", "libs/task", "libs/cloud"]'), matrix.library)
+      # Runs the image directly, because LocalStack's own action needs a paid account
+      run: |
+        docker run -d --name localstack -p 127.0.0.1:4566:4566 localstack/localstack:4.12
+        timeout 60 sh -c 'until curl -fs http://127.0.0.1:4566/_localstack/health; do sleep 1; done' \
+          || { docker logs localstack; exit 1; }
     # Keeps the storage test away from the real bucket, which holds Terraform state
     - name: Setup Test Bucket
-      if: matrix.library == 'libs/cloud' && steps.check_modified.outputs.skip == 'false'
+      if: matrix.library == 'libs/cloud'
       run: |
-        awslocal s3 mb s3://hexrepo-jwn
+        docker exec localstack awslocal s3 mb s3://hexrepo-jwn
         echo "AWS_ENDPOINT_URL=http://127.0.0.1:4566" >> "$GITHUB_ENV"
     - name: Setup Test DBs
-      if: matrix.library == 'libs/db' && steps.check_modified.outputs.skip == 'false'
+      if: matrix.library == 'libs/db'
       working-directory: ${{ matrix.library }}
       run: |
         docker compose up postgres_db mongodb -d
     - name: Test Library
-      if: steps.check_modified.outputs.skip == 'false'
       working-directory: ${{ matrix.library }}
       run: |
         make lint
         uv run pytest
   check_version_bump:
+    needs: changes
     strategy:
       matrix:
-        library:
-        - "libs/db"
-        - "libs/cloud"
-        - "libs/log"
-        - "libs/api"
-        - "libs/task"
+        library: ${{ fromJSON(needs.changes.outputs.changed_libs) }}
     runs-on: ubuntu-latest
-    if: github.ref != 'refs/heads/main'
+    if: github.ref != 'refs/heads/main' && needs.changes.outputs.changed_libs != '[]'
     steps:
     - uses: actions/checkout@v4
       with:
@@ -112,7 +113,7 @@ jobs:
         make check_library_bump LIBRARY=${LIB}
   deploy_libs:
     environment: production
-    needs: test_libs
+    needs: [ changes, test_libs ]
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -120,16 +121,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        library:
-        - "libs/db"
-        - "libs/cloud"
-        - "libs/log"
-        - "libs/api"
-        - "libs/task"
+        library: ${{ fromJSON(needs.changes.outputs.changed_libs) }}
     runs-on: ubuntu-latest
-    outputs:
-      skip: ${{ steps.check_modified.outputs.skip }}
-    if: github.ref == 'refs/heads/main' && needs.test_libs.result == 'success'
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.changed_libs != '[]'
     steps:
     - uses: actions/checkout@v4
       with:
@@ -139,22 +133,7 @@ jobs:
       uses: ./.github/actions/be_venv
       with:
         lock_file: "${{ matrix.library }}/uv.lock"
-    - name: Check Library Modified
-      id: check_modified
-      run: |
-        set +e
-        export LIB=`basename "${{ matrix.library }}"`
-        make check_library_modified LIBRARY=${LIB}
-        if [ $? -ne 0 ]; then
-            echo "Setting skip = false"
-            echo "skip=false" >> $GITHUB_OUTPUT
-        else
-            echo "Setting skip = true"
-            echo "skip=true" >> $GITHUB_OUTPUT
-        fi
     - name: Deploy Library
-      if: steps.check_modified.outputs.skip == 'false'
       run: |
         export LIB=`basename "${{ matrix.library }}"`
         make deploy_libs_check_modified LIBRARY=${LIB}
-    

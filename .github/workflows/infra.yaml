@@ -3,12 +3,10 @@
 
 name: Shared Infra Test & Deploy
 
+# Every job here uses production credentials and waits for approval.
+# Pull requests are checked by terraform.yaml instead, which needs neither.
 on:
   push:
-    branches: [ main ]
-    paths:
-      - infra/**
-  pull_request:
     branches: [ main ]
     paths:
       - infra/**
