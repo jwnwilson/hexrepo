@@ -10,7 +10,6 @@ import yaml
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / "infra/app"
 OPENHANDS_LOGIN = PROJECT.parent / "openhands/infra/k3s/app/login.yaml"
-OWN_IMAGE = "ghcr.io/jwnwilson/pi-roam:"
 PRIVATE_NETWORKS = {
     "10.0.0.0/8",
     "100.64.0.0/10",
@@ -281,13 +280,9 @@ def test_login_matches_the_openhands_one(manifests: list[Manifest]) -> None:
 
 
 def test_images_are_pinned(manifests: list[Manifest]) -> None:
-    images = {c["image"] for pod in pod_specs(manifests) for c in containers(pod)}
-
-    # deploy.sh refuses ours until its digest is added too. It has none until
-    # GitHub has built it.
-    own = {image for image in images if image.startswith(OWN_IMAGE)}
-    assert len(own) == 1
-    assert all("@sha256:" in image for image in images - own)
+    for pod in pod_specs(manifests):
+        for item in containers(pod):
+            assert "@sha256:" in item["image"], item["name"]
 
 
 def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:

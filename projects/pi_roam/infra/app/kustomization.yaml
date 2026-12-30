@@ -16,7 +16,7 @@ images:
   # prints the digest each time it publishes the image.
   - name: pi-roam
     newName: ghcr.io/jwnwilson/pi-roam
-    newTag: 1.12.0
+    newTag: 1.12.0@sha256:c00c8e68fc64bba3c41e37f3e4357d1df6d6bd976b46a6eedfac5ccec4f3f8db
   # Only for its Python, which runs the GitHub token job as in OpenHands
   - name: agent-canvas
     newName: ghcr.io/openhands/agent-canvas
