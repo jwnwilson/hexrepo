@@ -290,6 +290,7 @@ VERIFY_STAND_INS = {
     "kubectl": """case "$1 $2" in
   "get endpointslices") echo 192.0.2.20; exit ;;
   "get node") echo 192.0.2.10; exit ;;
+  "get deployment") echo deployment.apps/ingress; exit ;;
   "get pod" | "get service") echo 192.0.2.30; exit ;;
 esac
 [[ -z "${EXEC_EXIT:-}" ]] || exit "$EXEC_EXIT"
@@ -330,6 +331,10 @@ def test_verify_says_why_the_agent_was_not_blocked(
     project: Path, open_hosts: str, exec_exit: str, line: str
 ) -> None:
     """A network blip must not look like a hole in the network block."""
+    shared = "raspberry_kube/scripts"
+    shutil.copytree(
+        PROJECT.parent / shared, project.parent / shared, dirs_exist_ok=True
+    )
     for name, script in VERIFY_STAND_INS.items():
         (project / "bin" / name).write_text(f"#!/bin/bash\n{script}\n")
         (project / "bin" / name).chmod(0o755)
