@@ -228,6 +228,12 @@ What to know:
 
 The agent can leave the app it changed running at `https://sandbox-1.jwnwilson.co.uk`, `sandbox-2` or `sandbox-3`, and put the address in the pull request. You log in there with the same account as OpenHands.
 
+If the app then asks for its own login, use the test account. All sandboxes share it, and this shows it:
+
+```bash
+kubectl exec -n openhands canvas-0 -c canvas -- cat /home/openhands/.openhands/sandboxes/test-login
+```
+
 ```
 You -> tunnel -> ingress-nginx -> sandbox-login (Auth0) -> port 8101 to 8103 in canvas-0 -> the app
 ```

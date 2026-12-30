@@ -119,12 +119,27 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 
 - `--api` is the backend's port. Leave it out if the change doesn't need one. Without a frontend, use only `--api`.
 - Ports 8000 and 8001 belong to OpenHands there. Run the backend on 8200 or above, start it with `setsid nohup ... &`, and leave it and its database running for the sandbox.
-- For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them.
+- For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them. Then give the owner an account, because signing up needs an email that is never sent. See below.
 - You can't open the address yourself: the network rules block it, and it needs the owner's login. Open the port that the script prints instead, such as `http://localhost:8101`, and use the change there.
 - Run it again after every push that changes the app. The address stays the same.
 - There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
 
 If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
+
+**Test account.** All sandboxes share one, saved outside the repo. After migrating `aipet_be`, add it to the new database, from that project's folder:
+
+```bash
+F=$SANDBOX_STATE/test-login
+[ -s $F ] || (umask 077; echo "sandbox@example.com $(openssl rand -hex 12)" > $F)
+read -r U P < $F
+DJANGO_SUPERUSER_USERNAME=$U DJANGO_SUPERUSER_EMAIL=$U DJANGO_SUPERUSER_PASSWORD=$P PYTHONPATH=src uv run manage.py createsuperuser --noinput
+```
+
+"That username is already taken" means the account is already there. Sign in with it yourself first. In the pull request, put only the command that shows it to the owner, never the password:
+
+```bash
+kubectl exec -n openhands canvas-0 -c canvas -- cat /home/openhands/.openhands/sandboxes/test-login
+```
 
 ## 5. Finish the pull request
 
@@ -144,7 +159,7 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 <two or three plain sentences: what is different for the user, and why>
 
 ## Try it
-<the sandbox's address, and what to click or call there> or "No sandbox: <the reason>"
+<the sandbox's address, what to click or call there, and the command that shows the test account if the app has its own login> or "No sandbox: <the reason>"
 
 ## See it
 <demo.gif>
