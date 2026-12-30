@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
 
 import { activate } from "../extension.js";
-import { fakeHost, openPage, settle } from "./helpers.js";
+import { fakeHost, openPage, settle, userSays } from "./helpers.js";
 
 const SHOWN = "/api/conversations/c1/workspace/out/a.png";
 const BOTH_REQUESTS = ["GET /api/conversations/c1", "POST /api/auth/workspace-session"];
@@ -10,6 +10,8 @@ const BOTH_REQUESTS = ["GET /api/conversations/c1", "POST /api/auth/workspace-se
 let page;
 let host;
 let stop;
+
+const shownPath = (image) => image.getAttribute("src").split("?")[0];
 
 const addImage = (src, role = "agent") =>
   page.addMessage(role, `<p><img src="${src}"></p>`).querySelector("img");
@@ -35,7 +37,7 @@ test("shows an image from the workspace", async () => {
   allow();
   await settle();
 
-  assert.equal(image.getAttribute("src"), SHOWN);
+  assert.equal(shownPath(image), SHOWN);
 });
 
 test("asks for access once", async () => {
@@ -65,7 +67,7 @@ test("changes an image only once", async () => {
   await settle();
   await settle();
 
-  assert.equal(image.getAttribute("src"), SHOWN);
+  assert.equal(shownPath(image), SHOWN);
 });
 
 test("changes an image the page has set again", async () => {
@@ -75,7 +77,7 @@ test("changes an image the page has set again", async () => {
   image.setAttribute("src", "out/a.png");
   await settle();
 
-  assert.equal(image.getAttribute("src"), SHOWN);
+  assert.equal(shownPath(image), SHOWN);
 });
 
 test("does not change the next conversation's images", async () => {
@@ -90,7 +92,7 @@ test("does not change the next conversation's images", async () => {
   waiting.forEach((resolve) => resolve());
   await settle();
 
-  assert.equal(image.getAttribute("src"), "/api/conversations/c2/workspace/out/a.png");
+  assert.equal(shownPath(image), "/api/conversations/c2/workspace/out/a.png");
 });
 
 test("tries again after a failure, at the next message", async () => {
@@ -107,5 +109,21 @@ test("tries again after a failure, at the next message", async () => {
   page.addMessage("agent", "More");
   await settle();
 
-  assert.equal(image.getAttribute("src"), SHOWN);
+  assert.equal(shownPath(image), SHOWN);
+});
+
+test("loads a file again when a later message shows it", async () => {
+  const first = addImage("out/a.png");
+  const alongside = addImage("out/a.png");
+  await settle();
+  const before = first.getAttribute("src");
+
+  host.emit("c1", userSays("Add a dark version"));
+  const second = addImage("out/a.png");
+  await settle();
+
+  assert.equal(alongside.getAttribute("src"), before);
+  assert.equal(first.getAttribute("src"), before);
+  assert.equal(shownPath(second), SHOWN);
+  assert.notEqual(second.getAttribute("src"), before);
 });

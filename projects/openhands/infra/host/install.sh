@@ -79,8 +79,11 @@ install_code() {
 }
 
 install_agent_instructions() {
-  as_agent mkdir -p /home/agent/.claude
-  install -m 0644 -o agent -g agent "$RELEASE_DIR/infra/agent/CLAUDE.md" /home/agent/.claude/CLAUDE.md
+  # Written as the agent, because root would follow a link the agent left there
+  # shellcheck disable=SC2016 # The agent's shell fills in $HOME
+  as_agent sh -c 'mkdir -p "$HOME/.claude" && cat > "$HOME/.claude/CLAUDE.md"' \
+    < "$RELEASE_DIR/infra/agent/CLAUDE.md" ||
+    echo "Claude's instructions were not installed. Run the deploy again to retry." >&2
 }
 
 install_agent_tools() {
@@ -111,7 +114,7 @@ start_services() {
   systemctl enable --now notion-station.timer
   systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
     -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.canvas_app ||
-    echo "Chat extras were not installed. OpenHands works without them." >&2
+    echo "Chat extras were not installed. Run the deploy again to retry." >&2
   # Last, so that a GitHub problem cannot stop the rest from starting
   systemctl start github-token.service
 }

@@ -298,6 +298,8 @@ def test_reads_the_last_message() -> None:
     [
         ('Done.\n<!-- suggestions: ["Open a PR"] -->\n', "Done."),
         ('<!-- suggestions: ["a"] -->', ""),
+        ('A\n<!-- suggestions: ["a"] -->\nB\n<!-- suggestions: ["b"] -->', "A\nB"),
+        ('Done. <!-- suggestions: ["a"] -->', "Done."),
         ("Kept <!-- a note -->", "Kept <!-- a note -->"),
     ],
 )

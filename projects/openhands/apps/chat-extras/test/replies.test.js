@@ -182,3 +182,43 @@ test("cleans up", async () => {
   assert.deepEqual(host.stopped, ["c1"]);
   assert.equal(host.panels.length, 0);
 });
+
+test("keeps new replies that arrive before sending finishes", async () => {
+  let finish;
+  host.send = () => new Promise((resolve) => (finish = resolve));
+  offer("c1", "A");
+  buttons()[0].click();
+
+  offer("c1", "B");
+  finish();
+  await settle();
+
+  assert.deepEqual(texts(), ["B"]);
+});
+
+test("offers nothing unless the agent is waiting", () => {
+  offer("c1", "A");
+  for (const value of ["starting", "running", "paused", "deleted", "error"]) {
+    host.emit("c1", status(value));
+    assert.deepEqual(texts(), [], value);
+  }
+});
+
+test("shows another conversation's tab as empty", () => {
+  offer("c1", "A");
+
+  assert.deepEqual(texts(host.openPanel("c2").container), []);
+});
+
+test("forgets an old error when a new message arrives", async () => {
+  mock.method(console, "error", () => {});
+  host.send = () => Promise.reject(new Error("offline"));
+  offer("c1", "A");
+  buttons()[0].click();
+  await settle();
+
+  offer("c1", "B");
+
+  assert.deepEqual(texts(), ["B"]);
+  assert.equal(page.chatBox.querySelector('[role="alert"]'), null);
+});

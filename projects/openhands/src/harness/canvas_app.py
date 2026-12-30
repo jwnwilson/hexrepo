@@ -15,7 +15,8 @@ from harness.agent_profile import BASE_URL, TIMEOUT_SECONDS
 NAME = "chat-extras"
 APP_DIR = f"/opt/harness/apps/{NAME}"
 EXTENSIONS = "/api/canvas-extensions"
-ATTEMPTS = 30
+# 5 minutes, as a new server downloads OpenHands when it first starts
+ATTEMPTS = 150
 PAUSE_SECONDS = 2
 # OpenHands answers on its port before the server behind it has started
 STARTING = {502, 503, 504}

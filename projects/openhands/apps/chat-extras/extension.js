@@ -92,12 +92,16 @@ function element(tag, properties = {}, ...children) {
 function followReplies(host, id, onChange) {
   let state = { suggestions: [], status: null, isSending: false, error: null };
   let isStopped = false;
+  // Changes with everything the agent or user does. Starts from the time, so
+  // that it also differs after a reload.
+  let version = Date.now();
   const update = (changes) => {
     state = { ...state, ...changes };
     if (!isStopped) onChange();
   };
 
   const onItem = (item) => {
+    version += 1;
     if (item.type === "status") {
       update({ status: item.status });
     } else if (item.type === "message") {
@@ -129,6 +133,7 @@ function followReplies(host, id, onChange) {
   }
   return {
     id,
+    version: () => version,
     offered: () => (state.status === "idle" ? state : { ...state, suggestions: [] }),
     send,
     stop() {
@@ -140,8 +145,13 @@ function followReplies(host, id, onChange) {
 
 const mayNeedWorkspace = (src) => !/^([a-z][a-z0-9+.-]*:|\/\/|\/api\/|$)/i.test(src);
 
-/** Points images in one conversation's agent messages at its workspace. */
-function followImages(host, id, onReady) {
+/**
+ * Points images in one conversation's agent messages at its workspace.
+ *
+ * The version is part of the address. Without it, the browser would show the
+ * old picture again after the agent replaced a file.
+ */
+function followImages(host, id, getVersion, onReady) {
   let workingDir = null;
   let isAsking = false;
   let isStopped = false;
@@ -177,7 +187,7 @@ function followImages(host, id, onReady) {
     }
     for (const { image, src } of images) {
       const path = workspacePath(src, workingDir);
-      if (path) image.setAttribute("src", imageUrl(id, path));
+      if (path) image.setAttribute("src", `${imageUrl(id, path)}?v=${getVersion()}`);
     }
   };
 
@@ -245,7 +255,7 @@ export function activate(host) {
       replies?.stop();
       images?.stop();
       replies = null;
-      images = id ? followImages(host, id, sync) : null;
+      images = id ? followImages(host, id, () => replies.version(), sync) : null;
       // Draws only once it is assigned: the history arrives while it starts
       if (id) replies = followReplies(host, id, () => replies && draw());
       draw();

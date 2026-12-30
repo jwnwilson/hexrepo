@@ -218,8 +218,8 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 | `make notion-resume`, `make notion-pause` | Start or stop taking tasks from Notion |
 | `make status`, `make logs`, `make ssh` | Look at the running server |
 | `make destroy` | Delete everything `make up` created |
-| `make check-canvas VERSION=...` | Check that a new version of OpenHands still works with our App |
-| `make test`, `make lint` | Check this code. Needs no accounts |
+| `make check-canvas VERSION=...` | Look for the parts our App relies on in a new version of OpenHands |
+| `make test`, `make lint` | Check this code. Needs Node, but no accounts |
 
 Run `make deploy` after changing `.env.host` or anything in `apps`, `infra/agent`, `infra/host`, `infra/edge` or `src`. It restarts OpenHands, which interrupts running conversations.
 

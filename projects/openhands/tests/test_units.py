@@ -1,4 +1,6 @@
+import os
 import re
+import subprocess
 from configparser import RawConfigParser
 from pathlib import Path
 
@@ -127,3 +129,42 @@ def test_a_failed_app_install_does_not_stop_the_server_install() -> None:
     # Restarting OpenHands comes first, because the App is sent to it
     restart = install.index("systemctl restart agent-canvas.service")
     assert restart < install.index("harness.canvas_app")
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_only_the_agent_writes_in_its_own_folder(tmp_path: Path, blocked: bool) -> None:
+    """Root would follow a link the agent left there."""
+    install = (HOST_DIR / "install.sh").read_text()
+    function = re.search(
+        r"^install_agent_instructions\(\) \{.*?^\}", install, re.MULTILINE | re.DOTALL
+    )
+    assert function
+    if blocked:
+        (tmp_path / ".claude").write_text("in the way")
+    # Fails if anything is written without as_agent
+    script = f"""set -euo pipefail
+    install() {{ exit 9; }}; cp() {{ exit 9; }}
+    as_agent() {{ echo as_agent; env HOME="$AGENT_HOME" "$@"; }}
+    {function[0]}
+    install_agent_instructions
+    """
+
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={
+            **os.environ,
+            "AGENT_HOME": str(tmp_path),
+            "RELEASE_DIR": str(HOST_DIR.parents[1]),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "as_agent" in result.stdout
+    if blocked:
+        assert "instructions were not installed" in result.stderr
+    else:
+        written = (tmp_path / ".claude/CLAUDE.md").read_text()
+        assert written == (HOST_DIR.parent / "agent/CLAUDE.md").read_text()

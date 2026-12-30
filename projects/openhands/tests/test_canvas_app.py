@@ -74,8 +74,8 @@ def test_gives_up_in_the_end(
     status, seen = run(refuse)
 
     assert status == 1
-    assert len(seen) == 30
-    assert pauses == [2] * 29
+    assert len(seen) == 150
+    assert pauses == [2] * 149
     assert "OpenHands is unreachable: ConnectError" in caplog.text
 
 

@@ -9,7 +9,8 @@ from harness.agent_profile import PROFILES
 from notion_station.calls import NotFound, ServiceError, call
 
 # Replies that only the OpenHands chat shows. See infra/agent/CLAUDE.md.
-SUGGESTIONS = re.compile(r"<!-- suggestions: (?:(?!-->).)*-->\s*\Z")
+HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
+SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 CONVERSATIONS = "/api/conversations"
 
 

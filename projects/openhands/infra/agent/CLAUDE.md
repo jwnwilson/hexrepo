@@ -3,7 +3,7 @@
 The user reads your replies in a web chat.
 
 - To show an image, save it in the workspace and write `![short description](path/from/workspace.png)`.
-  Don't commit images made only for the chat.
+  Use a file name without spaces. Don't commit images made only for the chat.
 - When there are useful next steps, end your final reply with one hidden line, after everything else:
 
   <!-- suggestions: ["Open a pull request", "Explain the test"] -->
