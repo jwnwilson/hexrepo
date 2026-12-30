@@ -62,3 +62,20 @@ for (const text of [
     assert.notEqual(prose.textContent.trim(), "");
   });
 }
+
+for (const host of ["openhands.test", "a.openhands.test"]) {
+  test(`loads no picture from ${host}, where the owner is signed in`, async () => {
+    const prose = await drawn(`![x](https://${host}/oauth2/sign_out)`);
+
+    assert.equal(prose.querySelector("img"), null);
+    assert.equal(prose.querySelector("a").textContent, "x");
+  });
+}
+
+test("a text that can't be drawn shows as it was typed", async (context) => {
+  context.mock.method(console, "warn", () => {});
+  const prose = await drawn(">".repeat(45_000));
+
+  assert.equal(prose.textContent.length, 45_000);
+  assert.ok(world.field("Reply"));
+});

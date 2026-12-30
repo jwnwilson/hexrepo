@@ -13,7 +13,17 @@ const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;
 const decode = (text) => text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (found) => ENTITIES[found]);
 
 export function drawMarkdown(text) {
-  return element("div", { className: "written" }, ...drawAll(new Lexer(OPTIONS).lex(text)));
+  return element("div", { className: "written" }, ...drawOrShow(text));
+}
+
+/** The parser gives up on very deep nesting. Then the text shows as it was typed. */
+function drawOrShow(text) {
+  try {
+    return drawAll(new Lexer(OPTIONS).lex(text));
+  } catch (error) {
+    console.warn("Can't draw this markdown", error);
+    return [element("p", { textContent: text })];
+  }
 }
 
 const drawAll = (tokens = []) => tokens.flatMap(draw);
@@ -69,10 +79,21 @@ function drawLink({ href, tokens }) {
   return [newTab(href, "", ...drawAll(tokens))];
 }
 
+/**
+ * Pictures load by themselves, with the owner's login if they are on one of our own
+ * addresses. One to sign out, for example, would do so each time the task is opened.
+ */
+function isOurs(href) {
+  const { hostname } = document.location;
+  const domain = hostname.split(".").length > 2 ? hostname.slice(hostname.indexOf(".") + 1) : hostname;
+  return `.${new URL(href).hostname}`.endsWith(`.${domain}`);
+}
+
 /** The picture opens in full in a new tab. One that can't be shown leaves a link. */
 function drawImage({ href, text }) {
   const name = decode(text) || "Image";
-  if (!IS_SAFE_IMAGE.test(href)) return [name];
+  if (!IS_SAFE_IMAGE.test(href) || !URL.canParse(href)) return [name];
+  if (isOurs(href)) return [newTab(href, name)];
   const image = element("img", { alt: name, loading: "lazy", referrerPolicy: "no-referrer", src: href });
   const link = newTab(href, image);
   image.addEventListener("error", () => link.replaceChildren(`${name} (the image can't be shown here)`));

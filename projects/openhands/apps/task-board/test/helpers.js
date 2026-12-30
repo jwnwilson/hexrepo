@@ -64,6 +64,9 @@ export function start() {
   window.HTMLDialogElement.prototype.showModal ??= function showModal() {
     this.open = true;
   };
+  window.HTMLDialogElement.prototype.close ??= function close() {
+    this.open = false;
+  };
   Object.defineProperty(globalThis, "document", { value: window.document, configurable: true, writable: true });
   const world = {
     window,

@@ -15,14 +15,14 @@ export function messagesOf() {
   };
 }
 
-function drawMessage({ author, writtenAt, text }) {
+function drawMessage({ author, writtenAt, text, parts = [] }) {
   const time = new Date(writtenAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   const className = author === "You" ? "message mine" : "message";
   return element(
     "article",
     { className },
     element("p", { className: "by" }, element("strong", { textContent: author }), " ", quiet(time)),
-    drawMarkdown(text),
+    drawMarkdown(text ?? parts.map((part) => part.text).join("")), // An older server only has parts
   );
 }
 

@@ -38,7 +38,6 @@ COLUMN_TYPES = {
     STATUS: "status",
     PULL_REQUEST: "url",
     CONVERSATION: "url",
-    ARCHIVED: "checkbox",
 }
 
 
@@ -53,6 +52,10 @@ class Status(StrEnum):
 
 CLOSED = (Status.BACKLOG, Status.DONE)
 WAITING = (Status.BLOCKED, Status.IN_REVIEW)  # For the owner
+
+
+class ViewGone(ServiceError):
+    """The view was deleted, or the connection may not open it."""
 
 
 class PageGone(ServiceError):
@@ -197,7 +200,10 @@ class Board:
         return self._call("GET", self._source)["properties"]
 
     def _in_view(self) -> Iterator[str]:
-        found = self._call("POST", f"{self._view}/queries", json={})
+        try:
+            found = self._call("POST", f"{self._view}/queries", json={})
+        except NotFound:
+            raise ViewGone(f"Notion has no view {self.view_id}") from None
         path = f"{self._view}/queries/{found['id']}"
         while True:
             yield from (row["id"] for row in found["results"])
@@ -264,8 +270,9 @@ class Board:
         mine = (_page(page) for page in found if page["id"] in in_view)
         return tuple(islice(mine, MAX_ARCHIVED))
 
-    @cached_property
+    @property
     def view(self) -> View:
+        """Each time, because the owner can rename it."""
         view = self._call("GET", self._view)
         return View(view.get("name") or "Untitled", safe_link(view.get("url")))
 
@@ -277,7 +284,7 @@ class Board:
             if view["data_source_id"] != self._source_id:
                 return False
             next(other._in_view(), None)  # A chart, for example, can't list tasks
-        except (NotFound, BadRequest):
+        except (NotFound, ViewGone, BadRequest):
             return False
         return True
 

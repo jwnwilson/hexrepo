@@ -61,7 +61,7 @@ export function wordsOf({ kept, setDraft, send }) {
       title.readOnly = isBusy;
       titleHint.textContent = excess(title.value, MAX_TITLE);
       description.draw(task);
-      drawConflict(isClash ? { title: task.title, text: task.text } : null);
+      drawConflict(isClash ? { title: task.title, text: task.text, readOnlyText: task.readOnlyText } : null);
       bar.hidden = changes === null;
       discard.disabled = isBusy;
       saveButton.disabled = changes === null || isClash || isBusy || titleHint.textContent !== "";
@@ -149,6 +149,8 @@ function imageForm(insert) {
 }
 
 function drawClash(newer, kept, setDraft) {
+  // It now holds a file that Notion stores, so the server would refuse ours
+  const isLocked = newer.text === null && kept.draft.text !== undefined;
   const choice = (name, draft) => button(name, () => setDraft(draft(kept.draft)));
   return element(
     "section",
@@ -159,11 +161,12 @@ function drawClash(newer, kept, setDraft) {
     }),
     quiet("The new version:"),
     element("strong", { textContent: newer.title }),
-    drawMarkdown(newer.text ?? ""),
+    drawMarkdown(newer.text ?? newer.readOnlyText ?? ""),
+    ...(isLocked ? [quiet("The new text can only be edited in Notion. Copy yours if you still need it.")] : []),
     element(
       "div",
       { className: "actions" },
-      choice("Use mine", (draft) => ({ ...draft, base: newer })),
+      ...(isLocked ? [] : [choice("Use mine", ({ ...draft }) => ({ ...draft, base: { title: newer.title, text: newer.text } }))]),
       choice("Use the new one", (draft) => {
         kept.isEditing = false;
         return withoutEdit(draft);

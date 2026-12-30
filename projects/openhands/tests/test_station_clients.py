@@ -22,7 +22,6 @@ SCHEMA = {
     },
     "Pull request": {"type": "url", "url": {}},
     "Conversation": {"type": "url", "url": {}},
-    "Archived": {"type": "checkbox", "checkbox": {}},
 }
 
 
@@ -152,7 +151,6 @@ def test_lists_only_the_open_tasks_in_the_view() -> None:
         "and": [
             {"property": "Status", "status": {"does_not_equal": "Backlog"}},
             {"property": "Status", "status": {"does_not_equal": "Done"}},
-            {"property": "Archived", "checkbox": {"equals": False}},
         ]
     }
     assert query["sorts"] == [{"timestamp": "created_time", "direction": "ascending"}]
@@ -310,7 +308,6 @@ def test_names_what_is_wrong_with_the_board() -> None:
     assert "Pull request" in problems
     assert "Conversation" in problems
     assert "In Review" in problems
-    assert "'Archived' with the type checkbox" in problems
     assert "To Do" not in problems
 
 

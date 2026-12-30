@@ -61,3 +61,13 @@ def test_never_guesses_a_view(tmp_path: Path, content: str) -> None:
 def test_says_when_it_cannot_save(tmp_path: Path) -> None:
     with pytest.raises(StateError):
         ViewChoice(tmp_path / "missing", OLD).save(NEW)
+
+
+def test_a_choice_from_before_a_newer_setting_never_comes_back(tmp_path: Path) -> None:
+    ViewChoice(tmp_path, OLD).save(NEW)
+    ViewChoice(tmp_path, OLD).forget_replaced()
+    assert ViewChoice(tmp_path, OLD).view_id() == NEW
+
+    ViewChoice(tmp_path, "other").forget_replaced()
+    assert ViewChoice(tmp_path, OLD).view_id() == OLD
+    ViewChoice(tmp_path, OLD).forget_replaced()  # Nothing is left to forget

@@ -359,3 +359,12 @@ test("changes the Notion view, unless the server refuses it", async () => {
   assert.equal(world.find("dialog"), null);
   assert.match(world.text(), /Notion view: Mine/);
 });
+
+test("offers another view when this one can't be opened", async () => {
+  world.answers.list = { error: "unavailable", message: "Notion can't open this view." };
+  await world.open();
+  await world.click("Change");
+
+  assert.match(world.text(), /Notion can't open this view/);
+  assert.equal(world.field("Link to a Notion view").value, "");
+});

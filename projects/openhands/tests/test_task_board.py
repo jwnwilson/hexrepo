@@ -1,6 +1,7 @@
 """The task board's API, in front of the shared rules in notion_station."""
 
 import asyncio
+import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -11,7 +12,7 @@ import pytest
 from fake_notion import OWNER_NAME, FakeNotion, id_of
 from fastapi.testclient import TestClient
 
-from notion_station.board import NOT_SET_UP, VIEW_UNKNOWN, Json
+from notion_station.board import NOT_SET_UP, VIEW_GONE, VIEW_UNKNOWN, Json
 from notion_station.notion import Board
 from task_board import main
 from task_board.api import BUSY, MAX_BODY, create_app
@@ -273,3 +274,27 @@ def test_never_guesses_a_view(folder: Path) -> None:
     (folder / "view.json").write_text("half of i")
 
     assert ask(folder, do="list")["message"] == VIEW_UNKNOWN
+
+
+@pytest.mark.parametrize("is_deleted", [True, False])
+def test_choosing_a_view_repairs_the_board(
+    notion: FakeNotion, folder: Path, is_deleted: bool
+) -> None:
+    page = notion.add(1, "To Do", "mine")
+    notion.views[id_of(7)] = ([page], "ds")
+    lost = {"view": id_of(8), "instead_of": "view"}  # Notion doesn't know it
+    (folder / "view.json").write_text(json.dumps(lost) if is_deleted else "half")
+    expected = VIEW_GONE if is_deleted else VIEW_UNKNOWN
+
+    assert ask(folder, do="list")["message"] == expected
+    link = f"https://www.notion.so/tasks?v={id_of(7)}"
+    assert ask(folder, do="view", link=link) == {"ok": {}}
+    assert "mine" in str(ask(folder, do="list"))
+
+
+def test_a_new_setting_ends_an_older_choice(notion: FakeNotion, folder: Path) -> None:
+    old = {"view": id_of(7), "instead_of": "an older setting"}
+    (folder / "view.json").write_text(json.dumps(old))
+
+    assert "ok" in ask(folder, do="list")
+    assert not (folder / "view.json").exists()

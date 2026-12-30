@@ -15,7 +15,15 @@ from uuid import UUID
 
 from notion_station.attributes import Attribute
 from notion_station.calls import BadRequest, ServiceError
-from notion_station.notion import MAX_TEXT, Board, Message, Page, PageGone, Status
+from notion_station.notion import (
+    MAX_TEXT,
+    Board,
+    Message,
+    Page,
+    PageGone,
+    Status,
+    ViewGone,
+)
 from notion_station.state import StateError
 from notion_station.view import view_id_in
 
@@ -66,7 +74,11 @@ GONE = "This task was deleted, or is no longer in the {tool} view."
 REFUSED = "Notion refused this text. Edit it in Notion instead."
 UNAVAILABLE = "Notion can't be reached. Try again."
 NOT_SET_UP = "Notion isn't set up on this server."
-VIEW_UNKNOWN = "The server can't tell which Notion view to use. Check its logs."
+VIEW_UNKNOWN = "The server can't tell which Notion view to use. Choose one again."
+VIEW_GONE = (
+    "Notion can't open this view. It may have been deleted, or no longer be shared "
+    "with the connection. Choose another one."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +133,9 @@ def handle(
         return problem("refused", REFUSED)
     except Changed as error:
         return {**problem("changed", str(error)), "task": error.task}
+    except ViewGone as error:
+        logger.error("The task board failed. %s", error)
+        return problem("unavailable", VIEW_GONE)
     except (ServiceError, StateError) as error:
         logger.warning("The task board failed. %s", error)
     except (KeyError, IndexError, TypeError, ValueError, StopIteration) as error:

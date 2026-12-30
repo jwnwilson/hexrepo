@@ -22,3 +22,9 @@ export function openDialog(root, name, className, close, ...children) {
   dialog.focus();
   return dialog;
 }
+
+/** Closes it first, so that the browser puts the keyboard back where it was. */
+export function closeDialog(dialog) {
+  dialog.close();
+  dialog.remove();
+}

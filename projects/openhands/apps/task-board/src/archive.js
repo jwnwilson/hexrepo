@@ -1,6 +1,6 @@
 // Archived tasks stay in Notion, but leave the board, and agents don't take them.
 
-import { openDialog } from "./dialog.js";
+import { closeDialog, openDialog } from "./dialog.js";
 import { button, drawGlyph, drawTrouble, element, iconButton, pageLink, quiet, toneOf } from "./dom.js";
 import { ask } from "./server.js";
 
@@ -46,7 +46,7 @@ export function drawNotice(root, memory, undo) {
 }
 
 export async function openArchive(root, { href, navigate, restored }) {
-  const leave = () => dialog.remove();
+  const leave = () => closeDialog(dialog);
   const trouble = element("div");
   const list = element("ul", { className: "archive" }, quiet("Loading archived tasks…"));
   const heading = element("header", {}, element("h2", { textContent: "Archived tasks" }), iconButton("Close", "close", leave));

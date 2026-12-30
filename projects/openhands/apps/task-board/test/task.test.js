@@ -445,3 +445,14 @@ test("stays in full screen for the next task", async () => {
   assert.equal(world.find("dialog").hasAttribute("data-wide"), true);
   assert.ok(world.button("Exit full screen"));
 });
+
+test("doesn't offer to save my text over one with files from Notion", async () => {
+  world.type("Description", "Mine");
+  const readOnlyText = "Theirs ![Plan](https://files.example/a.png?X-Amz-Date=1)";
+  world.answers.read = { ok: { ...TASK, text: null, readOnlyText, version: "v2" } };
+  await pass(15_000);
+
+  assert.match(world.find(".clash").textContent, /Theirs.*can only be edited in Notion/);
+  assert.equal(world.button("Use mine"), undefined);
+  assert.equal(description(), "Mine");
+});

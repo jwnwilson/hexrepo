@@ -28,7 +28,7 @@ class Value:
 @dataclass(frozen=True)
 class Attribute:
     name: str
-    values: tuple[Value, ...]  # None if the column is empty
+    values: tuple[Value, ...]  # Empty if the column is
 
 
 def _day(moment: str) -> str:

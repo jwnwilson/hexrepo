@@ -28,16 +28,13 @@ export function openBoard(root, memory, navigate) {
     if ("ok" in answer) await fresh.refresh();
     return answer;
   };
-  const drawSource = drawer(source, (view) =>
-    view
-      ? [
-          view.url
-            ? newTab(view.url, `Notion view: ${view.name}`, drawIcon("outside"))
-            : quiet(`Notion view: ${view.name}`),
-          button("Change", () => changeView(root, view, saveView)),
-        ]
-      : [],
-  );
+  const drawSource = drawer(source, (view) => {
+    const name = view && `Notion view: ${view.name}`;
+    return [
+      ...(view ? [view.url ? newTab(view.url, name, drawIcon("outside")) : quiet(name)] : []),
+      button("Change", () => changeView(root, view, saveView)),
+    ];
+  });
   const restored = (id) => {
     notice.clear(id);
     return fresh.refresh();
@@ -116,6 +113,8 @@ export function openBoard(root, memory, navigate) {
       memory.list = list;
       showTrouble(...troubleNow(refusal, now, at));
       if (!list) {
+        // Choosing another view may be what makes the board work again
+        if (now) drawSource(null);
         state.textContent = now ? "" : "Loading tasks…";
         return;
       }

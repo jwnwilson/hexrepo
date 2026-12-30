@@ -43,6 +43,17 @@ class ViewChoice:
         except (OSError, AttributeError, KeyError, TypeError, ValueError) as error:
             raise StateError(f"Cannot read {path}: {type(error).__name__}") from None
 
+    def forget_replaced(self) -> None:
+        """Or an older choice would return with an older setting."""
+        path = self.folder / FILE
+        try:
+            if json.loads(path.read_text())["instead_of"] != self.setting:
+                path.unlink()
+        except FileNotFoundError:
+            return
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            raise StateError(f"Cannot clean {path}: {type(error).__name__}") from None
+
     def save(self, view_id: str) -> None:
         content = json.dumps({"view": view_id, "instead_of": self.setting})
         write_whole(self.folder / FILE, content, MODE)

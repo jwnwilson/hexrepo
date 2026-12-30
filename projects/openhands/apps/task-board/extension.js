@@ -210,6 +210,10 @@ function openDialog(root, name, className, close, ...children) {
   dialog.focus();
   return dialog;
 }
+function closeDialog(dialog) {
+  dialog.close();
+  dialog.remove();
+}
 
 // src/archive.js
 var NOTICE_MS = 1e4;
@@ -250,7 +254,7 @@ function drawNotice(root, memory, undo) {
   };
 }
 async function openArchive(root, { href, navigate, restored }) {
-  const leave = () => dialog.remove();
+  const leave = () => closeDialog(dialog);
   const trouble = element("div");
   const list = element("ul", { className: "archive" }, quiet("Loading archived tasks…"));
   const heading = element("header", {}, element("h2", { textContent: "Archived tasks" }), iconButton("Close", "close", leave));
@@ -286,10 +290,10 @@ async function openArchive(root, { href, navigate, restored }) {
 }
 
 // src/view.js
-var EXPLANATION2 = "The board shows the tasks in this view, and agents on this server only take tasks from it. In Notion, open the view and copy its address.";
+var EXPLANATION2 = "The board shows the tasks in this view, and agents on this server only take tasks from it. If another tool also takes tasks, its view must not share any with this one. In Notion, open the view and copy its address.";
 function changeView(root, view, save) {
-  const leave = () => dialog.remove();
-  const link = element("input", { type: "url", value: view.url ?? "", placeholder: "https://www.notion.so/…?v=…" });
+  const leave = () => closeDialog(dialog);
+  const link = element("input", { type: "url", value: view?.url ?? "", placeholder: "https://www.notion.so/…?v=…" });
   const trouble = element("div");
   const use = button("Use this view", () => {
   }, "primary");
@@ -337,13 +341,13 @@ function openBoard(root, memory, navigate) {
     if ("ok" in answer) await fresh.refresh();
     return answer;
   };
-  const drawSource = drawer(
-    source,
-    (view) => view ? [
-      view.url ? newTab(view.url, `Notion view: ${view.name}`, drawIcon("outside")) : quiet(`Notion view: ${view.name}`),
+  const drawSource = drawer(source, (view) => {
+    const name = view && `Notion view: ${view.name}`;
+    return [
+      ...view ? [view.url ? newTab(view.url, name, drawIcon("outside")) : quiet(name)] : [],
       button("Change", () => changeView(root, view, saveView))
-    ] : []
-  );
+    ];
+  });
   const restored = (id) => {
     notice.clear(id);
     return fresh.refresh();
@@ -415,6 +419,7 @@ function openBoard(root, memory, navigate) {
       memory.list = list;
       showTrouble(...troubleNow(refusal, now, at2));
       if (!list) {
+        if (now) drawSource(null);
         state.textContent = now ? "" : "Loading tasks…";
         return;
       }
@@ -591,6 +596,8 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board .slot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .task-board .slot .icon { position: absolute; top: 0.375rem; right: 0.375rem; width: 2rem; min-height: 2rem; background: var(--hover); opacity: 0; }
 .task-board .slot:is(:hover, :focus-within) .icon { opacity: 1; }
+/* Nobody could see it before touching it. The task has the same button */
+@media (hover: none) { .task-board .slot .icon { display: none; } }
 .task-board .notice { position: fixed; z-index: 1; right: 0; bottom: 1.5rem; left: 0; display: flex; align-items: center; gap: 1rem; width: fit-content; max-width: min(32rem, calc(100vw - 2rem)); margin-inline: auto; padding: 0.5rem 0.5rem 0.5rem 1rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
 .task-board .notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-board .notice strong { color: var(--strong); font-weight: 600; }
@@ -2906,7 +2913,15 @@ var IS_SAFE_IMAGE = /^https:\/\//i;
 var ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
 var decode = (text) => text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (found) => ENTITIES[found]);
 function drawMarkdown(text) {
-  return element("div", { className: "written" }, ...drawAll(new q(OPTIONS).lex(text)));
+  return element("div", { className: "written" }, ...drawOrShow(text));
+}
+function drawOrShow(text) {
+  try {
+    return drawAll(new q(OPTIONS).lex(text));
+  } catch (error) {
+    console.warn("Can't draw this markdown", error);
+    return [element("p", { textContent: text })];
+  }
 }
 var drawAll = (tokens = []) => tokens.flatMap(draw);
 var wrap = (tag) => ({ tokens }) => [element(tag, {}, ...drawAll(tokens))];
@@ -2953,9 +2968,15 @@ function drawLink({ href, tokens }) {
   if (!IS_WEB.test(href)) return drawAll(tokens);
   return [newTab(href, "", ...drawAll(tokens))];
 }
+function isOurs(href) {
+  const { hostname } = document.location;
+  const domain = hostname.split(".").length > 2 ? hostname.slice(hostname.indexOf(".") + 1) : hostname;
+  return `.${new URL(href).hostname}`.endsWith(`.${domain}`);
+}
 function drawImage({ href, text }) {
   const name = decode(text) || "Image";
-  if (!IS_SAFE_IMAGE.test(href)) return [name];
+  if (!IS_SAFE_IMAGE.test(href) || !URL.canParse(href)) return [name];
+  if (isOurs(href)) return [newTab(href, name)];
   const image = element("img", { alt: name, loading: "lazy", referrerPolicy: "no-referrer", src: href });
   const link = newTab(href, image);
   image.addEventListener("error", () => link.replaceChildren(`${name} (the image can't be shown here)`));
@@ -2972,14 +2993,15 @@ function messagesOf() {
     draw: (task) => draw2(task.messages)
   };
 }
-function drawMessage({ author, writtenAt, text }) {
+function drawMessage({ author, writtenAt, text, parts = [] }) {
   const time = new Date(writtenAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   const className = author === "You" ? "message mine" : "message";
   return element(
     "article",
     { className },
     element("p", { className: "by" }, element("strong", { textContent: author }), " ", quiet(time)),
-    drawMarkdown(text)
+    drawMarkdown(text ?? parts.map((part) => part.text).join(""))
+    // An older server only has parts
   );
 }
 function replyOf({ kept, setDraft, send }) {
@@ -3133,7 +3155,7 @@ function wordsOf({ kept, setDraft, send }) {
       title.readOnly = isBusy;
       titleHint.textContent = excess(title.value, MAX_TITLE);
       description.draw(task);
-      drawConflict(isClash ? { title: task.title, text: task.text } : null);
+      drawConflict(isClash ? { title: task.title, text: task.text, readOnlyText: task.readOnlyText } : null);
       bar.hidden = changes === null;
       discard.disabled = isBusy;
       saveButton.disabled = changes === null || isClash || isBusy || titleHint.textContent !== "";
@@ -3215,6 +3237,7 @@ function imageForm(insert) {
   return form;
 }
 function drawClash(newer, kept, setDraft) {
+  const isLocked = newer.text === null && kept.draft.text !== void 0;
   const choice = (name, draft) => button(name, () => setDraft(draft(kept.draft)));
   return element(
     "section",
@@ -3225,11 +3248,12 @@ function drawClash(newer, kept, setDraft) {
     }),
     quiet("The new version:"),
     element("strong", { textContent: newer.title }),
-    drawMarkdown(newer.text ?? ""),
+    drawMarkdown(newer.text ?? newer.readOnlyText ?? ""),
+    ...isLocked ? [quiet("The new text can only be edited in Notion. Copy yours if you still need it.")] : [],
     element(
       "div",
       { className: "actions" },
-      choice("Use mine", (draft) => ({ ...draft, base: newer })),
+      ...isLocked ? [] : [choice("Use mine", ({ ...draft }) => ({ ...draft, base: { title: newer.title, text: newer.text } }))],
       choice("Use the new one", (draft) => {
         kept.isEditing = false;
         return withoutEdit(draft);
