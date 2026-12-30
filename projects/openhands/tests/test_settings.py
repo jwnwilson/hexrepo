@@ -13,7 +13,10 @@ from harness.settings import (
     write_staging,
 )
 
-ENV = {name: f"value-{name.lower()}" for name in REQUIRED}
+ENV = {
+    **{name: f"value-{name.lower()}" for name in REQUIRED},
+    "ALLOWED_EMAIL": "me@example.com",
+}
 
 
 def test_blank_values_count_as_missing() -> None:
@@ -40,10 +43,34 @@ def test_auth0_issuer_keeps_its_trailing_slash() -> None:
     assert "OAUTH2_PROXY_OIDC_ISSUER_URL=https://me.eu.auth0.com/\n" in edge
 
 
-def test_login_list_holds_only_the_allowed_email() -> None:
-    files = render_files({**ENV, "ALLOWED_EMAIL": "me@example.com"})
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        ("me@example.com", "me@example.com\n"),
+        ("me@example.com,you+ai@example.org", "me@example.com\nyou+ai@example.org\n"),
+    ],
+    ids=["one", "several"],
+)
+def test_login_list_holds_only_the_allowed_emails(setting: str, expected: str) -> None:
+    files = render_files({**ENV, "ALLOWED_EMAIL": setting})
 
-    assert files["allowed-emails.txt"] == "me@example.com\n"
+    assert files["allowed-emails.txt"] == expected
+
+
+@pytest.mark.parametrize(
+    "second",
+    ["", "*", "*@example.com", "@example.com", "example.com", "a@b@example.com", "a@b"],
+)
+def test_rejects_anything_but_full_addresses(tmp_path: Path, second: str) -> None:
+    key = tmp_path / APP_KEY_FILE
+    key.write_text("key")
+    env = {**ENV, "ALLOWED_EMAIL": f"me@example.com,{second}"}
+
+    with pytest.raises(SettingsError, match="ALLOWED_EMAIL") as error:
+        write_staging(env, key, tmp_path / "out")
+
+    assert "me@example.com" not in str(error.value)
+    assert not (tmp_path / "out").exists()
 
 
 def test_staging_names_missing_settings_and_writes_nothing(tmp_path: Path) -> None:
