@@ -223,6 +223,55 @@ test("counts only the first 200 files, and the rest when opened", async () => {
   assert.match(code(201).textContent, /x/);
 });
 
+/** Holds back answers about files, to be sent in any order. */
+function holdDiffs() {
+  const held = [];
+  host.request = async (path) => {
+    if (!path.startsWith("/api/git/diff")) return answer(path);
+    return new Promise((resolve) => held.push({ path, reply: () => resolve(answer(path)) }));
+  };
+  return held;
+}
+
+test("keeps the newest answer when an older one arrives late", async () => {
+  files = { a: { before: "", after: "old", status: "ADDED" } };
+  const held = holdDiffs();
+  await openTab();
+  toggle(0).click();
+  await settle();
+  assert.equal(held.length, 2);
+  files = { a: { before: "", after: "new\nnew", status: "ADDED" } };
+
+  held[1].reply();
+  await settle();
+  files = { a: { before: "", after: "old", status: "ADDED" } };
+  held[0].reply();
+  await settle();
+
+  assert.equal(toggle(0).textContent, "a+2−0");
+  assert.match(code(0).textContent, /new/);
+});
+
+test("reads a file again on refresh while its first read is still going", async () => {
+  files = Object.fromEntries(
+    Array.from({ length: 201 }, (_, i) => [`f${i}`, { before: "", after: "x", status: "ADDED" }]),
+  );
+  await openTab();
+  await settle();
+  const held = holdDiffs();
+  toggle(200).click();
+  host.request = async (path) => answer(path);
+  files.f200 = { before: "", after: "x\ny", status: "ADDED" };
+
+  tab.container.querySelector("header button").click();
+  await settle();
+  files.f200 = { before: "", after: "x", status: "ADDED" };
+  held[0].reply();
+  await settle();
+
+  assert.equal(toggle(200).textContent, "f200+2−0");
+});
+
 test("stops when the tab closes", async () => {
   await openTab();
   tab.close();

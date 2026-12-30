@@ -234,9 +234,7 @@ ${AGENT_MESSAGE} img[data-chat-extras="picture"]:focus-visible { outline: 2px so
 [data-part="code"] > div > :last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-part="code"] > [data-kind="added"] { background: rgb(60 180 90 / 18%); }
 [data-part="code"] > [data-kind="removed"] { background: rgb(230 80 80 / 18%); }
-[data-chat-extras="file"] [data-part="code"] > button {
-  display: block; width: 100%; padding: 2px 16px 2px 68px; color: var(--oh-muted, #a3b0c4);
-}`;
+[data-part="code"] > button { display: block; width: 100%; padding: 2px 16px 2px 68px; color: var(--oh-muted, #a3b0c4); }`;
 
 const report = (message, error) => console.error(`${NAME}: ${message}`, error);
 
@@ -431,16 +429,11 @@ function enlargeImages() {
     viewer = opened;
   };
 
-  const pictureFrom = ({ target }) => (target.matches?.(PICTURE) ? target : null);
-  const onClick = (event) => {
-    const image = pictureFrom(event);
-    if (image) open(image);
-  };
+  const onClick = ({ target }) => target.matches?.(PICTURE) && open(target);
   const onKey = (event) => {
-    const image = pictureFrom(event);
-    if (!image || !["Enter", " "].includes(event.key)) return;
+    if (!event.target.matches?.(PICTURE) || !["Enter", " "].includes(event.key)) return;
     event.preventDefault();
-    open(image);
+    open(event.target);
   };
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", onKey);
@@ -573,6 +566,8 @@ function followChanges(host, id, container) {
   let isReading = false;
   let isOutdated = false;
   let isStopped = false;
+  // The newest request for each file, as answers can arrive in any order
+  const newest = new WeakMap();
 
   const title = element("strong");
   const total = element("span");
@@ -599,6 +594,8 @@ function followChanges(host, id, container) {
   };
 
   const readFile = async (file) => {
+    const request = {};
+    newest.set(file, request);
     let next;
     try {
       const path = encodeURIComponent(`${workingDir.replace(/\/+$/, "")}/${file.path}`);
@@ -609,7 +606,7 @@ function followChanges(host, id, container) {
       report(`could not compare ${file.path}`, error);
       next = { note: CANNOT_SHOW, key: CANNOT_SHOW };
     }
-    if (isStopped) return;
+    if (isStopped || newest.get(file) !== request) return;
     file.show(next);
     drawTotal();
   };
@@ -638,7 +635,7 @@ function followChanges(host, id, container) {
       if (!isStopped) say(READ_FAILED, true);
       return;
     }
-    const waiting = files.filter((file, index) => index < MAX_COUNTED_FILES || file.isRead());
+    const waiting = files.filter((file, index) => index < MAX_COUNTED_FILES || newest.has(file));
     const readNext = async () => {
       while (waiting.length > 0 && !isStopped) await readFile(waiting.shift());
     };
