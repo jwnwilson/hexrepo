@@ -297,7 +297,10 @@ class Board:
 
     def replace_text(self, page_id: str, text: str) -> None:
         body = {"type": "replace_content", "replace_content": {"new_str": text}}
-        self._call("PATCH", f"/v1/pages/{page_id}/markdown", json=body)
+        try:
+            self._call("PATCH", f"/v1/pages/{page_id}/markdown", json=body)
+        except NotFound:
+            raise PageGone("The page was deleted") from None
 
     def _change(self, page_id: str, properties: dict[str, Any]) -> None:
         path = f"/v1/pages/{page_id}"

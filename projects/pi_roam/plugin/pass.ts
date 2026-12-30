@@ -3,8 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { access } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import type { Readable } from "node:stream";
 import { setTimeout as pause } from "node:timers/promises";
+import { killGroup, logLines } from "./program.ts";
 
 const PASS_LIMIT_MS = 5 * 60_000;
 
@@ -46,9 +46,7 @@ export async function runPass(
 	if (program === undefined || signal.aborted) return null;
 	// A process group of its own, so that what it started ends with it
 	const child = spawn(program, args, { detached: true, stdio: ["pipe", "pipe", "pipe"] });
-	const end = () => {
-		if (child.pid !== undefined) killGroup(child.pid);
-	};
+	const end = () => killGroup(child.pid);
 	const limit = AbortSignal.any([signal, AbortSignal.timeout(PASS_LIMIT_MS)]);
 	limit.addEventListener("abort", end, { once: true });
 	const exited = once(child, "exit").then(
@@ -76,16 +74,4 @@ export async function runPass(
 	await logged;
 	limit.removeEventListener("abort", end);
 	return code;
-}
-
-async function logLines(stream: Readable, log: (line: string) => void): Promise<void> {
-	for await (const line of createInterface({ input: stream })) log(line);
-}
-
-function killGroup(pid: number): void {
-	try {
-		process.kill(-pid, "SIGKILL");
-	} catch {
-		// It has already ended
-	}
 }

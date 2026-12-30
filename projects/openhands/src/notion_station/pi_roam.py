@@ -2,9 +2,12 @@
 
 The Pi Roam plugin starts this every 30 seconds and answers its questions about
 sessions: one JSON object per line, on standard output and input.
+
+With --board it answers one request of the task board instead, the same way.
 """
 
 import json
+import logging
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -12,14 +15,21 @@ from pathlib import Path
 from typing import TextIO
 
 from notion_station.agents import Tool
+from notion_station.board import handle, problem
 from notion_station.calls import NotFound, ServiceError
 from notion_station.service import check, connect, run_command, setting
 from notion_station.state import Store
 from notion_station.station import Station
 
+NAME = "Pi Roam"
 TOKEN_PATH = Path("/run/harness/github-token")
 # The agent's Docker sees only the projects folder
 WORK_FOLDER = "/home/pi/projects/tasks"
+
+# The same words are in projects/pi_roam/image/notion-tasks
+NOT_SET_UP = "Notion isn't set up on this server."
+
+logger = logging.getLogger(__name__)
 
 
 class PiRoamAgent:
@@ -76,7 +86,7 @@ class PiRoamAgent:
 def _run(is_check: bool) -> bool:
     with connect(TOKEN_PATH) as (board, pull_requests):
         tool = Tool(
-            name="Pi Roam",
+            name=NAME,
             conversation_url=(
                 f"https://{setting('UI_HOST')}/x/hexrepo.agent-tasks/session"
             ),
@@ -91,7 +101,29 @@ def _run(is_check: bool) -> bool:
         return True
 
 
+def _answer_board() -> int:
+    """The answer says what went wrong, so this always ends well."""
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    try:
+        request = json.loads(sys.stdin.readline())
+    except ValueError:
+        request = None
+    try:
+        with connect(TOKEN_PATH) as (board, _):
+            store = Store(Path(setting("STATE_DIRECTORY")))
+            now = datetime.now(UTC)
+            answer = handle(request, board, store.is_switched_on, now, NAME)
+    except ServiceError as error:
+        logger.error("%s", error)
+        answer = problem("unavailable", NOT_SET_UP)
+    print(json.dumps(answer), flush=True)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if list(args) == ["--board"]:
+        return _answer_board()
     return run_command(_run, __doc__, argv)
 
 
