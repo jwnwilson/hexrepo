@@ -58,6 +58,12 @@ module "s3_ui" {
   acm_certificate_arn = module.acm_ui.certificate_arn
 }
 
+# The cluster pulls every private image in the default namespace with this app's
+# AWS user (see ecr-cred-refresh), so it needs the aipet game's repository too
+data "aws_ecr_repository" "aipet_server" {
+  name = "aipet-server"
+}
+
 module "iam" {
   source                     = "./modules/iam"
   repo_name                  = var.repo_name
@@ -79,6 +85,7 @@ module "iam" {
     module.ecr_inference.repository_arn,
     module.ecr_training.repository_arn,
     module.ecr_export.repository_arn,
+    data.aws_ecr_repository.aipet_server.arn,
   ]
   ui_bucket_arn              = module.s3_ui.bucket_arn
   ui_distribution_arn        = module.s3_ui.distribution_arn
