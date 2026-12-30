@@ -30,7 +30,7 @@ K3s on machines at the owner's home, managed with Rancher. The `kubectl` context
 7. Change files in the repo and deploy from them. The next deploy undoes `kubectl edit` and `kubectl patch`.
 8. Test in a temporary namespace, and delete only what you created.
 
-**The repo doesn't describe everything that runs.** Most live apps are in `default`, and some have no manifests here. `aipet-server` is in `projects/aipet/infra/k3s/app`. Those in `projects/aipet_be/infra/kubernetes` don't match what is live. Look at the cluster before you change an app, and never apply old manifests over it.
+**The repo doesn't describe everything that runs.** Most live apps are in `default`, and some have no manifests here. `aipet-server` is in `projects/aipet/infra/k3s/app`. `llm-api`, Temporal and `ecr-cred-refresh` are in `projects/llm_training_service/infra/k3s/app`. Those in `projects/aipet_be/infra/kubernetes` don't match what is live. Look at the cluster before you change an app, and never apply old manifests over it.
 
 ## Nodes
 

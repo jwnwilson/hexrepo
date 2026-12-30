@@ -33,7 +33,7 @@ packages/
   typescript-config/
 ```
 
-The behaviour model is served by a separate Python FastAPI service, `llm_training_service`. Not related to `projects/aipet_be` and `projects/aipet_fe`, which are an earlier version.
+The behaviour model is served by a separate Python FastAPI service, [llm_training_service](../llm_training_service/README.md). Not related to `projects/aipet_be` and `projects/aipet_fe`, which are an earlier version.
 
 ## Running the Project
 
