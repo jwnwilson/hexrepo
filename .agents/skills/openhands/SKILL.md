@@ -22,7 +22,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
 
-Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page).
+Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page, built from its `src` with `npm run build`). If you add a field to an answer in `board.py`, add it to `projects/pi_roam/plugin/contract.ts` too.
 
 On the cluster, all in the `openhands` namespace:
 

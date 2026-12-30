@@ -4,7 +4,7 @@ Notion token, which the agent must not get."""
 import logging
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -12,10 +12,11 @@ from typing import Any
 
 import uvicorn
 
-from notion_station.board import NOT_SET_UP, Json, handle, problem
+from notion_station.board import NOT_SET_UP, VIEW_UNKNOWN, Json, handle, problem
 from notion_station.notion import Board
 from notion_station.service import notion_client, setting
-from notion_station.state import Store
+from notion_station.state import StateError, Store
+from notion_station.view import ViewChoice
 from task_board.api import create_app
 
 PORT = 8010
@@ -60,7 +61,9 @@ def board_for(settings: Settings) -> Board:
     )
 
 
-def answerer(settings_folder: Path, state_folder: Path) -> Callable[[object], Json]:
+def answerer(
+    settings_folder: Path, state_folder: Path, view_folder: Path
+) -> Callable[[object], Json]:
     is_on = Store(state_folder).is_switched_on
 
     def answer(request: object) -> Json:
@@ -68,8 +71,14 @@ def answerer(settings_folder: Path, state_folder: Path) -> Callable[[object], Js
         settings = read_settings(settings_folder)
         if settings is None:
             return problem("unavailable", NOT_SET_UP)
-        now = datetime.now(UTC)
-        return handle(request, board_for(settings), is_on, now, "OpenHands")
+        choice = ViewChoice(view_folder, settings.view_id)
+        try:
+            chosen = replace(settings, view_id=choice.view_id())
+        except StateError as error:
+            logger.error("%s", error)
+            return problem("unavailable", VIEW_UNKNOWN)
+        now, board = datetime.now(UTC), board_for(chosen)
+        return handle(request, board, is_on, now, "OpenHands", choice.save)
 
     return answer
 
@@ -83,7 +92,9 @@ def listener(environment: Mapping[str, str]) -> dict[str, Any]:
 
 def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
-    answer = answerer(SETTINGS_FOLDER, Path(setting("STATE_DIRECTORY")))
+    state = setting("STATE_DIRECTORY")
+    view = os.environ.get("VIEW_DIRECTORY") or state
+    answer = answerer(SETTINGS_FOLDER, Path(state), Path(view))
     app = create_app(answer, origin=f"https://{setting('UI_HOST')}")
     uvicorn.run(app, **listener(os.environ), access_log=False, server_header=False)
 

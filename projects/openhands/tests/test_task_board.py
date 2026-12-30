@@ -11,7 +11,7 @@ import pytest
 from fake_notion import OWNER_NAME, FakeNotion, id_of
 from fastapi.testclient import TestClient
 
-from notion_station.board import NOT_SET_UP, Json
+from notion_station.board import NOT_SET_UP, VIEW_UNKNOWN, Json
 from notion_station.notion import Board
 from task_board import main
 from task_board.api import BUSY, MAX_BODY, create_app
@@ -51,7 +51,7 @@ def folder(tmp_path: Path, tokens: list[str]) -> Path:
 
 
 def browser(folder: Path) -> TestClient:
-    app = create_app(main.answerer(folder, folder), ORIGIN)
+    app = create_app(main.answerer(folder, folder, folder), ORIGIN)
     return TestClient(app, headers={"Origin": ORIGIN})
 
 
@@ -132,7 +132,7 @@ def test_refuses_a_large_request_before_reading_it(folder: Path) -> None:
             await app(scope, never, keep)
         return [m["status"] for m in answers if m["type"] == "http.response.start"]
 
-    app = create_app(main.answerer(folder, folder), ORIGIN)
+    app = create_app(main.answerer(folder, folder, folder), ORIGIN)
 
     assert asyncio.run(send()) == [403, 413, 411]
 
@@ -205,7 +205,7 @@ def test_a_reply_sent_twice_at_once_arrives_once(
 
     monkeypatch.setattr(Board, "messages", look)
     request = {"do": "reply", "id": page, "text": "Use B", "after": None}
-    app = create_app(main.answerer(folder, folder), ORIGIN)
+    app = create_app(main.answerer(folder, folder, folder), ORIGIN)
 
     def send() -> None:
         TestClient(app, headers={"Origin": ORIGIN}).post("/board-api/ask", json=request)
@@ -254,3 +254,22 @@ def test_opens_no_port_when_systemd_gives_it_a_socket(
     environment: dict[str, str], expected: dict[str, Any]
 ) -> None:
     assert main.listener(environment) == expected
+
+
+def test_a_chosen_view_needs_no_restart(notion: FakeNotion, folder: Path) -> None:
+    notion.add(1, "To Do", "old view")
+    page = notion.add(2, "To Do", "new view", is_in_view=False)
+    notion.views[id_of(7)] = ([page], "ds")
+    link = f"https://www.notion.so/tasks?v={id_of(7)}"
+
+    assert "old view" in str(ask(folder, do="list"))
+    assert ask(folder, do="view", link=link) == {"ok": {}}
+    answer = str(ask(folder, do="list"))
+    assert "new view" in answer
+    assert "old view" not in answer
+
+
+def test_never_guesses_a_view(folder: Path) -> None:
+    (folder / "view.json").write_text("half of i")
+
+    assert ask(folder, do="list")["message"] == VIEW_UNKNOWN

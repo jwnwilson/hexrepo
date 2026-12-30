@@ -22,6 +22,7 @@ SCHEMA = {
     },
     "Pull request": {"type": "url", "url": {}},
     "Conversation": {"type": "url", "url": {}},
+    "Archived": {"type": "checkbox", "checkbox": {}},
 }
 
 
@@ -151,6 +152,7 @@ def test_lists_only_the_open_tasks_in_the_view() -> None:
         "and": [
             {"property": "Status", "status": {"does_not_equal": "Backlog"}},
             {"property": "Status", "status": {"does_not_equal": "Done"}},
+            {"property": "Archived", "checkbox": {"equals": False}},
         ]
     }
     assert query["sorts"] == [{"timestamp": "created_time", "direction": "ascending"}]
@@ -308,6 +310,7 @@ def test_names_what_is_wrong_with_the_board() -> None:
     assert "Pull request" in problems
     assert "Conversation" in problems
     assert "In Review" in problems
+    assert "'Archived' with the type checkbox" in problems
     assert "To Do" not in problems
 
 
@@ -316,7 +319,7 @@ def test_names_a_view_it_cannot_use(source: str | None) -> None:
     problems = board(FakeNotion(view_source=source)).problems()
 
     assert len(problems) == 1
-    assert "NOTION_VIEW_ID" in problems[0]
+    assert "view" in problems[0]
 
 
 def test_starts_the_agent_chosen_in_openhands() -> None:

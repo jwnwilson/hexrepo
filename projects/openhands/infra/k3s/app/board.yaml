@@ -2,7 +2,8 @@
 # this through the login. In a pod of its own, so that the agent never gets the
 # Notion token. That alone doesn't stop an agent from using the owner's login:
 # OpenHands' own pod sees it too. The owner accepted that, because the board can't
-# approve or merge anything. Think again before it can do more.
+# approve or merge anything. It can archive tasks, and change which view of the same
+# database they come from. Think again before it can do more.
 apiVersion: v1
 kind: Service
 metadata:
@@ -46,6 +47,7 @@ spec:
             - {name: PYTHONPATH, value: /opt/harness/src}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
+            - {name: VIEW_DIRECTORY, value: /var/lib/notion-view}
             # As in ingress.yaml. Only a page from here may ask for anything
             - {name: UI_HOST, value: agents-k3s.jwnwilson.co.uk}
           ports:
@@ -72,12 +74,14 @@ spec:
               mountPath: /var/lib/notion-station
               subPath: notion-station
               readOnly: true
+            # The view the owner chose on the board. The Notion service reads it
+            - {name: state, mountPath: /var/lib/notion-view, subPath: notion-view}
             - {name: notion, mountPath: /etc/notion, readOnly: true}
             - {name: notion-src, mountPath: /opt/harness/src/notion_station}
             - {name: board-src, mountPath: /opt/harness/src/task_board}
       volumes:
         - name: state
-          persistentVolumeClaim: {claimName: state-canvas-0, readOnly: true}
+          persistentVolumeClaim: {claimName: state-canvas-0}
         - name: notion
           secret: {secretName: notion, optional: true, defaultMode: 0440}
         - name: notion-src

@@ -1,0 +1,80 @@
+// Markdown as elements. It comes from Notion and from agents, so nothing in it may
+// become HTML: the parser only names the parts, and every element is made here.
+
+import { Lexer } from "marked";
+
+import { element, newTab } from "./dom.js";
+
+const OPTIONS = { gfm: true, breaks: true }; // Notion ends a paragraph with one new line
+const IS_WEB = /^https?:\/\//i;
+const IS_SAFE_IMAGE = /^https:\/\//i;
+const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": "\u00a0" };
+
+const decode = (text) => text.replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (found) => ENTITIES[found]);
+
+export function drawMarkdown(text) {
+  return element("div", { className: "written" }, ...drawAll(new Lexer(OPTIONS).lex(text)));
+}
+
+const drawAll = (tokens = []) => tokens.flatMap(draw);
+const wrap = (tag) => ({ tokens }) => [element(tag, {}, ...drawAll(tokens))];
+
+const KINDS = {
+  space: () => [],
+  def: () => [],
+  br: () => [element("br")],
+  hr: () => [element("hr")],
+  paragraph: wrap("p"),
+  blockquote: wrap("blockquote"),
+  strong: wrap("strong"),
+  em: wrap("em"),
+  del: wrap("del"),
+  // The page has its own h1 and h2
+  heading: ({ depth, tokens }) => [element(`h${Math.min(depth + 2, 6)}`, {}, ...drawAll(tokens))],
+  code: ({ text }) => [element("pre", { tabIndex: 0 }, element("code", { textContent: text }))],
+  codespan: ({ text }) => [element("code", { textContent: text })],
+  checkbox: ({ checked }) => [element("input", { type: "checkbox", checked, disabled: true }), " "],
+  list: drawList,
+  table: drawTable,
+  link: drawLink,
+  image: drawImage,
+  text: ({ text, tokens }) => (tokens ? drawAll(tokens) : [decode(text)]),
+};
+
+/** Anything unknown, HTML included, shows as the text it is. */
+function draw(token) {
+  const make = Object.hasOwn(KINDS, token.type) ? KINDS[token.type] : ({ text, raw }) => [text ?? raw];
+  return make(token);
+}
+
+function drawList({ ordered, start, items }) {
+  const drawn = items.map(({ task, tokens }) => element("li", { className: task ? "task" : "" }, ...drawAll(tokens)));
+  return [element(ordered ? "ol" : "ul", ordered ? { start: Number(start) || 1 } : {}, ...drawn)];
+}
+
+function drawTable({ header, rows }) {
+  const row = (tag) => (cells) =>
+    element("tr", {}, ...cells.map(({ tokens }) => element(tag, {}, ...drawAll(tokens))));
+  const table = element(
+    "table",
+    {},
+    element("thead", {}, row("th")(header)),
+    element("tbody", {}, ...rows.map(row("td"))),
+  );
+  return [element("div", { className: "wide", tabIndex: 0 }, table)];
+}
+
+function drawLink({ href, tokens }) {
+  if (!IS_WEB.test(href)) return drawAll(tokens);
+  return [newTab(href, "", ...drawAll(tokens))];
+}
+
+/** The picture opens in full in a new tab. One that can't be shown leaves a link. */
+function drawImage({ href, text }) {
+  const name = decode(text) || "Image";
+  if (!IS_SAFE_IMAGE.test(href)) return [name];
+  const image = element("img", { alt: name, loading: "lazy", referrerPolicy: "no-referrer", src: href });
+  const link = newTab(href, image);
+  image.addEventListener("error", () => link.replaceChildren(`${name} (the image can't be shown here)`));
+  return [link];
+}

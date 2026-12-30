@@ -1,0 +1,214 @@
+import { drawNotice, openArchive, setArchived } from "./archive.js";
+import { button, drawGlyph, drawTrouble, drawer, element, newTab, pageLink, quiet, toneOf, troubleNow, unlessSignedOut, drawIcon, iconButton } from "./dom.js";
+import { ask, keepFresh, problem } from "./server.js";
+import { changeView } from "./view.js";
+
+export const HOME = "/extensions/task-board/board";
+const UNSAVED = "This task has unsaved changes. Open it and save them first.";
+const YOURS = "yours";
+
+export function openBoard(root, memory, navigate) {
+  let dragged = null;
+  let moving = null;
+  let refusal = null;
+
+  const state = element("p", { className: "quiet" });
+  const source = element("div", { className: "source" });
+  // The column may be out of sight on a small screen
+  const jump = button("", () => {
+    columns.querySelector(`.${YOURS}`)?.scrollIntoView({ block: "nearest", inline: "start", behavior: "smooth" });
+  }, "jump");
+  const trouble = element("div");
+  const showTrouble = drawer(trouble, drawTrouble);
+  const columns = element("div", { className: "columns" });
+  jump.hidden = true;
+
+  const saveView = async (link) => {
+    const answer = await fresh.change(() => ask({ do: "view", link }));
+    if ("ok" in answer) await fresh.refresh();
+    return answer;
+  };
+  const drawSource = drawer(source, (view) =>
+    view
+      ? [
+          view.url
+            ? newTab(view.url, `Notion view: ${view.name}`, drawIcon("outside"))
+            : quiet(`Notion view: ${view.name}`),
+          button("Change", () => changeView(root, view, saveView)),
+        ]
+      : [],
+  );
+  const restored = (id) => {
+    notice.clear(id);
+    return fresh.refresh();
+  };
+  const archived = button("Archived", () =>
+    openArchive(root, { href: (id) => `${HOME}/${id}`, navigate, restored }),
+  );
+
+  // It is gone at once, even if the refresh is slow or fails
+  const leave = (card) => {
+    notice.show(card);
+    // With a direct link, the board may not have loaded yet
+    fresh.update((list) => list && { ...list, columns: without(list.columns, card.id) });
+  };
+  const archive = async (card) => {
+    refusal = null;
+    const answer = await fresh.change(() => setArchived(card.id, true));
+    if ("ok" in answer) {
+      leave(card);
+    } else {
+      refusal = answer;
+      fresh.draw();
+    }
+    await fresh.refresh();
+  };
+  const undo = async ({ id }) => {
+    const answer = await fresh.change(() => setArchived(id, false));
+    refusal = "ok" in answer ? null : answer;
+    await fresh.refresh();
+  };
+
+  const tools = element("div", { className: "tools" }, source, archived);
+  const heading = element("h1", { textContent: "Agent tasks" });
+  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble, columns);
+  const notice = drawNotice(root, memory, undo);
+
+  const move = async (card, { title, drop }) => {
+    refusal = null;
+    moving = { card, title };
+    fresh.draw();
+    const answer = await fresh.change(() => ask({ do: "move", id: card.id, from: card.status, to: drop }));
+    if ("error" in answer) refusal = answer;
+    moving = null;
+    // It stays there, even if the refresh fails
+    if ("ok" in answer) {
+      const moved = { card: { ...card, status: drop }, title };
+      fresh.update((list) => ({ ...list, columns: columnsNow(list.columns, moved) }));
+    } else {
+      fresh.draw();
+    }
+    await fresh.refresh();
+  };
+
+  const isUnsaved = (id) => Boolean(memory.tasks.get(id)?.draft.base);
+  const accepts = ({ drop }) => dragged !== null && moving === null && drop !== null && drop !== dragged.status;
+  const drag = (card) => {
+    dragged = card;
+    for (const each of columns.children) each.toggleAttribute("data-accepts", accepts(each.column));
+    if (!card) fresh.draw();
+  };
+  const drop = (column) => {
+    const card = dragged;
+    // Or To Do would start an agent on the old text
+    const isKept = isUnsaved(card.id);
+    if (isKept) refusal = problem("unsaved", UNSAVED);
+    drag(null);
+    if (!isKept) move(card, column);
+  };
+  const drawColumns = drawer(columns, (list, now, unsaved) =>
+    columnsNow(list, now).map((column) => drawColumn(column, { unsaved, navigate, accepts, drag, drop, archive })),
+  );
+
+  const fresh = keepFresh(
+    () => ask({ do: "list" }),
+    ({ value: list, at, trouble: now }) => {
+      memory.list = list;
+      showTrouble(...troubleNow(refusal, now, at));
+      if (!list) {
+        state.textContent = now ? "" : "Loading tasks…";
+        return;
+      }
+      state.textContent = stateOf(list);
+      const count = list.columns.filter(({ title }) => toneOf(title) === YOURS).flatMap(({ cards }) => cards).length;
+      jump.hidden = count === 0;
+      jump.textContent = count === 1 ? "1 task needs you" : `${count} tasks need you`;
+      drawSource(list.view ?? null);
+      // Drawing now would take away the card that is being dragged
+      if (dragged) return;
+      const focused = document.activeElement?.dataset.card;
+      const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
+      drawColumns(list.columns, moving, unsaved);
+      if (focused) focusCard(focused);
+    },
+    () => {
+      refusal = unlessSignedOut(refusal);
+    },
+    memory.list,
+  );
+  const focusCard = (id) => [...columns.querySelectorAll("a")].find(({ dataset }) => dataset.card === id)?.focus();
+  fresh.draw();
+  const stop = () => {
+    fresh.stop();
+    notice.stop();
+  };
+  return { stop, refresh: fresh.refresh, focusCard, archived: leave, restored };
+}
+
+function stateOf({ isOn, notice, columns }) {
+  if (columns.every(({ cards }) => cards.length === 0)) return `${notice} No tasks yet. Add one in Notion.`.trim();
+  return isOn ? "Agents are taking tasks" : notice;
+}
+
+const without = (columns, id) =>
+  columns.map((column) => ({ ...column, cards: column.cards.filter((card) => card.id !== id) }));
+
+/** With a moving card where it was dropped, until the server has answered. */
+function columnsNow(columns, moving) {
+  if (!moving) return columns;
+  return columns.map((column) => {
+    const others = column.cards.filter(({ id }) => id !== moving.card.id);
+    const isHere = column.title === moving.title;
+    return { ...column, cards: isHere ? [{ ...moving.card, note: "" }, ...others] : others };
+  });
+}
+
+function drawColumn(column, tools) {
+  const { title, cards } = column;
+  const tone = toneOf(title);
+  const heading = element("h2", {}, drawGlyph(tone), `${title} `, quiet(String(cards.length)));
+  const className = tone === YOURS && cards.length > 0 ? YOURS : "";
+  const node = element("section", { className, attributes: { "aria-label": title } }, heading);
+  node.column = column;
+  node.addEventListener("dragover", (event) => {
+    if (tools.accepts(column)) event.preventDefault();
+  });
+  node.addEventListener("drop", (event) => {
+    if (!tools.accepts(column)) return;
+    event.preventDefault();
+    tools.drop(column);
+  });
+  node.append(...cards.map((card) => drawCard(card, tools)));
+  return node;
+}
+
+function drawCard(card, { unsaved, navigate, drag, archive }) {
+  const isUnsaved = unsaved.includes(card.id);
+  const properties = { className: "card", draggable: true, dataset: { card: card.id } };
+  const details = [
+    ...(card.note ? [element("span", { className: "note", textContent: card.note })] : []),
+    ...(isUnsaved ? [element("span", { className: "note", textContent: "Unsaved changes" })] : []),
+    ...(card.tags ?? []).map((tag) => element("span", { className: "tag", textContent: tag })),
+  ];
+  const parts = [
+    element("span", { className: "name", textContent: card.title }),
+    ...(details.length > 0 ? [element("span", { className: "details" }, ...details)] : []),
+  ];
+  const link = pageLink(`${HOME}/${card.id}`, navigate, properties, ...parts);
+  link.addEventListener("dragstart", (event) => {
+    event.dataTransfer?.setData("text/plain", card.title); // Firefox needs some
+    drag(card);
+  });
+  link.addEventListener("dragend", () => drag(null));
+  const node = element("div", { className: "slot" }, link);
+  // What was typed would be out of sight
+  if (card.canArchive && !isUnsaved) {
+    const put = iconButton("Archive", "archive", () => {
+      put.disabled = true;
+      archive(card);
+    });
+    put.setAttribute("aria-label", `Archive ${card.title}`);
+    node.append(put);
+  }
+  return node;
+}

@@ -116,6 +116,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
    | Status | Status, with the six options above |
    | Pull request | URL |
    | Conversation | URL |
+   | Archived | Checkbox |
 
 2. Make **To Do** the default status.
 3. Add a view called **For agents**, without a filter on Status. The server and the [task board](#task-board) only see tasks in this view. No agent starts a task in **Backlog**.
@@ -282,15 +283,19 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 
 **Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
 
-- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task, choose its status and tap **Change status**. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
-- **Edit a task or reply to the agent:** click it. Your reply also appears as a comment in Notion.
+- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task and choose its status. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
+- **Edit a task or reply to the agent:** click it. It opens over the board, or in full screen if you prefer. Each task has its own address, so you can share or bookmark it. Your reply also appears as a comment in Notion, where Markdown signs such as `**` stay visible.
+- **Markdown and images:** descriptions and messages are shown as Markdown. **Add an image** takes the `https` link of an image, not a file. If a description holds an image that was uploaded to Notion, the board shows it, but you can only edit that text in Notion.
+- **Other columns** of your database, such as a priority, appear in the task. Change them in Notion.
+- **Archive a task:** use the button on its card or in the task. It leaves the board and agents ignore it, but it stays in Notion. **Archived** lists the latest 50, to restore them. This needs the **Archived** checkbox from step 8. A task in **In Progress** can't be archived.
+- **Show another Notion view:** choose **Change** beside the view's name and paste the view's address. It must be a view of the same database. **Agents on that server then take tasks from it too.** If you later change `NOTION_VIEW_ID` and deploy, that one is used again.
 - Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
 - **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
 - **"This server is paused"** means that this server won't start your tasks. The other one may. Only one takes tasks at a time.
 - It can't approve or merge a pull request. Use the link in the task.
-- It uses OpenHands' own login, so a misbehaving agent could use it to change tasks or reply as you.
+- It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks, choose another view, or reply as you.
 
-It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`.
+It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads.
 
 ## Weekly skills review
 
