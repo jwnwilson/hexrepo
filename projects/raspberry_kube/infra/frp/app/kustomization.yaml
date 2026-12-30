@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: frp
+
+resources:
+  - namespace.yaml
+  - network.yaml
+  - frpc.yaml
+
+images:
+  # Keep the same version as server/install.sh. The digest covers arm64 and amd64.
+  - name: frpc
+    newName: ghcr.io/fatedier/frpc
+    newTag: v0.73.0@sha256:b5ae01db8e23a15afc0a72c717a7e5c62ba9ec279fa52b46251f3cb9fc56dc89
+
+# Its name changes with its content, so an update restarts the client
+configMapGenerator:
+  - name: frpc
+    files: [frpc.toml]

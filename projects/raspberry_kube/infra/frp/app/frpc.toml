@@ -1,0 +1,31 @@
+# The cluster's end of the tunnel. FRP_SERVER comes from frpc.yaml.
+serverAddr = "{{ .Envs.FRP_SERVER }}"
+serverPort = 7000
+# Keep trying when the broadband or the server is down
+loginFailExit = false
+
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "/etc/frp-credentials/token"
+
+# Without these, frp encrypts but would trust any server
+transport.tls.trustedCaFile = "/etc/frp-credentials/server.crt"
+transport.tls.serverName = "frp-tunnel"
+
+# For the readiness check. Only reachable inside the pod.
+webServer.addr = "127.0.0.1"
+webServer.port = 7400
+
+# Passed on untouched, so HTTPS still ends at ingress-nginx
+[[proxies]]
+name = "http"
+type = "tcp"
+localIP = "ingress-nginx-controller.default.svc.cluster.local"
+localPort = 80
+remotePort = 80
+
+[[proxies]]
+name = "https"
+type = "tcp"
+localIP = "ingress-nginx-controller.default.svc.cluster.local"
+localPort = 443
+remotePort = 443
