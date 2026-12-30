@@ -283,6 +283,64 @@ def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
     assert calls(cluster).count("delete secret") == 1
 
 
+# Runs the checks that the agent is blocked, locally: nc answers for the hosts in
+# OPEN. The addresses are for documentation, so they are never real.
+VERIFY_STAND_INS = {
+    "curl": "echo 302",
+    "kubectl": """case "$1 $2" in
+  "get endpointslices") echo 192.0.2.20; exit ;;
+  "get node") echo 192.0.2.10; exit ;;
+  "get pod" | "get service") echo 192.0.2.30; exit ;;
+esac
+[[ -z "${EXEC_EXIT:-}" ]] || exit "$EXEC_EXIT"
+[[ "${@: -1}" == *"nc -z"* ]] || exit 0
+exec sh -c "${@: -1}"
+""",
+    "docker": 'exec sh -c "${@: -1}"',
+    "nc": '[[ " $OPEN " == *" $4 "* ]]',
+}
+
+
+@pytest.mark.parametrize(
+    ("open_hosts", "exec_exit", "line"),
+    [
+        ("api.github.com", "", "ok    agent cannot reach the router"),
+        (
+            "api.github.com 192.0.2.1",
+            "",
+            "FAIL  agent reached the router, which should be blocked",
+        ),
+        (
+            "",
+            "",
+            (
+                "FAIL  could not check the router: GitHub did not answer, "
+                "so the network may be down. Run again"
+            ),
+        ),
+        (
+            "api.github.com",
+            "1",
+            "FAIL  could not check the router: kubectl or Docker failed",
+        ),
+    ],
+    ids=["blocked", "reached", "network down", "kubectl failed"],
+)
+def test_verify_says_why_the_agent_was_not_blocked(
+    project: Path, open_hosts: str, exec_exit: str, line: str
+) -> None:
+    """A network blip must not look like a hole in the network block."""
+    for name, script in VERIFY_STAND_INS.items():
+        (project / "bin" / name).write_text(f"#!/bin/bash\n{script}\n")
+        (project / "bin" / name).chmod(0o755)
+    write_env(project / ".env.k3s", {**HOST_ENV, "UI_HOST": UI_HOST})
+
+    result = run(project, "k3s-verify.sh", OPEN=open_hosts, EXEC_EXIT=exec_exit)
+
+    assert line in result.stdout.splitlines(), result.stdout + result.stderr
+    assert (result.returncode == 0) is line.startswith("ok")
+
+
 def resume(
     folder: Path, target: str, *options: str, **stand_ins: str
 ) -> tuple[int, str]:
