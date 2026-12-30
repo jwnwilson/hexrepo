@@ -15,12 +15,6 @@ def prompt_setup_shared_infra() -> bool:
     )
 
 
-def prompt_destroy() -> bool:
-    return typer.confirm(
-        "Would you like to destroy infrastructure? (This is irreversible)"
-    )
-
-
 def prompt_setup_project_infra() -> bool:
     return typer.confirm(
         "Would you like to initial infra / docker repo to enable CI/CD?"
