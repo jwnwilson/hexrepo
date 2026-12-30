@@ -1,0 +1,242 @@
+"""Runs the real scripts in a copy of the projects, with stand-ins for the
+commands that would reach the cluster."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from dotenv import dotenv_values
+
+from harness.settings import APP_KEY_FILE, required_names
+
+PROJECT = Path(__file__).resolve().parents[1]
+OPENHANDS = PROJECT.parent / "openhands"
+UI_HOST = "roam.jwnwilson.co.uk"
+CLAUDE_KEY = "sk-ant-" + "k" * 40
+DIGEST = "@sha256:" + "a" * 64
+SHARED = tuple(
+    name
+    for name in required_names({}, "roam")
+    if name not in {"UI_HOST", "OAUTH2_PROXY_COOKIE_SECRET", "ANTHROPIC_API_KEY"}
+)
+HOST_ENV = {name: f"value-{name.lower()}" for name in SHARED} | {
+    "ALLOWED_EMAIL": "me@example.com",
+    "OAUTH2_PROXY_COOKIE_SECRET": "c" * 32,
+    "HCLOUD_TOKEN": "hetzner",
+}
+ROAM_ENV = {
+    **{name: HOST_ENV[name] for name in SHARED},
+    "UI_HOST": UI_HOST,
+    "OAUTH2_PROXY_COOKIE_SECRET": "d" * 32,
+    "ANTHROPIC_API_KEY": CLAUDE_KEY,
+}
+
+
+def write_env(path: Path, env: dict[str, str]) -> None:
+    path.write_text("".join(f"{name}={value}\n" for name, value in env.items()))
+
+
+def stand_in(project: Path, name: str, script: str) -> None:
+    path = project / "bin" / name
+    path.write_text(f"#!/bin/bash\n{script}\n")
+    path.chmod(0o755)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    for source in (OPENHANDS, PROJECT):
+        target = tmp_path / source.name
+        for folder in ("scripts", "src", "infra"):
+            if (source / folder).exists():
+                ignored = shutil.ignore_patterns(".terraform", "*.tfstate*", "*.tfvars")
+                shutil.copytree(source / folder, target / folder, ignore=ignored)
+        for name in ("pyproject.toml", "uv.lock"):
+            shutil.copy(source / name, target / name)
+        # Both use the environment these tests run in
+        (target / ".venv").symlink_to(PROJECT / ".venv")
+    write_env(tmp_path / "openhands/.env.host", HOST_ENV)
+    (tmp_path / "openhands" / APP_KEY_FILE).write_text("key")
+    path = tmp_path / PROJECT.name
+    (path / "bin").mkdir()
+    return path
+
+
+def run(project: Path, script: str, *args: str, **env: str) -> tuple[int, str]:
+    path = f"{project / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    result = subprocess.run(
+        [project / "scripts" / script, *args],
+        env={**os.environ, "PATH": path, "UV_NO_SYNC": "1", **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+def test_setup_shares_the_accounts_but_not_the_secrets(project: Path) -> None:
+    code, output = run(project, "setup.sh")
+
+    env = dotenv_values(project / ".env.roam")
+    assert code == 0, output
+    assert env["UI_HOST"] == UI_HOST
+    assert env["ANTHROPIC_API_KEY"] == ""
+    assert "HCLOUD_TOKEN" not in env
+    assert {name: env[name] for name in SHARED} == {n: HOST_ENV[n] for n in SHARED}
+    cookie = env["OAUTH2_PROXY_COOKIE_SECRET"] or ""
+    assert len(cookie) == 32
+    assert cookie != HOST_ENV["OAUTH2_PROXY_COOKIE_SECRET"]
+    assert cookie not in output
+    assert (project / ".env.roam").stat().st_mode & 0o777 == 0o600
+    assert (project / APP_KEY_FILE).read_text() == "key"
+    assert "make secret NAME=ANTHROPIC_API_KEY" in output
+
+
+def test_setup_never_replaces_existing_settings(project: Path) -> None:
+    write_env(project / ".env.roam", ROAM_ENV)
+    before = (project / ".env.roam").read_text()
+
+    code, output = run(project, "setup.sh")
+
+    assert code == 0, output
+    assert (project / ".env.roam").read_text() == before
+    assert "make secret" not in output
+
+
+def test_setup_leaves_nothing_behind_when_a_setting_is_missing(project: Path) -> None:
+    write_env(project.parent / "openhands/.env.host", {**HOST_ENV, "AUTH0_DOMAIN": ""})
+
+    code, output = run(project, "setup.sh")
+
+    assert code == 1
+    assert "AUTH0_DOMAIN" in output
+    assert not (project / ".env.roam").exists()
+
+
+# Renders manifests for real, and records anything that would reach the cluster
+KUBECTL = r"""
+here=$(dirname "$0")
+case "$*" in
+  kustomize*|*--dry-run=client*) exec "REAL_KUBECTL" "$@" ;;
+esac
+echo "$*" >> "$here/calls"
+case "$*" in
+  "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
+  *"pi-roam login --link"*)
+    echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
+  "apply -f -")
+    content=$(cat)
+    if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
+    echo "$content" >> "$here/applied"
+    if [[ -n "${CHANGED:-}" && "$content" == *"$CHANGED"* ]]; then
+      echo "secret/x configured"
+    else
+      echo "secret/x unchanged"
+    fi ;;
+esac
+"""
+
+
+@pytest.fixture
+def cluster(project: Path) -> Path:
+    real = shutil.which("kubectl")
+    assert real, "kubectl is needed to render the manifests"
+    stand_in(project, "kubectl", KUBECTL.replace("REAL_KUBECTL", real))
+    write_env(project / ".env.roam", ROAM_ENV)
+    (project / APP_KEY_FILE).write_text("key")
+    kustomization = project / "infra/app/kustomization.yaml"
+    lines = kustomization.read_text().splitlines()
+    index = next(i for i, line in enumerate(lines) if "jwnwilson/pi-roam" in line) + 1
+    pinned = f"{lines[index].split('@')[0]}{DIGEST}"
+    kustomization.write_text("\n".join([*lines[:index], pinned, *lines[index + 1 :]]))
+    return project
+
+
+def recorded(project: Path, name: str) -> str:
+    path = project / "bin" / name
+    return path.read_text() if path.exists() else ""
+
+
+def test_deploy_applies_everything_and_shows_no_secret(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh")
+
+    assert code == 0, output
+    for expected in ("name: github-app-key", "name: login-emails", "kind: StatefulSet"):
+        assert expected in recorded(cluster, "applied")
+    shown = output + recorded(cluster, "calls")
+    assert CLAUDE_KEY not in shown
+    assert ROAM_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
+
+
+@pytest.mark.parametrize(("changed", "restarts"), [("", 0), ("ANTHROPIC_API_KEY", 1)])
+def test_deploy_only_interrupts_work_when_a_secret_changed(
+    cluster: Path, changed: str, restarts: int
+) -> None:
+    run(cluster, "deploy.sh", CHANGED=changed)
+
+    assert recorded(cluster, "calls").count("rollout restart") == restarts
+
+
+def test_deploy_needs_the_claude_key(cluster: Path) -> None:
+    write_env(cluster / ".env.roam", {**ROAM_ENV, "ANTHROPIC_API_KEY": ""})
+
+    code, output = run(cluster, "deploy.sh")
+
+    assert code == 1
+    assert "ANTHROPIC_API_KEY" in output
+    assert recorded(cluster, "calls") == ""
+
+
+def test_deploy_stops_on_another_cluster(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", NODE_EXIT="1")
+
+    assert code == 1
+    assert "desktop-worker-01" in output
+    assert recorded(cluster, "applied") == ""
+
+
+def test_deploy_stops_when_the_address_differs(cluster: Path) -> None:
+    write_env(cluster / ".env.roam", {**ROAM_ENV, "UI_HOST": "x.jwnwilson.co.uk"})
+
+    code, output = run(cluster, "deploy.sh")
+
+    assert code == 1
+    assert "ingress.yaml" in output
+    assert recorded(cluster, "applied") == ""
+
+
+def test_deploy_stops_when_an_image_is_not_pinned(cluster: Path) -> None:
+    path = cluster / "infra/app/kustomization.yaml"
+    path.write_text(path.read_text().replace(DIGEST, ""))
+
+    code, output = run(cluster, "deploy.sh")
+
+    assert code == 1
+    assert "ghcr.io/jwnwilson/pi-roam" in output
+    assert recorded(cluster, "calls") == ""
+
+
+def test_deploy_stops_when_the_cluster_refuses_a_secret(cluster: Path) -> None:
+    code, _ = run(cluster, "deploy.sh", REJECT="name: login-emails")
+
+    assert code == 1
+    assert "kind: StatefulSet" not in recorded(cluster, "applied")
+
+
+def test_logs_hide_the_owner_link(cluster: Path) -> None:
+    code, output = run(cluster, "logs.sh")
+
+    assert code == 0, output
+    assert "abc123" not in output
+    assert "/sign-in/owner/<hidden> now" in output
+
+
+def test_login_link_has_the_public_address(cluster: Path) -> None:
+    code, output = run(cluster, "login-link.sh")
+
+    assert code == 0, output
+    assert f"https://{UI_HOST}/_pi-roam/sign-in/owner/#abc123" in output
+    assert "127.0.0.1" not in output

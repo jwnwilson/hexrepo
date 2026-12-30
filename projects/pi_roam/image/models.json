@@ -1,0 +1,1 @@
+{"providers": {"anthropic": {"apiKey": "!cat /etc/roam-key/ANTHROPIC_API_KEY"}}}

@@ -1,0 +1,41 @@
+# Render with --load-restrictor LoadRestrictionsNone, because the GitHub token
+# job and Docker's user list are shared with projects/openhands.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pi-roam
+
+resources:
+  - namespace.yaml
+  - network.yaml
+  - roam.yaml
+  - login.yaml
+  - ingress.yaml
+
+images:
+  # `make deploy` refuses this until its digest is here. The Pi Roam workflow
+  # prints the digest each time it publishes the image.
+  - name: pi-roam
+    newName: ghcr.io/jwnwilson/pi-roam
+    newTag: 1.12.0
+  # Only for its Python, which runs the GitHub token job as in OpenHands
+  - name: agent-canvas
+    newName: ghcr.io/openhands/agent-canvas
+    newTag: 1.60.0@sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b
+  - name: docker-rootless
+    newName: docker
+    newTag: 29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
+  - name: oauth2-proxy
+    newName: quay.io/oauth2-proxy/oauth2-proxy
+    newTag: v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+
+# Their names change with their content, so an update restarts what uses them
+configMapGenerator:
+  - name: harness-src
+    files:
+      - ../../../openhands/src/harness/__init__.py
+      - ../../../openhands/src/harness/github_token.py
+  - name: docker-ids
+    files:
+      - ../../../openhands/infra/k3s/app/ids/passwd
+      - ../../../openhands/infra/k3s/app/ids/group
+      - ../../../openhands/infra/k3s/app/ids/subid
