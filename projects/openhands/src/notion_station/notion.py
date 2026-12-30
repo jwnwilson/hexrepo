@@ -1,13 +1,16 @@
 """Reads tasks from the Notion board and reports back on them."""
 
+from collections.abc import Iterator
+from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
 from typing import Any
+from uuid import UUID
 
 import httpx
 
 from notion_station.calls import BadRequest, NotFound, ServiceError, call
-from notion_station.rules import Task
+from notion_station.rules import Comment, Task
 
 API_URL = "https://api.notion.com"
 API_VERSION = "2026-12-01"
@@ -19,46 +22,134 @@ COLUMN_TYPES = {STATUS: "status", PULL_REQUEST: "url", CONVERSATION: "url"}
 
 
 class Status(StrEnum):
-    READY = "Ready"
-    BUILDING = "Building"
-    READY_FOR_YOU = "Ready for you"
+    BACKLOG = "Backlog"
+    TO_DO = "To Do"
+    IN_PROGRESS = "In Progress"
     BLOCKED = "Blocked"
+    IN_REVIEW = "In Review"
+    DONE = "Done"
+
+
+CLOSED = (Status.BACKLOG, Status.DONE)
+WAITING = (Status.BLOCKED, Status.IN_REVIEW)  # For the owner
 
 
 class PageGone(ServiceError):
     """Someone deleted or archived the task."""
 
 
-def _title(page: Any) -> str:
-    column = next(p for p in page["properties"].values() if p["type"] == "title")
-    return "".join(part["plain_text"] for part in column["title"]).strip()
+def _plain(rich_text: Any) -> str:
+    return "".join(part["plain_text"] for part in rich_text).strip()
+
+
+def _conversation_id(link: str | None) -> str | None:
+    """None if there is no link, or the owner changed it to something else."""
+    conversation_id = (link or "").rstrip("/").rsplit("/", 1)[-1]
+    try:
+        UUID(conversation_id)
+    except ValueError:
+        return None
+    return conversation_id
+
+
+def _task(page: Any) -> Task:
+    columns = page["properties"]
+    title = next(column for column in columns.values() if column["type"] == "title")
+    status = columns[STATUS]["status"]
+    return Task(
+        page_id=page["id"],
+        title=_plain(title["title"]),
+        status=status["name"] if status else "",
+        edited_at=datetime.fromisoformat(page["last_edited_time"]),
+        conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
+    )
+
+
+def _is_deleted(page: Any) -> bool:
+    return bool(page.get("in_trash") or page.get("is_archived"))
 
 
 class Board:
-    def __init__(self, client: httpx.Client, database_id: str) -> None:
+    def __init__(self, client: httpx.Client, database_id: str, view_id: str) -> None:
         self._client = client
         self._database_id = database_id
+        self._view = f"/v1/views/{view_id}"
 
     def _call(self, method: str, path: str, **options: Any) -> Any:
         return call(self._client, "Notion", method, path, **options)
 
     @cached_property
-    def _source(self) -> str:
+    def _source_id(self) -> str:
         database = self._call("GET", f"/v1/databases/{self._database_id}")
-        return f"/v1/data_sources/{database['data_sources'][0]['id']}"
+        return str(database["data_sources"][0]["id"])
 
-    def ready_tasks(self) -> tuple[Task, ...]:
-        """Oldest first."""
-        found = self._call(
-            "POST",
-            f"{self._source}/query",
-            params={"filter_properties": "title"},
-            json={
-                "filter": {"property": STATUS, "status": {"equals": Status.READY}},
-                "sorts": [{"timestamp": "created_time", "direction": "ascending"}],
+    @cached_property
+    def _source(self) -> str:
+        return f"/v1/data_sources/{self._source_id}"
+
+    @cached_property
+    def _our_id(self) -> str:
+        return str(self._call("GET", "/v1/users/me")["id"])
+
+    def _in_view(self) -> Iterator[str]:
+        found = self._call("POST", f"{self._view}/queries", json={})
+        path = f"{self._view}/queries/{found['id']}"
+        while True:
+            yield from (row["id"] for row in found["results"])
+            if not found["has_more"]:
+                return
+            cursor = {"start_cursor": found["next_cursor"]}
+            found = self._call("GET", path, params=cursor)
+
+    def _open_pages(self) -> Iterator[Any]:
+        query: dict[str, Any] = {
+            "filter": {
+                "and": [
+                    {"property": STATUS, "status": {"does_not_equal": status}}
+                    for status in CLOSED
+                ]
             },
+            "sorts": [{"timestamp": "created_time", "direction": "ascending"}],
+        }
+        cursor: dict[str, str] = {}
+        while True:
+            body = {**query, **cursor}
+            found = self._call("POST", f"{self._source}/query", json=body)
+            yield from found["results"]
+            if not found["has_more"]:
+                return
+            cursor = {"start_cursor": found["next_cursor"]}
+
+    def tasks(self) -> tuple[Task, ...]:
+        """Open tasks in the view, oldest first. A view only gives page IDs."""
+        in_view = frozenset(self._in_view())
+        return tuple(
+            _task(page) for page in self._open_pages() if page["id"] in in_view
         )
-        return tuple(Task(page["id"], _title(page)) for page in found["results"])
+
+    def task(self, page_id: str) -> Task:
+        try:
+            page = self._call("GET", f"/v1/pages/{page_id}")
+        except NotFound:
+            raise PageGone("The page was deleted") from None
+        if _is_deleted(page):
+            raise PageGone("The page was deleted")
+        return _task(page)
+
+    def comments(self, page_id: str) -> tuple[Comment, ...]:
+        """Notion leaves out resolved ones."""
+        params = {"block_id": page_id}
+        found: tuple[Comment, ...] = ()
+        while True:
+            answer = self._call("GET", "/v1/comments", params=params)
+            found = (*found, *map(self._comment, answer["results"]))
+            if not answer["has_more"]:
+                return found
+            params = {**params, "start_cursor": answer["next_cursor"]}
+
+    def _comment(self, comment: Any) -> Comment:
+        is_ours = comment["created_by"]["id"] == self._our_id
+        return Comment(comment["id"], _plain(comment["rich_text"]), is_ours)
 
     def read(self, page_id: str) -> str | None:
         """The whole task, or None if Notion only gave part of it."""
@@ -91,13 +182,12 @@ class Board:
         except BadRequest:
             # Notion gives the same answer for a deleted page and a wrong column
             page = self._call("GET", path)
-            if page.get("in_trash") or page.get("is_archived"):
+            if _is_deleted(page):
                 raise PageGone("The page was deleted") from None
             raise
 
     def comment(self, page_id: str, text: str) -> None:
-        content = [{"type": "text", "text": {"content": text[:MAX_TEXT]}}]
-        body = {"parent": {"page_id": page_id}, "rich_text": content}
+        body = {"parent": {"page_id": page_id}, "markdown": text[:MAX_TEXT]}
         self._call("POST", "/v1/comments", json=body)
 
     def problems(self) -> tuple[str, ...]:
@@ -114,4 +204,13 @@ class Board:
             for status in Status
             if status not in names
         )
-        return (*wrong, *missing)
+        return (*wrong, *missing, *self._view_problems())
+
+    def _view_problems(self) -> tuple[str, ...]:
+        try:
+            view = self._call("GET", self._view)
+        except NotFound:
+            return ("Notion has no view with the ID in NOTION_VIEW_ID",)
+        if view["data_source_id"] != self._source_id:
+            return ("NOTION_VIEW_ID is a view of a different database",)
+        return ()

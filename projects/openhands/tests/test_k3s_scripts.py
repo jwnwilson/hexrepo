@@ -239,43 +239,67 @@ def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
     assert calls(cluster).count("delete secret") == 1
 
 
-@pytest.mark.parametrize("hetzner_exists", [True, False])
-def test_switching_notion_on_pauses_the_other_server(hetzner_exists: bool) -> None:
-    """With both on, two agents would take the same task."""
-    terraform = "true" if hetzner_exists else "false"
+def resume(folder: Path, target: str, **stand_ins: str) -> tuple[int, str]:
+    """Runs a real Makefile target, with these programs replaced."""
+    shutil.copy(PROJECT / "Makefile", folder)
+    for name, script in stand_ins.items():
+        (folder / name).write_text(f"#!/bin/bash\n{script}\n")
+        (folder / name).chmod(0o755)
     result = subprocess.run(
-        ["make", "k3s-notion-resume", f"TF={terraform}", "SSH=echo ssh:"],
-        cwd=PROJECT,
-        env={**os.environ, "PATH": f"{STAND_INS}{os.pathsep}{os.environ['PATH']}"},
+        ["make", target, "SSH=echo ssh:"],
+        cwd=folder,
+        env={**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True,
         text=True,
         check=False,
     )
-    done = result.stdout
-
-    assert result.returncode == 0, result.stderr
-    assert ("rm -f /var/lib/notion-station/on" in done) is hetzner_exists
-    assert "touch /var/lib/notion-station/on" in done
-    if hetzner_exists:
-        assert done.index("rm -f") < done.index("touch")
+    return result.returncode, result.stdout
 
 
-@pytest.mark.parametrize("is_on_the_cluster", [True, False])
-def test_hetzner_only_takes_tasks_when_the_cluster_does_not(
-    tmp_path: Path, is_on_the_cluster: bool
+@pytest.mark.parametrize(
+    ("terraform", "pauses_hetzner", "switches_on"),
+    [
+        ("""echo '{"server_ip": {}}'""", True, True),
+        ("echo '{}'", False, True),
+        ("exit 1", False, False),
+    ],
+    ids=["exists", "was deleted", "cannot tell"],
+)
+def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
+    tmp_path: Path, terraform: str, pauses_hetzner: bool, switches_on: bool
 ) -> None:
-    kubectl = tmp_path / "kubectl"
-    kubectl.write_text(f"#!/bin/bash\nexit {0 if is_on_the_cluster else 1}\n")
-    kubectl.chmod(0o755)
-
-    result = subprocess.run(
-        ["make", "notion-resume", "TF=true", "SSH=echo ssh:"],
-        cwd=PROJECT,
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
+    """With both on, two agents would take the same task."""
+    code, done = resume(
+        tmp_path,
+        "k3s-notion-resume",
+        terraform=terraform,
+        kubectl='echo "kubectl: $*"',
     )
 
-    assert ("touch" in result.stdout) is not is_on_the_cluster
-    assert (result.returncode != 0) is is_on_the_cluster
+    assert ("Paused on the Hetzner server" in done) is pauses_hetzner
+    assert ("touch /var/lib/notion-station/on" in done) is switches_on
+    assert (code == 0) is switches_on
+    if pauses_hetzner:
+        assert done.index("ssh:") < done.index("touch")
+
+
+@pytest.mark.parametrize(
+    ("kubectl", "has_cluster", "switches_on"),
+    [
+        ("echo on", True, False),
+        ("echo off", True, True),
+        ("exit 1", True, False),
+        ("exit 1", False, True),
+    ],
+    ids=["on", "off", "cannot tell", "never set up"],
+)
+def test_hetzner_only_takes_tasks_when_the_cluster_does_not(
+    tmp_path: Path, kubectl: str, has_cluster: bool, switches_on: bool
+) -> None:
+    if has_cluster:
+        (tmp_path / ".env.k3s").touch()
+
+    code, done = resume(tmp_path, "notion-resume", terraform="", kubectl=kubectl)
+
+    assert ("touch" in done) is switches_on
+    assert (code == 0) is switches_on

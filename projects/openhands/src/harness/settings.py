@@ -27,7 +27,7 @@ REQUIRED = (
 SERVICE_KEYS = {"openhands": "LOCAL_BACKEND_API_KEY", "roam": "ANTHROPIC_API_KEY"}
 DEFAULT_SERVICE = "openhands"
 # Optional, but only as a set, and only for OpenHands
-NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID")
+NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID", "NOTION_VIEW_ID")
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
 # Whole addresses only, so a typo can't let in a whole domain

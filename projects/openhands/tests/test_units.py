@@ -99,10 +99,12 @@ def test_notion_service_does_nothing_until_it_is_set_up(
     assert station["Unit"]["ConditionPathExists"] == "/etc/harness/notion.env"
 
 
-def test_notion_is_checked_every_two_minutes() -> None:
+def test_notion_is_checked_every_30_seconds() -> None:
     timer = load_unit("notion-station.timer")
 
-    assert timer["Timer"]["OnCalendar"] == "*:0/2"
+    assert timer["Timer"]["OnCalendar"] == "*:*:0/30"
+    # systemd is up to a minute late otherwise
+    assert timer["Timer"]["AccuracySec"] == "1s"
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 

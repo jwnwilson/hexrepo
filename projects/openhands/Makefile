@@ -45,7 +45,7 @@ setup:
 secret:
 	@./scripts/save-setting.sh $(NAME)
 
-# Stops the agent merging its own work
+# Stops anything reaching main without your approval
 protect-main:
 	@./scripts/protect-main.sh
 
@@ -100,19 +100,23 @@ NOTION_CHECK = sudo systemd-run --quiet --pipe --wait -p DynamicUser=yes \
 	/usr/bin/python3 -m notion_station.main --check
 NOTION_SWITCH = /var/lib/notion-station/on
 
-# Tests the connections and lists the Ready tasks. Changes nothing.
+# Tests the connections and lists the To Do tasks. Changes nothing.
 notion-check:
 	@$(SSH) '$(NOTION_CHECK)'
 
-# Lets the server start Ready tasks. Runs the service once first, because that
+# Lets the server start To Do tasks and answer replies. Runs the service once first, because that
 # creates the folder the switch is in.
 notion-resume: notion-check
-	@if kubectl $(IN_NOTION) -- test -e $(NOTION_SWITCH) 2> /dev/null; then \
-		echo "The cluster is taking tasks. Run make k3s-notion-pause first."; exit 1; fi
+	@if [ -f .env.k3s ]; then \
+		case "$$(kubectl $(IN_NOTION) -- sh -c 'test -e $(NOTION_SWITCH) && echo on || echo off')" in \
+			off) ;; \
+			on) echo "The cluster is taking tasks. Run make k3s-notion-pause first."; exit 1 ;; \
+			*) echo "Couldn't check whether the cluster is taking tasks, so nothing changed."; exit 1 ;; \
+		esac; fi
 	@$(SSH) 'sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)'
-	@echo "On. Ready tasks start within two minutes."
+	@echo "On. Tasks start once nobody has edited them for about three minutes."
 
-# Starts no more tasks. One that is already running carries on.
+# Starts no more tasks or replies, and merges nothing. A running turn finishes.
 notion-pause:
 	@$(SSH) 'sudo rm -f $(NOTION_SWITCH)'
 	@echo "Paused."
@@ -179,13 +183,15 @@ k3s-notion-check:
 # Lets the cluster take tasks from Notion. Pauses the Hetzner server first, or
 # both would take the same task.
 k3s-notion-resume: k3s-notion-check
-	@if $(TF) output -raw server_ip > /dev/null 2>&1; then \
+	@outputs=$$($(TF) output -json) || { \
+		echo "Couldn't check for a Hetzner server, so nothing changed."; exit 1; }; \
+	if echo "$$outputs" | grep -q server_ip; then \
 		$(SSH) 'sudo rm -f $(NOTION_SWITCH)' && echo "Paused on the Hetzner server."; \
 	else echo "Found no Hetzner server to pause."; fi
 	@kubectl $(IN_NOTION) -- touch $(NOTION_SWITCH)
 	@echo "On. The cluster checks Notion every 30 seconds."
 
-# Starts no more tasks. One that is already running carries on.
+# The same as notion-pause, on the cluster
 k3s-notion-pause:
 	@kubectl $(IN_NOTION) -- rm -f $(NOTION_SWITCH)
 	@echo "Paused."

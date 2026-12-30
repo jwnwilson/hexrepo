@@ -161,7 +161,12 @@ def test_error_names_the_env_file_used(
     assert "Missing in .env.k3s" in capsys.readouterr().err
 
 
-NOTION_ENV = {**ENV, "NOTION_TOKEN": "ntn_1", "NOTION_DATABASE_ID": "db"}
+NOTION_ENV = {
+    **ENV,
+    "NOTION_TOKEN": "ntn_1",
+    "NOTION_DATABASE_ID": "db",
+    "NOTION_VIEW_ID": "view",
+}
 
 
 def test_notion_file_exists_only_when_notion_is_set_up() -> None:
@@ -174,7 +179,7 @@ def test_notion_service_works_on_the_first_repository() -> None:
     env = {**NOTION_ENV, "GITHUB_REPOSITORIES": "hexrepo, aipet"}
 
     assert render_files(env)["notion.env"] == (
-        "NOTION_TOKEN=ntn_1\nNOTION_DATABASE_ID=db\n"
+        "NOTION_TOKEN=ntn_1\nNOTION_DATABASE_ID=db\nNOTION_VIEW_ID=view\n"
         f"TASK_REPOSITORY=hexrepo\nUI_HOST={ENV['UI_HOST']}\n"
     )
 

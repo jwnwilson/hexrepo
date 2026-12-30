@@ -1,0 +1,85 @@
+"""Everything we say to the agent, or to the owner on a task."""
+
+from collections.abc import Sequence
+
+MAX_QUOTE = 1500
+START_AGAIN = "To try again, update the task and set Status to To Do."
+REPLY_HERE = "Reply here to continue."
+CANNOT_READ = (
+    "The task is too long, or has something the Notion connection can't open. "
+    "Use plain text."
+)
+EMPTY = "The page is empty. Describe the change you want."
+GONE = (
+    "There is no conversation to continue, so your reply wasn't sent. Put it in the "
+    "task, then set Status to To Do to start again."
+)
+CLOSED_BY_HAND = "The pull request was closed without merging."
+CHECK_FAILED = f"You approved this, but a check failed. {REPLY_HERE}"
+WRONG_BRANCH = (
+    "The pull request would merge into a branch other than main, so it won't be "
+    f"merged. {REPLY_HERE}"
+)
+REFUSED = (
+    "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
+    "it, or set Status to In Review to try again."
+)
+NO_TEXT = "(A comment without text. Ask what it shows.)"
+
+
+def _quoted(comments: Sequence[str]) -> str:
+    return "\n\n".join(f"<comment>\n{text or NO_TEXT}\n</comment>" for text in comments)
+
+
+def _task(title: str, text: str) -> str:
+    return f'<task title="{title}">\n{text}\n</task>'
+
+
+def first_message(
+    title: str, text: str, comments: Sequence[str], branch: str, repository: str
+) -> str:
+    notes = f"\nThe owner's comments:\n\n{_quoted(comments)}\n" if comments else ""
+    return f"""Complete this task in https://github.com/{repository}.
+
+{_task(title, text)}
+{notes}
+How to work:
+- Clone the repository into this folder, or use the copy already here.
+- Follow AGENTS.md if the repository has one.
+- Investigate first. If the task is unclear, or has a choice only the owner can \
+make, ask before you build: end your turn with the questions.
+- Then follow .agents/skills/code-workflow/SKILL.md from start to finish, if the \
+repository has it. That includes running the app, screenshots and a GIF when anything \
+on screen changed, and marking the pull request ready. Read that file yourself, \
+because it may not load by name here.
+- Work on the branch {branch}. If it is already on GitHub, continue from it. If it \
+has an open pull request, update that one.
+- Open the pull request against the default branch.
+- Leave the pull request as a draft while you need an answer from the owner.
+- The repository is public. Never put secrets or personal details in it.
+- Never merge or approve a pull request, and never push to main. Once the owner \
+approves it on GitHub, it is merged for you.
+- End every turn with a short message to the owner: what you did, or what you need. \
+It is posted on the task.
+"""
+
+
+def reply_message(replies: Sequence[str], changed: tuple[str, str] | None) -> str:
+    """`changed` is the task's new title and text, if the agent hasn't seen them."""
+    parts = [f"The owner replied on the task:\n\n{_quoted(replies)}"]
+    if changed:
+        parts.append(
+            f"The owner also changed the task. It now says:\n\n{_task(*changed)}"
+        )
+    parts.append(
+        "Carry on under the same rules as before. If you change code, finish the "
+        "pull request again. End with a short message to the owner."
+    )
+    return "\n\n".join(parts)
+
+
+def agent_comment(message: str, conversation_url: str) -> str:
+    if len(message) <= MAX_QUOTE:
+        return message
+    rest = f"[Read the rest in OpenHands]({conversation_url})"
+    return f"{message[:MAX_QUOTE].rstrip()}…\n\n{rest}"

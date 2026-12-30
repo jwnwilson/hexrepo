@@ -1,11 +1,14 @@
-"""Remembers the current task on disk, so a restart never starts it twice."""
+"""Remembers on disk what Notion can't, so a restart never does anything twice."""
 
+import hashlib
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from notion_station.rules import Run
 
@@ -17,19 +20,42 @@ class StateError(Exception):
 
 
 @dataclass(frozen=True)
+class Record:
+    """What the agent already knows about a task."""
+
+    seen: tuple[str, ...]  # Comment IDs
+    digest: str  # Of the title and text
+
+
+def digest(title: str, text: str) -> str:
+    return hashlib.sha256(f"{title}\n{text}".encode()).hexdigest()
+
+
+@dataclass(frozen=True)
 class State:
     current: Run | None = None
-    starts: tuple[datetime, ...] = ()
+    starts: tuple[datetime, ...] = ()  # Of new tasks, not replies
+    records: Mapping[str, Record] = field(default_factory=dict)
 
-    def start(self, run: Run) -> "State":
+    def start(self, run: Run, record: Record | None) -> "State":
         oldest = run.started_at - KEEP_STARTS_FOR
         kept = tuple(start for start in self.starts if start >= oldest)
-        return State(current=run, starts=(*kept, run.started_at))
+        starts = kept if run.is_reply else (*kept, run.started_at)
+        started = replace(self, current=run, starts=starts)
+        return started.remember(run.page_id, record) if record else started
 
-    def mark_launched(self) -> "State":
+    def remember(self, page_id: str, record: Record) -> "State":
+        return replace(self, records={**self.records, page_id: record})
+
+    def forget(self, page_id: str) -> "State":
+        kept = {page: known for page, known in self.records.items() if page != page_id}
+        return replace(self, records=kept)
+
+    def mark_launched(self, now: datetime) -> "State":
         if self.current is None:
             return self
-        return replace(self, current=replace(self.current, is_launched=True))
+        run = replace(self.current, is_launched=True, started_at=now)
+        return replace(self, current=run)
 
     def finish(self) -> "State":
         return replace(self, current=None)
@@ -39,20 +65,29 @@ def _encode(state: State) -> str:
     return json.dumps(asdict(state), default=datetime.isoformat)
 
 
+def _decode_run(run: Any) -> Run:
+    return Run(
+        page_id=str(run["page_id"]),
+        title=str(run["title"]),
+        conversation_id=str(run["conversation_id"]),
+        started_at=datetime.fromisoformat(run["started_at"]),
+        is_launched=bool(run["is_launched"]),
+        message=str(run.get("message", "")),
+        is_reply=bool(run.get("is_reply", False)),
+    )
+
+
 def _decode(content: str) -> State:
     saved = json.loads(content)
     run = saved["current"]
     return State(
-        current=None
-        if run is None
-        else Run(
-            page_id=str(run["page_id"]),
-            title=str(run["title"]),
-            conversation_id=str(run["conversation_id"]),
-            started_at=datetime.fromisoformat(run["started_at"]),
-            is_launched=bool(run["is_launched"]),
-        ),
+        current=None if run is None else _decode_run(run),
         starts=tuple(datetime.fromisoformat(start) for start in saved["starts"]),
+        # Files from before replies existed have no records
+        records={
+            str(page_id): Record(tuple(map(str, known["seen"])), str(known["digest"]))
+            for page_id, known in saved.get("records", {}).items()
+        },
     )
 
 
@@ -69,7 +104,7 @@ class Store:
             return _decode(self._file.read_text())
         except FileNotFoundError:
             return State()
-        except (OSError, KeyError, TypeError, ValueError) as error:
+        except (OSError, AttributeError, KeyError, TypeError, ValueError) as error:
             raise StateError(
                 f"Cannot read {self._file}: {type(error).__name__}"
             ) from None
