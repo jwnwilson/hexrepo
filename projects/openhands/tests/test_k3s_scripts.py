@@ -14,7 +14,8 @@ from harness.settings import APP_KEY_FILE, REQUIRED
 PROJECT = Path(__file__).parents[1]
 UI_HOST = "agents-k3s.jwnwilson.co.uk"
 HOST_ENV = {name: f"value-{name.lower()}" for name in REQUIRED} | {
-    "HCLOUD_TOKEN": "hetzner"
+    "ALLOWED_EMAIL": "me@example.com,you@example.com",
+    "HCLOUD_TOKEN": "hetzner",
 }
 NEW_SECRETS = ("OAUTH2_PROXY_COOKIE_SECRET", "LOCAL_BACKEND_API_KEY")
 
