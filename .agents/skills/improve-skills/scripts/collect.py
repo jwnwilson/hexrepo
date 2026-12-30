@@ -87,11 +87,19 @@ def blocks_of(entry: dict, kind: str) -> list[dict]:
 
 def owner_text(entry: dict) -> str:
     """What the owner typed, or nothing for events, skills and shell input"""
-    if (entry.get("origin") or {}).get("kind") != "human" or entry.get("isMeta"):
+    # A message typed while the agent is working is saved as an attachment
+    queued = entry.get("attachment") or {}
+    is_queued = queued.get("type") == "queued_command"
+    source = queued if is_queued else entry
+    if source.get("isMeta") or source.get("isCompactSummary"):
         return ""
-    text = text_of((entry.get("message") or {}).get("content"))
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.DOTALL).strip()
-    return "" if text.startswith(("<bash-", "<create-pr-command>")) else text
+    # Older chats don't say who typed a message
+    if (source.get("origin") or {"kind": "human"}).get("kind") != "human":
+        return ""
+    content = queued.get("prompt") if is_queued else (entry.get("message") or {}).get("content")
+    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text_of(content), flags=re.DOTALL)
+    # Events, commands and shell input start with a tag
+    return "" if text.strip().startswith("<") else text.strip()
 
 
 def is_recent(entry: dict, since: datetime) -> bool:
@@ -112,16 +120,17 @@ def read_entries(path: Path):
 
 def read_chat(path: Path, since: datetime, seen: set[str]) -> dict:
     """Adds to seen, because a copied chat repeats the messages of the first one"""
-    messages, failures, skills, commands, before = [], [], [], {}, ""
+    messages, failures, skills, commands, answer = [], [], [], {}, []
     for entry in read_entries(path):
         if entry.get("type") == "assistant":
-            before = text_of(entry["message"].get("content")).strip() or before
+            # One answer is saved as several entries
+            answer.append(text_of(entry["message"].get("content")).strip())
             for call in blocks_of(entry, "tool_use"):
                 given = call.get("input") or {}
                 commands[call.get("id")] = given.get("command") or call.get("name", "")
                 if call.get("name") == "Skill" and given.get("skill") not in skills:
                     skills.append(given.get("skill"))
-        if entry.get("type") != "user" or not is_recent(entry, since):
+        if entry.get("type") not in ("user", "attachment") or not is_recent(entry, since):
             continue
         if entry.get("uuid") in seen:
             continue
@@ -136,7 +145,9 @@ def read_chat(path: Path, since: datetime, seen: set[str]) -> dict:
                 )
         said = owner_text(entry)
         if said:
-            messages.append({"date": date, "before": ending(before), "owner": clean(said)})
+            before = ending("\n".join(part for part in answer if part))
+            messages.append({"date": date, "before": before, "owner": clean(said)})
+            answer = []
     return {
         "chat": path.stem,
         "skills": skills,
@@ -145,12 +156,19 @@ def read_chat(path: Path, since: datetime, seen: set[str]) -> dict:
     }
 
 
-def chat_folders(home: Path, repo: Path) -> list[Path]:
-    name = re.sub(r"[^A-Za-z0-9]", "-", str(repo))
-    folders = home.glob(f"{name}*") if home.is_dir() else []
-    return sorted(
-        f for f in folders if f.name == name or f.name.startswith(f"{name}--claude-worktrees-")
-    )
+def is_inside(path: Path, roots: list[Path]) -> bool:
+    return any(path == root or root in path.parents for root in roots)
+
+
+def started_in(path: Path) -> Path | None:
+    return next((Path(e["cwd"]) for e in read_entries(path) if e.get("cwd")), None)
+
+
+def find_chats(home: Path, roots: list[Path], since: datetime) -> list[Path]:
+    """Recent chats that started in the repo, a folder inside it, or one of its worktrees"""
+    recent = [p for p in home.glob("*/*.jsonl") if p.stat().st_mtime >= since.timestamp()]
+    ours = [p for p in recent if (folder := started_in(p)) and is_inside(folder, roots)]
+    return sorted(ours, key=lambda p: p.stat().st_mtime)
 
 
 def without_markup(body: str) -> str:
@@ -203,15 +221,13 @@ def main() -> int:
     args = parser.parse_args()
 
     since = datetime.now(timezone.utc) - timedelta(days=args.days)
-    repo = Path(run("git", "worktree", "list", "--porcelain").splitlines()[0].split(" ", 1)[1])
-    checkout = Path(run("git", "rev-parse", "--show-toplevel").strip())
-    if {repo, checkout} & set(args.output.resolve().parents):
+    listed = run("git", "worktree", "list", "--porcelain").splitlines()
+    roots = [Path(line.split(" ", 1)[1]) for line in listed if line.startswith("worktree ")]
+    if is_inside(args.output.resolve(), roots):
         print("Choose an output file outside the repo, because it is public", file=sys.stderr)
         return 2
 
-    paths = [p for folder in chat_folders(CHATS, repo) for p in folder.glob("*.jsonl")]
-    paths = [p for p in paths if p.stat().st_mtime >= since.timestamp()]
-    paths = sorted(paths, key=lambda p: p.stat().st_mtime)
+    paths = find_chats(CHATS, roots, since)
     seen: set[str] = set()
     chats = [read_chat(path, since, seen) for path in paths]
     chats = [chat for chat in chats if chat["messages"] or chat["failures"]]

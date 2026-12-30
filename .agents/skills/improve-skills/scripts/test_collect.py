@@ -94,6 +94,50 @@ class ReadChatTest(unittest.TestCase):
         )
         self.assertEqual(chat["messages"], [])
 
+    def test_keeps_what_the_owner_typed_while_the_agent_worked(self):
+        def queued(text, uuid, origin):
+            return {
+                "type": "attachment",
+                "uuid": uuid,
+                "timestamp": NOW.isoformat(),
+                "attachment": {
+                    "type": "queued_command",
+                    "prompt": text,
+                    "origin": {"kind": origin},
+                },
+            }
+
+        chat = self.read(
+            queued("Stop, wrong project", "a", "human"),
+            queued([{"type": "text", "text": "Use this one"}], "b", "human"),
+            queued("event", "c", "task-notification"),
+        )
+        self.assertEqual(
+            [m["owner"] for m in chat["messages"]], ["Stop, wrong project", "Use this one"]
+        )
+
+    def test_joins_an_answer_that_was_saved_in_parts(self):
+        chat = self.read(
+            said("first", uuid="a"),
+            answered({"type": "text", "text": "I deleted it."}),
+            answered({"type": "tool_use", "id": "1", "name": "Bash", "input": {"command": "x"}}),
+            answered({"type": "text", "text": "Done."}),
+            said("Why?", uuid="b"),
+        )
+        self.assertEqual(chat["messages"][1]["before"], "I deleted it.\nDone.")
+
+    def test_reads_older_chats_that_do_not_say_who_typed(self):
+        def older(text, uuid, **extra):
+            entry = said(text, uuid=uuid, **extra)
+            return {key: value for key, value in entry.items() if key != "origin"}
+
+        chat = self.read(
+            older("Use uv", "a"),
+            older("<command-name>/clear</command-name>", "b"),
+            older("This session is being continued", "c", isCompactSummary=True),
+        )
+        self.assertEqual([m["owner"] for m in chat["messages"]], ["Use uv"])
+
     def test_counts_a_copied_message_once(self):
         seen = set()
         self.read(said("hello"), seen=seen)
@@ -118,14 +162,29 @@ class ReadChatTest(unittest.TestCase):
         self.assertTrue(chat["failures"][0]["error"].endswith("the reason"))
 
 
-class ChatFoldersTest(unittest.TestCase):
-    def test_finds_the_repo_and_its_worktrees_only(self):
+class FindChatsTest(unittest.TestCase):
+    def test_finds_chats_started_anywhere_in_the_repo_or_a_worktree(self):
+        started_in = {
+            "root": "/src/app",
+            "subfolder": "/src/app/projects/x",
+            "worktree": "/elsewhere/tree",
+            "neighbour": "/src/app-other",
+        }
         with tempfile.TemporaryDirectory() as folder:
-            home = Path(folder)
-            for name in ("-src-app", "-src-app--claude-worktrees-x", "-src-app-other"):
-                (home / name).mkdir()
-            found = [path.name for path in collect.chat_folders(home, Path("/src/app"))]
-        self.assertEqual(found, ["-src-app", "-src-app--claude-worktrees-x"])
+            for name, cwd in started_in.items():
+                path = Path(folder) / name / f"{name}.jsonl"
+                path.parent.mkdir()
+                path.write_text('{"type": "mode"}\n' + json.dumps({"cwd": cwd}))
+            roots = [Path("/src/app"), Path("/elsewhere/tree")]
+            found = {p.stem for p in collect.find_chats(Path(folder), roots, SINCE)}
+        self.assertEqual(found, {"root", "subfolder", "worktree"})
+
+
+class IsInsideTest(unittest.TestCase):
+    def test_covers_every_checkout(self):
+        roots = [Path("/src/app"), Path("/elsewhere/tree")]
+        self.assertTrue(collect.is_inside(Path("/elsewhere/tree/a/lessons.json"), roots))
+        self.assertFalse(collect.is_inside(Path("/tmp/lessons.json"), roots))
 
 
 class ReviewCommentsTest(unittest.TestCase):
