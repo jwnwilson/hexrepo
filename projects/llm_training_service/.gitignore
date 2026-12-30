@@ -1,0 +1,54 @@
+# Virtual environments
+.venv
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build / dist
+dist/
+build/
+*.egg-info/
+
+# Coverage
+.coverage
+htmlcov/
+
+# macOS
+.DS_Store
+
+# Environment files
+.env
+.env.smoke
+.env.smoke.*
+
+# Models (large binaries — store separately)
+models/*
+
+# Kaggle kernel staging directories
+.kaggle_kernels/
+models/kaggle_kernels/
+
+# Data (generated — not source-controlled)
+data/*
+
+# 3rd Party
+llama.cpp/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.secret.yaml
+
+# Brainstorming visual companion
+.superpowers/
+.worktrees/
+
+# The root .gitignore hides every folder called lib
+!ui/src/lib/

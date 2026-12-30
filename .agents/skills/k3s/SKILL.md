@@ -30,7 +30,7 @@ K3s on machines at the owner's home, managed with Rancher. The `kubectl` context
 7. Change files in the repo and deploy from them. The next deploy undoes `kubectl edit` and `kubectl patch`.
 8. Test in a temporary namespace, and delete only what you created.
 
-**The repo doesn't describe everything that runs.** Most live apps are in `default`, and some have no manifests here. `aipet-server` is in `projects/aipet/infra/k3s/app`. Those in `projects/aipet_be/infra/kubernetes` don't match what is live. Look at the cluster before you change an app, and never apply old manifests over it.
+**The repo doesn't describe everything that runs.** Most live apps are in `default`, and some have no manifests here. `aipet-server` is in `projects/aipet/infra/k3s/app`. `llm-api`, Temporal and `ecr-cred-refresh` are in `projects/llm_training_service/infra/k3s/app`. Those in `projects/aipet_be/infra/kubernetes` don't match what is live. Look at the cluster before you change an app, and never apply old manifests over it.
 
 ## Nodes
 
@@ -48,7 +48,7 @@ To use the x86 node, a pod needs both a toleration and a node selector: copy the
 - Manifests go in `projects/<app>/infra`. Copy the layout of [openhands/infra/k3s](../../../projects/openhands/infra/k3s): `app` for manifests, `tf` for DNS.
 - Give it its own namespace, resource limits, and network policies that deny by default. Allow `ingress-nginx` to reach the app, and cert-manager's check on port 8089: copy `certificate-checks` from [network.yaml](../../../projects/openhands/infra/k3s/app/network.yaml).
 - **Images must support arm64**, unless they run on `desktop-worker-01`. Pin the digest of the multi-platform index: the digest of one platform's image fails on the other with `exec format error`. Check with `docker buildx imagetools inspect <image>`.
-- **Private images** are in AWS ECR. In `default`, use the pull secret `ecr-credentials`. The `ecr-cred-refresh` job renews it every 6 hours. Another namespace can't use that secret, so ask the owner how the app should pull, or use a public image.
+- **Private images** are in AWS ECR. In `default`, use the pull secret `ecr-credentials`. The `ecr-cred-refresh` job renews it every 6 hours. It can only pull the repositories in `ecr_pull_repo_arns` in [llm_training_service's Terraform](../../../projects/llm_training_service/infra/tf/aws/environment/main.tf), so add a new one there, or its pods get `403 Forbidden`. Another namespace can't use that secret, so ask the owner how the app should pull, or use a public image.
 - **Storage** is `local-path`: a folder on one node's disk, with no copies or backups. The pod can only run on that node, and deleting a claim deletes its data.
 - **Internet traffic** comes through an inlets tunnel to `ingress-nginx`. Use the ingress class `nginx`. Traefik and ngrok are installed, but no app uses them.
 - **DNS:** use a name directly under `k3s.jwnwilson.co.uk`, such as `myapp.k3s.jwnwilson.co.uk`. A wildcard record already sends those to the tunnel, so an Ingress puts the app on the internet at once. Any other name needs its own Route 53 record, added with Terraform and pointed at the tunnel:

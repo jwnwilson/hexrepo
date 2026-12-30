@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-worker
+  labels:
+    app: temporal-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: temporal-worker
+  template:
+    metadata:
+      labels:
+        app: temporal-worker
+      annotations:
+        # The deploy fills it in, so a changed secret restarts the pods
+        secret-version: "<SECRET_VERSION>"
+    spec:
+      serviceAccountName: temporal-worker
+      imagePullSecrets:
+        - name: ecr-credentials
+      containers:
+        - name: temporal-worker
+          # Placeholder — stamped by CI deploy workflow with the proxy image ref
+          image: <ECR_PROXY_IMAGE>
+          command: ["python", "-m", "interactors.temporal.worker"]
+          env:
+            - name: PYTHONPATH
+              value: /app/src
+            - name: TRAINING_WORKER_IMAGE
+              # Placeholder — stamped by CI deploy workflow with the training image ref
+              value: <ECR_TRAINING_IMAGE>
+            - name: EXPORT_WORKER_IMAGE
+              # Placeholder — stamped by CI deploy workflow with the export image ref
+              value: <ECR_EXPORT_IMAGE>
+            - name: TEMPORAL_HOST
+              value: "temporal:7233"
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: aws-s3-bucket
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: aws-access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: aws-secret-access-key
+            - name: KAGGLE_AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: kaggle-aws-access-key-id
+                  optional: true
+            - name: KAGGLE_AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: kaggle-aws-secret-access-key
+                  optional: true
+            - name: KAGGLE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: kaggle-username
+                  optional: true
+            - name: KAGGLE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: kaggle-key
+                  optional: true
+            - name: KAGGLE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: kaggle-key
+                  optional: true
+            - name: RUNPOD_IMAGE
+              # Placeholder — stamped by CI deploy workflow with the remote training image ref
+              value: <ECR_RUNPOD_IMAGE>
+            - name: RUNPOD_EVAL_IMAGE
+              # Placeholder — stamped by CI deploy workflow with the remote training eval image ref
+              value: <ECR_RUNPOD_IMAGE>
+            - name: VASTAI_IMAGE
+              # Same pre-baked image as RunPod — stamped by CI deploy workflow
+              value: <ECR_RUNPOD_IMAGE>
+            - name: RUNPOD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: runpod-api-key
+                  optional: true
+            - name: VAST_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: vast-api-key
+                  optional: true
+            - name: REMOTE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: remote-host
+                  optional: true
+            - name: REMOTE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-secrets
+                  key: remote-user
+                  optional: true
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: llm-api-db-secret
+                  key: database-url
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "2Gi"
