@@ -189,7 +189,7 @@ def find_chats(
 ) -> list[Path]:
     """Recent chats that started in the repo, a folder inside it, or one of its worktrees
 
-    With repo, also chats from any folder that mention it.
+    With repo, also chats from any folder that mention that name.
     """
     recent = [p for p in home.glob("*/*.jsonl") if p.stat().st_mtime >= since.timestamp()]
     ours = [
@@ -263,7 +263,7 @@ def main() -> int:
 
     repo = None
     if args.any_folder:
-        repo = run("gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner").strip()
+        repo = run("gh", "repo", "view", "--json", "name", "-q", ".name").strip()
     paths = find_chats(CHATS, roots, since, repo)
     seen: set[str] = set()
     chats = [read_chat(path, since, seen) for path in paths]
