@@ -69,8 +69,33 @@ def _self_terminate() -> None:
         print(f"[bootstrap] self-terminate failed (non-fatal): {exc}", flush=True)
 
 
+def _mark_failed(s3) -> None:
+    """Report a crash, unless the job had already finished.
+
+    The worker deletes the rented machine only once status.txt says done or failed.
+    """
+    if _read_existing_status(s3) == "done":
+        return
+    s3.put_object(Bucket=BUCKET, Key=f"{RUN_ID}/status.txt", Body=b"failed")
+
+
 def main() -> None:
     s3 = _s3()
+    try:
+        _run_job(s3)
+    except SystemExit as exc:
+        if exc.code:
+            _mark_failed(s3)
+        raise
+    except BaseException:
+        _mark_failed(s3)
+        raise
+    finally:
+        # Always self-terminate so the pod can't restart and loop.
+        _self_terminate()
+
+
+def _run_job(s3) -> None:
     print(f"[bootstrap] run_id={RUN_ID}  bucket={BUCKET}", flush=True)
 
     # Log non-secret env vars to help diagnose startup failures.
@@ -93,7 +118,6 @@ def main() -> None:
             " — self-terminating to prevent restart loop",
             flush=True,
         )
-        _self_terminate()
         return
 
     s3.put_object(Bucket=BUCKET, Key=f"{RUN_ID}/status.txt", Body=b"pending")
@@ -110,7 +134,6 @@ def main() -> None:
         None,
     )
     if not whl_key:
-        s3.put_object(Bucket=BUCKET, Key=f"{RUN_ID}/status.txt", Body=b"failed")
         sys.exit("ERROR: no .whl found in S3 — re-submit to rebuild.")
 
     whl = Path("/tmp") / whl_key.split("/")[-1]
@@ -133,11 +156,7 @@ def main() -> None:
     print(f"[bootstrap] wheel installed ({install_target}) — starting job_type={job_type}", flush=True)
 
     import runpy
-    try:
-        runpy.run_module("interactors.cli.training.remote_worker", run_name="__main__")
-    finally:
-        # Always self-terminate so the pod can't restart and loop.
-        _self_terminate()
+    runpy.run_module("interactors.cli.training.remote_worker", run_name="__main__")
 
 
 if __name__ == "__main__":
