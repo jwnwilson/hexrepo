@@ -190,7 +190,7 @@ The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), a
 It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the inlets tunnel.
 
 1. Run `make k3s-setup`. It creates `.env.k3s` from `.env.host`, with new secrets.
-2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the three [for sandboxes](#try-a-pull-request-in-a-sandbox).
+2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the one [for sandboxes](#try-a-pull-request-in-a-sandbox).
 3. Run `make k3s-apply` for the DNS records. It shows the plan and asks first.
 4. Run `make k3s-deploy`, then `make k3s-verify`. The first download is about 2 GB.
 5. Run `make k3s-claude-login`, then `make k3s-copy-key`. Open the address, log in, and paste the key when OpenHands asks. It asks once per browser.
@@ -234,10 +234,7 @@ You -> tunnel -> ingress-nginx -> sandbox-login (Auth0) -> port 8101 to 8103 in 
 
 To add them to an existing install:
 
-1. In Auth0, on the application's **URLs** tab, add these callback URLs:
-   - `https://sandbox-1.jwnwilson.co.uk/oauth2/callback`
-   - `https://sandbox-2.jwnwilson.co.uk/oauth2/callback`
-   - `https://sandbox-3.jwnwilson.co.uk/oauth2/callback`
+1. In Auth0, on the application's **URLs** tab, add the callback URL `https://sandbox-*.jwnwilson.co.uk/oauth2/callback`. It covers all three. Don't shorten it to `*.jwnwilson.co.uk`, which would allow every site on the domain.
 2. Run `make k3s-apply` for the DNS records.
 3. Run `make k3s-deploy`. This restarts OpenHands once. Then run `make k3s-verify`.
 
