@@ -46,7 +46,7 @@ export function rename(node, name) {
   node.setAttribute("aria-label", name);
 }
 
-/** Moves inside OpenHands, without loading it again. */
+/** Moves inside the app, without loading it again. */
 export function pageLink(href, navigate, properties, ...children) {
   const link = element("a", { href, ...properties }, ...children);
   link.addEventListener("click", (event) => {

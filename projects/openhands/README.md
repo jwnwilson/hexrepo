@@ -296,7 +296,7 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - It can't approve or merge a pull request. Use the link in the task.
 - It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks, choose another view, or reply as you.
 
-It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads.
+It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads. Pi Roam's image includes the same file, so its board changes with the next image.
 
 ## Weekly skills review
 

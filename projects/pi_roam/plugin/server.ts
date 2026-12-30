@@ -1,7 +1,7 @@
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { type Answer, TaskBoard } from "./contract.ts";
+import { TaskBoard } from "./contract.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { answerQuestion, sessionFor } from "./sessions.ts";
@@ -21,17 +21,7 @@ export default defineFacet((host) => {
 	serveStore(host);
 	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
 	const ask = boardRunner(BOARD_COMMAND, { limitMs: BOARD_LIMIT_MS, log });
-	host.serve(
-		TaskBoard,
-		() => ({
-			list: (_args, ctx) => ask({ do: "list" }, ctx.abortSignal) as Promise<Answer<"list">>,
-			read: (args, ctx) => ask({ do: "read", ...args }, ctx.abortSignal) as Promise<Answer<"task">>,
-			save: (args, ctx) => ask({ do: "save", ...args }, ctx.abortSignal) as Promise<Answer<"task">>,
-			move: (args, ctx) => ask({ do: "move", ...args }, ctx.abortSignal) as Promise<Answer<"moved">>,
-			reply: (args, ctx) => ask({ do: "reply", ...args }, ctx.abortSignal) as Promise<Answer<"task">>,
-		}),
-		{ admit: admitOwner },
-	);
+	host.serve(TaskBoard, () => ({ ask: ({ request }, ctx) => ask(request, ctx.abortSignal) }), { admit: admitOwner });
 	contribute(host, tasksPlugin.id("tasks"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (ctx) => {

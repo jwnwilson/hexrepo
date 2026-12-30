@@ -108,11 +108,12 @@ def _answer_board() -> int:
     except ValueError:
         request = None
     try:
-        with connect(TOKEN_PATH) as (board, _):
+        choice = view_choice(setting("NOTION_VIEW_ID"))
+        with connect(TOKEN_PATH, choice.view_id_for(request)) as (board, _):
             store = Store(Path(setting("STATE_DIRECTORY")))
             now = datetime.now(UTC)
-            save_view = view_choice(setting("NOTION_VIEW_ID")).save
-            answer = handle(request, board, store.is_switched_on, now, NAME, save_view)
+            is_on = store.is_switched_on
+            answer = handle(request, board, is_on, now, NAME, choice.save)
     except ServiceError as error:
         logger.error("%s", error)
         answer = problem("unavailable", NOT_SET_UP)

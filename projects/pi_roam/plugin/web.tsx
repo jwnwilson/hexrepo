@@ -13,14 +13,17 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
-import { useLayoutEffect, useMemo } from "react";
-import { BoardScreen, type Calls } from "./board-app.tsx";
-import { BoardApp, type Problem, TaskBoard } from "./contract.ts";
+import { useCallback, useLayoutEffect } from "react";
+import { BoardPage } from "./board.tsx";
+import { type Ask, newMemory } from "./board-page.js";
+import { BoardApp, TaskBoard } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
 
 type Place = { readonly task: string | null };
 const NOTHING = [] as const;
+/** What the owner typed lasts as long as the page, so leaving the board and coming back changes nothing. */
+const memory = newMemory();
 
 /** Nothing for the board, or the open task's ID. */
 const boardRoute: RouteShape<Place> = {
@@ -79,18 +82,12 @@ function OwnersBoard({ held, task }: OwnersBoardProps) {
 	const { overlap } = useAction(held);
 	const { plain: board } = held;
 	const lost = t("notReached");
-	const calls = useMemo((): Calls => {
-		const reach = async <T,>(call: Parameters<typeof overlap<T>>[0]): Promise<T | Problem> => {
-			const result = await overlap(call);
+	const ask = useCallback<Ask>(
+		async (request) => {
+			const result = await overlap((ctx) => board.ask({ request }, ctx));
 			return result.kind === "done" ? result.value : { error: "unavailable", message: lost };
-		};
-		return {
-			list: () => reach((ctx) => board.list({}, ctx)),
-			read: (id) => reach((ctx) => board.read({ id }, ctx)),
-			save: (edit) => reach((ctx) => board.save(edit, ctx)),
-			move: (move) => reach((ctx) => board.move(move, ctx)),
-			reply: (reply) => reach((ctx) => board.reply(reply, ctx)),
-		};
-	}, [overlap, board, lost]);
-	return <BoardScreen calls={calls} task={task} />;
+		},
+		[overlap, board, lost],
+	);
+	return <BoardPage ask={ask} task={task} memory={memory} />;
 }

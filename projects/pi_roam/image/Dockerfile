@@ -28,17 +28,18 @@ COPY openhands/src/notion_station /opt/notion-station/src/notion_station
 COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
 RUN mkdir -p /opt/pi-plugins/agent-tasks
 COPY --chmod=644 \
-  pi_roam/plugin/board-app.tsx pi_roam/plugin/board-view.tsx \
-  pi_roam/plugin/board.module.css pi_roam/plugin/commands.ts \
-  pi_roam/plugin/contract.ts pi_roam/plugin/drafts.ts \
+  pi_roam/plugin/board.module.css pi_roam/plugin/board.tsx \
+  pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/messages.ts pi_roam/plugin/pass.ts \
   pi_roam/plugin/plugin.json pi_roam/plugin/plugin.ts \
-  pi_roam/plugin/polling.ts pi_roam/plugin/program.ts \
-  pi_roam/plugin/server.ts pi_roam/plugin/sessions.ts \
-  pi_roam/plugin/sign-in.ts pi_roam/plugin/sign-in-page.ts \
-  pi_roam/plugin/store.ts pi_roam/plugin/task-view.tsx \
-  pi_roam/plugin/web-plugin.ts pi_roam/plugin/web.tsx \
+  pi_roam/plugin/program.ts pi_roam/plugin/server.ts \
+  pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
+  pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
+  pi_roam/plugin/web.tsx \
   /opt/pi-plugins/agent-tasks/
+# The board's page, which OpenHands shares too
+COPY --chmod=644 openhands/apps/task-board/extension.js \
+  /opt/pi-plugins/agent-tasks/board-page.js
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # Pi Roam doesn't start for a user without a name

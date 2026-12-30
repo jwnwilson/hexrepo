@@ -2,12 +2,11 @@
 
 import { closeDialog, openDialog } from "./dialog.js";
 import { button, drawGlyph, drawTrouble, element, iconButton, pageLink, quiet, toneOf } from "./dom.js";
-import { ask } from "./server.js";
 
 const NOTICE_MS = 10_000;
 const EXPLANATION = "These stay in Notion, but agents don't take them. Restoring one puts it back in its column.";
 
-export const setArchived = (id, isArchived) => ask({ do: "archive", id, isArchived });
+export const setArchived = (ask, id, isArchived) => ask({ do: "archive", id, isArchived });
 
 /** Says what was archived, with a way back. Lasts through a change of page. */
 export function drawNotice(root, memory, undo) {
@@ -45,7 +44,7 @@ export function drawNotice(root, memory, undo) {
   };
 }
 
-export async function openArchive(root, { href, navigate, restored }) {
+export async function openArchive(root, { ask, address, navigate }, restored) {
   const leave = () => closeDialog(dialog);
   const trouble = element("div");
   const list = element("ul", { className: "archive" }, quiet("Loading archived tasks…"));
@@ -56,7 +55,7 @@ export async function openArchive(root, { href, navigate, restored }) {
   const drawRow = (card) => {
     const restore = button("Restore", async () => {
       restore.disabled = true;
-      const answer = await setArchived(card.id, false);
+      const answer = await setArchived(ask, card.id, false);
       restore.disabled = false;
       trouble.replaceChildren(...drawTrouble("ok" in answer ? null : answer));
       if (!("ok" in answer)) return;
@@ -68,7 +67,7 @@ export async function openArchive(root, { href, navigate, restored }) {
     });
     restore.setAttribute("aria-label", `Restore ${card.title}`);
     const glyph = drawGlyph(toneOf(card.status));
-    const words = element("div", {}, pageLink(href(card.id), navigate, { textContent: card.title }), quiet(card.status));
+    const words = element("div", {}, pageLink(address(card.id), navigate, { textContent: card.title }), quiet(card.status));
     const row = element("li", {}, glyph, words, restore);
     return row;
   };

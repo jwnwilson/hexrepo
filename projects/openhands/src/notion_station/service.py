@@ -44,10 +44,13 @@ def notion_client(token: str, timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
 
 
 @contextmanager
-def connect(token_path: Path) -> Iterator[tuple[Board, PullRequests]]:
+def connect(
+    token_path: Path, view_id: str | None = None
+) -> Iterator[tuple[Board, PullRequests]]:
+    """To the view that the owner chose, unless `view_id` is another."""
     token = setting("NOTION_TOKEN")
     database_id = setting("NOTION_DATABASE_ID")
-    view_id = view_choice(setting("NOTION_VIEW_ID")).view_id()
+    view_id = view_id or view_choice(setting("NOTION_VIEW_ID")).view_id()
     repository = setting("TASK_REPOSITORY")
     with (
         notion_client(token) as board,

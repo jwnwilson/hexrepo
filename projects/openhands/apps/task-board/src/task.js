@@ -1,15 +1,15 @@
 // One task, in a window over the board.
 
-import { HOME } from "./board.js";
 import { openDialog } from "./dialog.js";
 import { EMPTY, changesOf, isOutdated, isSaved, withoutEdit } from "./drafts.js";
 import { button, drawIcon, drawTrouble, drawer, element, iconButton, newTab, rename, troubleNow, unlessSignedOut } from "./dom.js";
 import { messagesOf, replyOf } from "./messages.js";
-import { ask, keepFresh } from "./server.js";
+import { keepFresh } from "./server.js";
 import { statusMenu } from "./status.js";
 import { wordsOf } from "./words.js";
 
-export function openTask(root, id, memory, navigate, board) {
+export function openTask(root, id, memory, { ask, address, navigate }, board) {
+  const leave = () => navigate(address(null));
   // One for each task, also while a reply is on its way and another page is open
   const kept = memory.tasks.get(id) ?? { draft: EMPTY, isEditing: false, isBusy: false, refusal: null, redraw() {} };
   memory.tasks.set(id, kept);
@@ -46,7 +46,8 @@ export function openTask(root, id, memory, navigate, board) {
     const answer = await run({ do: "archive", isArchived });
     if ("ok" in answer && isArchived) {
       board.archived(task);
-      navigate(HOME);
+      // Unless the owner went somewhere else before the answer came
+      if (memory.open && [id, null].includes(memory.open.task)) leave();
       return;
     }
     kept.redraw();
@@ -54,7 +55,7 @@ export function openTask(root, id, memory, navigate, board) {
     await Promise.all([fresh.refresh(), refreshBoard]);
   };
 
-  const page = drawWindow({ root, kept, memory, setDraft, send, archive, leave: () => navigate(HOME) });
+  const page = drawWindow({ root, kept, memory, setDraft, send, archive, leave });
   const fresh = keepFresh(
     () => ask({ do: "read", id }),
     page.draw,

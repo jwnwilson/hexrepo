@@ -1,13 +1,13 @@
 import { drawNotice, openArchive, setArchived } from "./archive.js";
 import { button, drawGlyph, drawTrouble, drawer, element, newTab, pageLink, quiet, toneOf, troubleNow, unlessSignedOut, drawIcon, iconButton } from "./dom.js";
-import { ask, keepFresh, problem } from "./server.js";
+import { keepFresh, problem } from "./server.js";
 import { changeView } from "./view.js";
 
-export const HOME = "/extensions/task-board/board";
 const UNSAVED = "This task has unsaved changes. Open it and save them first.";
 const YOURS = "yours";
 
-export function openBoard(root, memory, navigate) {
+export function openBoard(root, memory, app) {
+  const { ask, address, navigate } = app;
   let dragged = null;
   let moving = null;
   let refusal = null;
@@ -40,7 +40,7 @@ export function openBoard(root, memory, navigate) {
     return fresh.refresh();
   };
   const archived = button("Archived", () =>
-    openArchive(root, { href: (id) => `${HOME}/${id}`, navigate, restored }),
+    openArchive(root, app, restored),
   );
 
   // It is gone at once, even if the refresh is slow or fails
@@ -51,7 +51,7 @@ export function openBoard(root, memory, navigate) {
   };
   const archive = async (card) => {
     refusal = null;
-    const answer = await fresh.change(() => setArchived(card.id, true));
+    const answer = await fresh.change(() => setArchived(ask, card.id, true));
     if ("ok" in answer) {
       leave(card);
     } else {
@@ -61,7 +61,7 @@ export function openBoard(root, memory, navigate) {
     await fresh.refresh();
   };
   const undo = async ({ id }) => {
-    const answer = await fresh.change(() => setArchived(id, false));
+    const answer = await fresh.change(() => setArchived(ask, id, false));
     refusal = "ok" in answer ? null : answer;
     await fresh.refresh();
   };
@@ -104,7 +104,7 @@ export function openBoard(root, memory, navigate) {
     if (!isKept) move(card, column);
   };
   const drawColumns = drawer(columns, (list, now, unsaved) =>
-    columnsNow(list, now).map((column) => drawColumn(column, { unsaved, navigate, accepts, drag, drop, archive })),
+    columnsNow(list, now).map((column) => drawColumn(column, { unsaved, address, navigate, accepts, drag, drop, archive })),
   );
 
   const fresh = keepFresh(
@@ -181,7 +181,7 @@ function drawColumn(column, tools) {
   return node;
 }
 
-function drawCard(card, { unsaved, navigate, drag, archive }) {
+function drawCard(card, { unsaved, address, navigate, drag, archive }) {
   const isUnsaved = unsaved.includes(card.id);
   const properties = { className: "card", draggable: true, dataset: { card: card.id } };
   const details = [
@@ -193,7 +193,7 @@ function drawCard(card, { unsaved, navigate, drag, archive }) {
     element("span", { className: "name", textContent: card.title }),
     ...(details.length > 0 ? [element("span", { className: "details" }, ...details)] : []),
   ];
-  const link = pageLink(`${HOME}/${card.id}`, navigate, properties, ...parts);
+  const link = pageLink(address(card.id), navigate, properties, ...parts);
   link.addEventListener("dragstart", (event) => {
     event.dataTransfer?.setData("text/plain", card.title); // Firefox needs some
     drag(card);

@@ -1,4 +1,4 @@
-// What the owner typed and hasn't saved or sent. Kept as long as OpenHands is open.
+// What the owner typed and hasn't saved or sent. Kept as long as the app is open.
 
 export const EMPTY = {};
 
