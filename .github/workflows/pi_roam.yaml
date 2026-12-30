@@ -8,6 +8,7 @@ on:
       - projects/pi_roam/**
       - projects/openhands/src/harness/**
       - projects/openhands/src/notion_station/**
+      - projects/openhands/apps/task-board/extension.js
       - projects/openhands/tests/fake_notion.py
       - projects/openhands/tests/station_world.py
       - projects/openhands/infra/host/**
@@ -20,6 +21,7 @@ on:
       - projects/pi_roam/**
       - projects/openhands/src/harness/**
       - projects/openhands/src/notion_station/**
+      - projects/openhands/apps/task-board/extension.js
       - projects/openhands/tests/fake_notion.py
       - projects/openhands/tests/station_world.py
       - projects/openhands/infra/host/**

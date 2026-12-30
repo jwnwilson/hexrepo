@@ -60,14 +60,19 @@ it("shows the board to the owner only", async () => {
 	const guest = await person(world.server, { name: "Guest" }, context);
 	const agent = { kind: "worker", session: session! } as const;
 	const list = async (principal: PiRoamPrincipal) =>
-		world.server.host.root(async (ctx) => (await ctx.get(TaskBoard, {})).list({}, ctx), context, { principal });
+		world.server.host.root(
+			async (ctx) => (await ctx.get(TaskBoard, {})).ask({ request: { do: "list" } }, ctx),
+			context,
+			{ principal },
+		);
 
 	// There is no program for the rules here, and that is what the owner hears
-	assert.deepEqual(Object.keys(await list(await owner(world.server, context))), ["error", "message"]);
+	const answer = await list(await owner(world.server, context));
+	assert.deepEqual(Object.keys(answer as object), ["error", "message"]);
 	await refused(list(guest), "forbidden");
 	await refused(list(agent), "forbidden");
 	await refused(
-		world.root(async (ctx) => (await ctx.get(TaskBoard, {})).list({}, ctx)),
+		world.root(async (ctx) => (await ctx.get(TaskBoard, {})).ask({ request: { do: "list" } }, ctx)),
 		"forbidden",
 	);
 });

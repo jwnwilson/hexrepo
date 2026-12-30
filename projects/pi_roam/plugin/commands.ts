@@ -8,7 +8,7 @@ import { killGroup, logLines } from "./program.ts";
 const UNAVAILABLE: Problem = { error: "unavailable", message: "Pi Roam couldn't read the tasks. Try again." };
 
 export type BoardOptions = { readonly limitMs: number; log(line: string): void };
-export type RunBoard = (request: object, signal?: AbortSignal) => Promise<unknown>;
+export type RunBoard = (request: unknown, signal?: AbortSignal) => Promise<unknown>;
 
 /** Its answers are the program's, or a problem. It never throws. */
 export function boardRunner(command: readonly string[], { limitMs, log }: BoardOptions): RunBoard {

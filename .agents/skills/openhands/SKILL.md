@@ -22,7 +22,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
 
-Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page, built from its `src` with `npm run build`). If you add a field to an answer in `board.py`, add it to `projects/pi_roam/plugin/contract.ts` too.
+Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page, in OpenHands and Pi Roam, built from its `src` with `npm run build`).
 
 On the cluster, all in the `openhands` namespace:
 
@@ -66,7 +66,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
    make test
    kubectl kustomize --load-restrictor LoadRestrictionsNone infra/k3s/app
    ```
-3. If you changed `src/harness`, `src/notion_station`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
+3. If you changed `src/harness`, `src/notion_station`, `apps/task-board`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
 4. After the merge, and with the owner's approval, deploy from an updated `main`, then verify. A deploy restarts OpenHands and interrupts running conversations.
 5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
 

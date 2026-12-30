@@ -1,118 +1,24 @@
-/* The container query below needs a container of our own: at home, nothing around an app is one. */
+/* The board's colours in Pi Roam's light and dark theme. The dark ones are those of OpenHands. */
 .page {
-	container-type: inline-size;
-	padding-block: var(--semantic-dimension-space-padding-medium);
-}
+	--oh-foreground: light-dark(#2c2c2c, #ececec);
+	--oh-contrast: light-dark(#111, #fff);
+	--oh-muted: light-dark(#666, #9b9b9b);
+	--oh-background: light-dark(#fff, #181818);
+	--oh-color-base-secondary: light-dark(#f5f5f5, #202020);
+	--oh-surface-raised: light-dark(#e8e8e8, #282828);
+	--oh-border-subtle: light-dark(#e0e0e0, #313131);
+	--oh-border: light-dark(#adadad, #404040);
+	--oh-focus: light-dark(#111, #fff);
+	--oh-danger: light-dark(#c8372b, #e76a5e);
+	--oh-color-primary: light-dark(#1c1c1c, #fff);
+	--oh-accent-foreground: light-dark(#fff, #0b0b0b);
+	--board-yours: light-dark(#955800, #f0b04a);
+	--board-working: light-dark(#2463d1, #7eb0ff);
+	--board-done: light-dark(#1f7a4d, #72c69a);
 
-.header,
-.facts {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-medium);
-}
-
-.quiet {
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-secondary);
-}
-
-.trouble {
-	color: var(--semantic-color-text-negative);
-}
-
-.columns {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	align-items: start;
-	gap: var(--semantic-dimension-space-gap-medium);
-	margin-block-start: var(--semantic-dimension-space-padding-medium);
-}
-
-@container (width >= 40rem) {
-	.columns {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-}
-
-@container (width >= 64rem) {
-	.columns {
-		grid-template-columns: repeat(5, minmax(0, 1fr));
-	}
-}
-
-.column,
-.task,
-.messages,
-.conflict {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	align-content: start;
-	gap: var(--semantic-dimension-space-gap-small);
-}
-
-.column {
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-medium);
-}
-
-.column[data-accepts] {
-	border-color: var(--semantic-color-focus-ring);
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-.card {
-	display: grid;
-	gap: var(--semantic-dimension-space-gap-xx-small);
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-canvas);
-	text-decoration: none;
-}
-
-.card:hover {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-}
-
-.title,
-.words {
-	overflow-wrap: anywhere;
-}
-
-.words {
-	white-space: pre-wrap;
-}
-
-.task {
-	max-inline-size: 48rem;
-	gap: var(--semantic-dimension-space-gap-medium);
-}
-
-.status {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-}
-
-.status select {
-	min-block-size: var(--semantic-dimension-size-large);
-	padding-inline: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-primary);
-	font: inherit;
-}
-
-.description {
-	min-block-size: 12rem;
-}
-
-.message,
-.conflict {
-	padding: var(--semantic-dimension-space-padding-small);
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-small);
+	min-block-size: 100%;
+	background: var(--oh-background);
+	/* Pi Roam turns this off, but agents' answers are worth copying */
+	-webkit-user-select: text;
+	user-select: text;
 }

@@ -10,9 +10,9 @@
   --hover: var(--oh-surface-raised, #2c313f);
   --line: var(--oh-border-subtle, #383f50);
   --edge: var(--oh-border, #4b5468);
-  --yours: #f0b04a;
-  --working: #7eb0ff;
-  --done: #72c69a;
+  --yours: var(--board-yours, #f0b04a);
+  --working: var(--board-working, #7eb0ff);
+  --done: var(--board-done, #72c69a);
   container-type: inline-size;
   padding: 1.25rem;
   color: var(--ink);

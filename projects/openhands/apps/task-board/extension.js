@@ -218,7 +218,7 @@ function closeDialog(dialog) {
 // src/archive.js
 var NOTICE_MS = 1e4;
 var EXPLANATION = "These stay in Notion, but agents don't take them. Restoring one puts it back in its column.";
-var setArchived = (id, isArchived) => ask({ do: "archive", id, isArchived });
+var setArchived = (ask2, id, isArchived) => ask2({ do: "archive", id, isArchived });
 function drawNotice(root, memory, undo) {
   const node = element("div", { className: "notice", attributes: { role: "status" } });
   root.append(node);
@@ -253,7 +253,7 @@ function drawNotice(root, memory, undo) {
     stop: () => clearTimeout(timer)
   };
 }
-async function openArchive(root, { href, navigate, restored }) {
+async function openArchive(root, { ask: ask2, address: address2, navigate }, restored) {
   const leave = () => closeDialog(dialog);
   const trouble = element("div");
   const list = element("ul", { className: "archive" }, quiet("Loading archived tasks…"));
@@ -263,7 +263,7 @@ async function openArchive(root, { href, navigate, restored }) {
   const drawRow = (card) => {
     const restore = button("Restore", async () => {
       restore.disabled = true;
-      const answer2 = await setArchived(card.id, false);
+      const answer2 = await setArchived(ask2, card.id, false);
       restore.disabled = false;
       trouble.replaceChildren(...drawTrouble("ok" in answer2 ? null : answer2));
       if (!("ok" in answer2)) return;
@@ -275,11 +275,11 @@ async function openArchive(root, { href, navigate, restored }) {
     });
     restore.setAttribute("aria-label", `Restore ${card.title}`);
     const glyph = drawGlyph(toneOf(card.status));
-    const words = element("div", {}, pageLink(href(card.id), navigate, { textContent: card.title }), quiet(card.status));
+    const words = element("div", {}, pageLink(address2(card.id), navigate, { textContent: card.title }), quiet(card.status));
     const row = element("li", {}, glyph, words, restore);
     return row;
   };
-  const answer = await ask({ do: "archived" });
+  const answer = await ask2({ do: "archived" });
   if (!("ok" in answer)) {
     list.replaceChildren();
     trouble.replaceChildren(...drawTrouble(answer));
@@ -320,10 +320,10 @@ function changeView(root, view, save) {
 }
 
 // src/board.js
-var HOME = "/extensions/task-board/board";
 var UNSAVED = "This task has unsaved changes. Open it and save them first.";
 var YOURS = "yours";
-function openBoard(root, memory, navigate) {
+function openBoard(root, memory, app) {
+  const { ask: ask2, address: address2, navigate } = app;
   let dragged = null;
   let moving = null;
   let refusal = null;
@@ -337,7 +337,7 @@ function openBoard(root, memory, navigate) {
   const columns = element("div", { className: "columns" });
   jump.hidden = true;
   const saveView = async (link) => {
-    const answer = await fresh.change(() => ask({ do: "view", link }));
+    const answer = await fresh.change(() => ask2({ do: "view", link }));
     if ("ok" in answer) await fresh.refresh();
     return answer;
   };
@@ -354,7 +354,7 @@ function openBoard(root, memory, navigate) {
   };
   const archived = button(
     "Archived",
-    () => openArchive(root, { href: (id) => `${HOME}/${id}`, navigate, restored })
+    () => openArchive(root, app, restored)
   );
   const leave = (card) => {
     notice.show(card);
@@ -362,7 +362,7 @@ function openBoard(root, memory, navigate) {
   };
   const archive = async (card) => {
     refusal = null;
-    const answer = await fresh.change(() => setArchived(card.id, true));
+    const answer = await fresh.change(() => setArchived(ask2, card.id, true));
     if ("ok" in answer) {
       leave(card);
     } else {
@@ -372,7 +372,7 @@ function openBoard(root, memory, navigate) {
     await fresh.refresh();
   };
   const undo = async ({ id }) => {
-    const answer = await fresh.change(() => setArchived(id, false));
+    const answer = await fresh.change(() => setArchived(ask2, id, false));
     refusal = "ok" in answer ? null : answer;
     await fresh.refresh();
   };
@@ -384,7 +384,7 @@ function openBoard(root, memory, navigate) {
     refusal = null;
     moving = { card, title };
     fresh.draw();
-    const answer = await fresh.change(() => ask({ do: "move", id: card.id, from: card.status, to: drop2 }));
+    const answer = await fresh.change(() => ask2({ do: "move", id: card.id, from: card.status, to: drop2 }));
     if ("error" in answer) refusal = answer;
     moving = null;
     if ("ok" in answer) {
@@ -411,10 +411,10 @@ function openBoard(root, memory, navigate) {
   };
   const drawColumns = drawer(
     columns,
-    (list, now, unsaved) => columnsNow(list, now).map((column) => drawColumn(column, { unsaved, navigate, accepts, drag, drop, archive }))
+    (list, now, unsaved) => columnsNow(list, now).map((column) => drawColumn(column, { unsaved, address: address2, navigate, accepts, drag, drop, archive }))
   );
   const fresh = keepFresh(
-    () => ask({ do: "list" }),
+    () => ask2({ do: "list" }),
     ({ value: list, at: at2, trouble: now }) => {
       memory.list = list;
       showTrouble(...troubleNow(refusal, now, at2));
@@ -478,7 +478,7 @@ function drawColumn(column, tools) {
   node.append(...cards.map((card) => drawCard(card, tools)));
   return node;
 }
-function drawCard(card, { unsaved, navigate, drag, archive }) {
+function drawCard(card, { unsaved, address: address2, navigate, drag, archive }) {
   const isUnsaved = unsaved.includes(card.id);
   const properties = { className: "card", draggable: true, dataset: { card: card.id } };
   const details = [
@@ -490,7 +490,7 @@ function drawCard(card, { unsaved, navigate, drag, archive }) {
     element("span", { className: "name", textContent: card.title }),
     ...details.length > 0 ? [element("span", { className: "details" }, ...details)] : []
   ];
-  const link = pageLink(`${HOME}/${card.id}`, navigate, properties, ...parts);
+  const link = pageLink(address2(card.id), navigate, properties, ...parts);
   link.addEventListener("dragstart", (event) => {
     event.dataTransfer?.setData("text/plain", card.title);
     drag(card);
@@ -507,216 +507,6 @@ function drawCard(card, { unsaved, navigate, drag, archive }) {
   }
   return node;
 }
-
-// src/styles.css
-var styles_default = `/* OpenHands' own styles reach this page too. Don't use a class name it styles, such as prose or heading. */
-/* OpenHands' own colours, with a fallback for each. Only "yours" is strong, because
-   it is what the owner came for. */
-.task-board {
-  --ink: var(--oh-foreground, #eef2f7);
-  --strong: var(--oh-contrast, #fff);
-  --muted: var(--oh-muted, #a3b0c4);
-  --ground: var(--oh-background, #181b23);
-  --raised: var(--oh-color-base-secondary, #21252f);
-  --hover: var(--oh-surface-raised, #2c313f);
-  --line: var(--oh-border-subtle, #383f50);
-  --edge: var(--oh-border, #4b5468);
-  --yours: #f0b04a;
-  --working: #7eb0ff;
-  --done: #72c69a;
-  container-type: inline-size;
-  padding: 1.25rem;
-  color: var(--ink);
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-.task-board :is(*, *::before, *::after) { box-sizing: border-box; }
-.task-board :is(h1, h2, h3, h4, h5, h6, p, dl, dd, figure) { margin: 0; }
-.task-board :is(h1, h2, h3, h4, h5, h6) { color: var(--strong); font-weight: 600; }
-.task-board [hidden] { display: none !important; }
-.task-board :is(p, div, dl):empty { display: none; }
-.task-board a { color: var(--strong); text-underline-offset: 3px; text-decoration: underline; text-decoration-color: var(--edge); }
-.task-board a:hover { text-decoration-color: currentColor; }
-.task-board :is(a, input, textarea, button, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
-.task-board .quiet { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
-.task-board .trouble { padding: 0.75rem 1rem; border-radius: 8px; background: color-mix(in srgb, var(--oh-danger, #e76a5e) 16%, transparent); overflow-wrap: anywhere; }
-
-/* Icons */
-.task-board svg { flex: none; display: inline-block; vertical-align: -0.125rem; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.task-board a > svg.line { vertical-align: -0.0625rem; width: 0.75rem; height: 0.75rem; margin-left: 0.375rem; color: var(--muted); }
-.task-board .glyph { color: var(--muted); }
-.task-board .glyph .solid { fill: currentColor; }
-.task-board .glyph .cut { stroke: var(--ground); }
-.task-board .glyph.next { color: var(--ink); }
-.task-board .glyph.working { color: var(--working); }
-.task-board .glyph.working .solid { stroke: none; }
-.task-board .glyph.yours { color: var(--yours); }
-.task-board .glyph.done { color: var(--done); }
-
-/* Fields and buttons */
-.task-board :is(input, textarea) { width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--ground); color: var(--strong); font: inherit; }
-.task-board ::placeholder { color: var(--muted); opacity: 1; }
-.task-board textarea { display: block; overflow: hidden; resize: none; }
-.task-board button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.375rem 0.875rem; border: 1px solid var(--edge); border-radius: 8px; background: transparent; color: var(--strong); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
-.task-board button:hover:not(:disabled) { background: var(--hover); }
-.task-board button.primary { border-color: transparent; background: var(--oh-color-primary, #fff); color: var(--oh-accent-foreground, #0b0e14); }
-.task-board button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--oh-color-primary, #fff) 86%, var(--ground)); }
-.task-board button.icon { width: 2.25rem; padding: 0; border-color: transparent; color: var(--muted); }
-.task-board button.icon:hover { color: var(--strong); }
-.task-board button:disabled { cursor: not-allowed; opacity: 0.45; }
-.task-board .labelled { display: grid; gap: 0.375rem; }
-.task-board .labelled label { color: var(--strong); font-weight: 500; }
-.task-board .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
-.task-board .tag { display: inline-block; padding: 0 0.5rem; border-radius: 4px; background: var(--hover); color: var(--ink); font-size: 0.75rem; line-height: 1.25rem; }
-
-/* The board */
-.task-board .jump { min-height: 2rem; padding-block: 0.125rem; border-color: color-mix(in srgb, var(--yours) 45%, transparent); color: var(--yours); }
-@container (width >= 58rem) { .task-board .jump { display: none; } }
-.task-board .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-bottom: 1.25rem; }
-.task-board .top h1 { font-size: 1.375rem; line-height: 1.75rem; letter-spacing: -0.01em; }
-.task-board :is(.tools, .source) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.task-board .tools { margin-left: auto; }
-.task-board .source a { margin-right: 0.25rem; }
-.task-board .tools button { min-height: 2rem; padding-block: 0.125rem; }
-.task-board > div > .trouble { margin-bottom: 1.25rem; }
-.task-board .columns { display: grid; grid-auto-columns: minmax(10.5rem, 1fr); grid-auto-flow: column; align-items: start; gap: 0.75rem; margin-inline: -1.25rem; padding: 0.125rem 1.25rem 1rem; overflow-x: auto; scroll-padding-inline: 1.25rem; scroll-snap-type: x proximity; }
-.task-board .columns section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.5rem; min-height: 9rem; padding: 0.625rem; border-radius: 12px; background: color-mix(in srgb, var(--raised) 45%, transparent); scroll-snap-align: start; }
-.task-board .columns h2 { display: flex; align-items: center; gap: 0.5rem; padding: 0.125rem 0.25rem 0.25rem; font-size: 0.875rem; }
-.task-board .columns section.yours { background: color-mix(in srgb, var(--yours) 13%, transparent); }
-.task-board .columns section[data-accepts] { outline: 2px dashed var(--muted); outline-offset: -2px; }
-.task-board .card { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); text-decoration: none; overflow-wrap: anywhere; cursor: grab; }
-.task-board .card:hover { border-color: var(--edge); background: var(--hover); }
-.task-board .card:active { cursor: grabbing; }
-.task-board .card .name { font-weight: 500; }
-.task-board .card .details { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
-.task-board .card .note { color: var(--muted); font-size: 0.8125rem; }
-.task-board .yours .card { border-color: color-mix(in srgb, var(--yours) 38%, transparent); }
-.task-board .yours .card .note { color: var(--yours); font-weight: 500; }
-
-.task-board .slot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
-.task-board .slot .icon { position: absolute; top: 0.375rem; right: 0.375rem; width: 2rem; min-height: 2rem; background: var(--hover); opacity: 0; }
-.task-board .slot:is(:hover, :focus-within) .icon { opacity: 1; }
-/* Nobody could see it before touching it. The task has the same button */
-@media (hover: none) { .task-board .slot .icon { display: none; } }
-.task-board .notice { position: fixed; z-index: 1; right: 0; bottom: 1.5rem; left: 0; display: flex; align-items: center; gap: 1rem; width: fit-content; max-width: min(32rem, calc(100vw - 2rem)); margin-inline: auto; padding: 0.5rem 0.5rem 0.5rem 1rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
-.task-board .notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.task-board .notice strong { color: var(--strong); font-weight: 600; }
-
-/* Windows */
-.task-board dialog { display: flex; flex-direction: column; width: min(64rem, calc(100vw - 3rem)); max-width: none; height: min(52rem, calc(100dvh - 4rem)); max-height: none; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--ground); color: var(--ink); box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.5); container-type: inline-size; }
-.task-board dialog:focus { outline: none; }
-.task-board dialog::backdrop { background: rgb(5 7 11 / 0.65); }
-.task-board dialog > header { display: flex; align-items: center; gap: 0.25rem; padding: 0.625rem 0.75rem 0.625rem 1.5rem; border-bottom: 1px solid var(--line); }
-.task-board dialog > header h2 { flex: 1; font-size: 1rem; }
-.task-board .space { flex: 1; }
-.task-board dialog > div > .trouble { margin: 1rem 1.5rem 0; }
-.task-board dialog .waiting { padding: 1.5rem; color: var(--muted); white-space: pre-wrap; }
-.task-board dialog[data-wide] { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
-.task-board dialog.small { width: min(32rem, calc(100vw - 2rem)); height: fit-content; }
-.task-board dialog.small form { display: grid; gap: 1rem; padding: 1.25rem 1.5rem 1.5rem; }
-
-.task-board .archive-body { display: grid; gap: 0.75rem; padding: 1rem 1.5rem 1.5rem; overflow-y: auto; }
-.task-board .archive { display: grid; margin: 0; padding: 0; list-style: none; }
-.task-board .archive li { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
-.task-board .archive li div { flex: 1; display: grid; overflow-wrap: anywhere; }
-.task-board .banner { display: flex; align-items: center; gap: 1rem; padding: 0.625rem 1.5rem; border-bottom: 1px solid var(--line); background: var(--raised); }
-.task-board .banner p { flex: 1; }
-
-/* The status menu */
-.task-board .status-menu { position: relative; margin-left: -0.625rem; }
-.task-board .status { padding-inline: 0.625rem; border-color: transparent; }
-.task-board .status:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-.task-board .status .line { color: var(--muted); }
-.task-board .menu { position: absolute; z-index: 1; top: calc(100% + 0.25rem); left: 0; display: grid; min-width: 15rem; padding: 0.25rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
-.task-board .menu button { justify-content: flex-start; align-items: flex-start; min-height: 2.5rem; padding: 0.5rem 0.625rem; border: 0; border-radius: 7px; font-weight: 400; text-align: left; white-space: normal; }
-.task-board .menu button:focus { background: var(--hover); outline: none; }
-.task-board .menu button[aria-checked="true"] { font-weight: 600; }
-.task-board .menu .glyph { margin-top: 0.1875rem; }
-.task-board .menu small { display: block; color: var(--muted); font-size: 0.8125rem; }
-
-/* One task */
-.task-board .body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.task-board .main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.5rem; padding: 0 1.5rem 2rem; }
-.task-board .heading-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 1.25rem 1.5rem 1rem; }
-.task-board dialog[data-wide] > :is(header, .banner, .body, footer) { padding-inline: max(0px, calc((100% - 70rem) / 2)); }
-.task-board dialog.task[data-wide] > header { padding-left: calc(max(0px, (100% - 70rem) / 2) + 1.5rem); padding-right: calc(max(0px, (100% - 70rem) / 2) + 0.75rem); }
-.task-board textarea.title { width: calc(100% + 1rem); margin-inline: -0.5rem; padding: 0.25rem 0.5rem; border-color: transparent; background: transparent; font-size: 1.375rem; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
-.task-board textarea.title:hover { background: var(--raised); }
-.task-board textarea.title:focus { border-color: var(--edge); background: var(--ground); }
-.task-board .main section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-.task-board .main section > h3, .task-board .row h3 { font-size: 0.9375rem; }
-.task-board .row { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; }
-.task-board .row h3 { flex: 1; }
-.task-board .row button { min-height: 2rem; padding-block: 0.125rem; }
-.task-board .source-text { min-height: 8rem; line-height: 1.6; }
-.task-board .image-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); align-items: end; gap: 0.75rem; padding: 1rem; border-radius: 10px; background: var(--raised); }
-.task-board .image-form button { justify-self: start; }
-.task-board .image-form .quiet { grid-column: 1 / -1; }
-.task-board .clash { display: grid; gap: 0.75rem; padding: 1rem; border-radius: 10px; background: color-mix(in srgb, var(--yours) 13%, transparent); }
-.task-board .messages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-.task-board .message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; padding: 0.75rem 1rem 0.875rem; border-radius: 4px 12px 12px; background: var(--raised); }
-.task-board .message.mine { margin-left: 2.5rem; border-radius: 12px 4px 12px 12px; background: var(--hover); }
-.task-board .message .by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
-.task-board aside { display: grid; align-content: start; gap: 1.25rem; padding: 0 1.5rem 1.5rem; }
-.task-board aside .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
-.task-board aside dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 0.5rem 1rem; }
-.task-board aside dt { color: var(--muted); }
-.task-board aside dd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; overflow-wrap: anywhere; }
-.task-board dialog > footer { border-top: 1px solid var(--line); background: var(--ground); }
-.task-board .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; }
-.task-board .bar p { flex: 1; }
-.task-board .bar.reply { flex-wrap: wrap; align-items: flex-end; }
-.task-board .bar.reply button { min-height: 2.4375rem; }
-.task-board .bar.reply textarea { flex: 1; min-height: 2.4375rem; max-height: 14rem; overflow-y: auto; }
-.task-board .bar.reply p { flex-basis: 100%; }
-@container (width >= 46rem) {
-  .task-board .body { grid-template: auto 1fr / minmax(0, 1fr) 18rem; }
-  .task-board .main { grid-area: 2 / 1; }
-  .task-board aside { grid-area: 1 / 2 / 3 / 3; padding: 1.5rem 1.5rem 1.5rem 0.75rem; }
-}
-@container (width < 36rem) {
-  .task-board .message.mine { margin-left: 1rem; }
-}
-@media (width < 40rem) {
-  .task-board { padding: 1rem; }
-  .task-board .columns { grid-auto-columns: 78%; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 1rem; scroll-snap-type: x mandatory; }
-  .task-board .tools { gap: 0.375rem; margin-left: 0; }
-  .task-board .tools button { padding-inline: 0.5rem; }
-  .task-board .slot .icon { display: none; }
-  .task-board dialog.task { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
-  .task-board dialog.task > header [title*="ull screen"] { display: none; }
-  .task-board dialog > header, .task-board .bar { padding-left: 1rem; padding-right: 0.75rem; }
-  .task-board :is(.main, .heading-row, aside) { padding-inline: 1rem; }
-  .task-board :is(input, textarea:not(.title)) { font-size: 1rem; }
-}
-
-/* Markdown */
-.task-board .written { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; max-width: 46rem; font-size: 0.9375rem; line-height: 1.6; overflow-wrap: anywhere; }
-.task-board .written :is(h3, h4, h5, h6) { margin-top: 0.5rem; font-size: 1rem; line-height: 1.4; }
-.task-board .written h3 { font-size: 1.125rem; }
-.task-board .written > :first-child { margin-top: 0; }
-.task-board .written :is(ul, ol) { display: grid; gap: 0.25rem; margin: 0; padding-left: 1.375rem; }
-.task-board .written ul { list-style: disc; }
-.task-board .written ol { list-style: decimal; }
-.task-board .written li::marker { color: var(--muted); }
-.task-board .written li.task { margin-left: -1.375rem; list-style: none; }
-.task-board .written input { width: 1rem; height: 1rem; margin: 0 0.25rem 0 0; padding: 0; vertical-align: -0.125rem; accent-color: var(--done); }
-.task-board .written code { padding: 0.125rem 0.3125rem; border-radius: 4px; background: var(--hover); font-size: 0.875em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.task-board .written pre { margin: 0; padding: 0.75rem 1rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); line-height: 1.5; }
-.task-board .written pre code { padding: 0; background: none; overflow-wrap: normal; white-space: pre; }
-.task-board .written blockquote { display: grid; gap: 0.5rem; margin: 0; padding-left: 1rem; border-left: 2px solid var(--edge); color: var(--muted); }
-.task-board .written hr { width: 100%; margin: 0.25rem 0; border: 0; border-top: 1px solid var(--line); }
-.task-board .written a:has(img) { justify-self: start; display: inline-block; }
-.task-board .written img { display: block; max-width: 100%; max-height: 26rem; border: 1px solid var(--line); border-radius: 8px; }
-.task-board .wide { overflow-x: auto; }
-.task-board .written table { border-collapse: collapse; font-size: 0.875rem; }
-.task-board .written :is(th, td) { padding: 0.375rem 1rem 0.375rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
-.task-board .written th { color: var(--strong); font-weight: 600; }
-@media (prefers-reduced-motion: no-preference) {
-  .task-board dialog[open] { animation: task-board-open 0.16s ease-out; }
-  @keyframes task-board-open { from { opacity: 0; transform: translateY(0.5rem) scale(0.99); } }
-}
-`;
 
 // src/drafts.js
 var EMPTY = {};
@@ -3226,10 +3016,10 @@ function imageForm(insert) {
   const form = element("form", { className: "image-form", noValidate: true, hidden: true }, labelled("Link to the image", link), labelled("What it shows", name), add, hint);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const address = link.value.trim();
-    hint.textContent = IS_IMAGE_LINK.test(address) ? "" : "The link must start with https:// and have no spaces.";
+    const address2 = link.value.trim();
+    hint.textContent = IS_IMAGE_LINK.test(address2) ? "" : "The link must start with https:// and have no spaces.";
     if (hint.textContent) return;
-    insert(`![${name.value.trim().replace(/[[\]]/g, "") || "Image"}](<${address}>)`);
+    insert(`![${name.value.trim().replace(/[[\]]/g, "") || "Image"}](<${address2}>)`);
     link.value = "";
     name.value = "";
     form.hidden = true;
@@ -3263,7 +3053,8 @@ function drawClash(newer, kept, setDraft) {
 }
 
 // src/task.js
-function openTask(root, id, memory, navigate, board) {
+function openTask(root, id, memory, { ask: ask2, address: address2, navigate }, board) {
+  const leave = () => navigate(address2(null));
   const kept = memory.tasks.get(id) ?? { draft: EMPTY, isEditing: false, isBusy: false, refusal: null, redraw() {
   } };
   memory.tasks.set(id, kept);
@@ -3275,7 +3066,7 @@ function openTask(root, id, memory, navigate, board) {
     kept.isBusy = true;
     kept.refusal = null;
     kept.redraw();
-    const answer = await fresh.change(() => ask({ ...request, id }));
+    const answer = await fresh.change(() => ask2({ ...request, id }));
     const task = answer.ok ?? answer.task;
     const isClash = task && changesOf(kept.draft, task) && isOutdated(kept.draft, task);
     const isDone = request.do === "save" && task && isSaved(kept.draft, task);
@@ -3294,16 +3085,16 @@ function openTask(root, id, memory, navigate, board) {
     const answer = await run({ do: "archive", isArchived });
     if ("ok" in answer && isArchived) {
       board.archived(task);
-      navigate(HOME);
+      leave();
       return;
     }
     kept.redraw();
     const refreshBoard = "ok" in answer ? board.restored(id) : board.refresh();
     await Promise.all([fresh.refresh(), refreshBoard]);
   };
-  const page = drawWindow({ root, kept, memory, setDraft, send, archive, leave: () => navigate(HOME) });
+  const page = drawWindow({ root, kept, memory, setDraft, send, archive, leave });
   const fresh = keepFresh(
-    () => ask({ do: "read", id }),
+    () => ask2({ do: "read", id }),
     page.draw,
     (task) => {
       kept.refusal = unlessSignedOut(kept.refusal);
@@ -3397,28 +3188,252 @@ function drawValues(values) {
   return element("dd", {}, ...drawn);
 }
 
+// src/page.js
+var newMemory = () => ({ tasks: /* @__PURE__ */ new Map(), list: null, isWide: false, notice: null, lastTask: null });
+function openPage({ container, task, memory, ...app }) {
+  const root = element("div", { className: "task-board" });
+  container.append(root);
+  const board = openBoard(root, memory, app);
+  const stopTask = task ? openTask(root, task, memory, app, board) : null;
+  if (!task && memory.lastTask) board.focusCard(memory.lastTask);
+  memory.lastTask = task;
+  return () => {
+    stopTask?.();
+    board.stop();
+    root.remove();
+  };
+}
+
+// src/styles.css
+var styles_default = `/* OpenHands' own styles reach this page too. Don't use a class name it styles, such as prose or heading. */
+/* OpenHands' own colours, with a fallback for each. Only "yours" is strong, because
+   it is what the owner came for. */
+.task-board {
+  --ink: var(--oh-foreground, #eef2f7);
+  --strong: var(--oh-contrast, #fff);
+  --muted: var(--oh-muted, #a3b0c4);
+  --ground: var(--oh-background, #181b23);
+  --raised: var(--oh-color-base-secondary, #21252f);
+  --hover: var(--oh-surface-raised, #2c313f);
+  --line: var(--oh-border-subtle, #383f50);
+  --edge: var(--oh-border, #4b5468);
+  --yours: var(--board-yours, #f0b04a);
+  --working: var(--board-working, #7eb0ff);
+  --done: var(--board-done, #72c69a);
+  container-type: inline-size;
+  padding: 1.25rem;
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.task-board :is(*, *::before, *::after) { box-sizing: border-box; }
+.task-board :is(h1, h2, h3, h4, h5, h6, p, dl, dd, figure) { margin: 0; }
+.task-board :is(h1, h2, h3, h4, h5, h6) { color: var(--strong); font-weight: 600; }
+.task-board [hidden] { display: none !important; }
+.task-board :is(p, div, dl):empty { display: none; }
+.task-board a { color: var(--strong); text-underline-offset: 3px; text-decoration: underline; text-decoration-color: var(--edge); }
+.task-board a:hover { text-decoration-color: currentColor; }
+.task-board :is(a, input, textarea, button, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
+.task-board .quiet { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
+.task-board .trouble { padding: 0.75rem 1rem; border-radius: 8px; background: color-mix(in srgb, var(--oh-danger, #e76a5e) 16%, transparent); overflow-wrap: anywhere; }
+
+/* Icons */
+.task-board svg { flex: none; display: inline-block; vertical-align: -0.125rem; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.task-board a > svg.line { vertical-align: -0.0625rem; width: 0.75rem; height: 0.75rem; margin-left: 0.375rem; color: var(--muted); }
+.task-board .glyph { color: var(--muted); }
+.task-board .glyph .solid { fill: currentColor; }
+.task-board .glyph .cut { stroke: var(--ground); }
+.task-board .glyph.next { color: var(--ink); }
+.task-board .glyph.working { color: var(--working); }
+.task-board .glyph.working .solid { stroke: none; }
+.task-board .glyph.yours { color: var(--yours); }
+.task-board .glyph.done { color: var(--done); }
+
+/* Fields and buttons */
+.task-board :is(input, textarea) { width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--ground); color: var(--strong); font: inherit; }
+.task-board ::placeholder { color: var(--muted); opacity: 1; }
+.task-board textarea { display: block; overflow: hidden; resize: none; }
+.task-board button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.375rem 0.875rem; border: 1px solid var(--edge); border-radius: 8px; background: transparent; color: var(--strong); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.task-board button:hover:not(:disabled) { background: var(--hover); }
+.task-board button.primary { border-color: transparent; background: var(--oh-color-primary, #fff); color: var(--oh-accent-foreground, #0b0e14); }
+.task-board button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--oh-color-primary, #fff) 86%, var(--ground)); }
+.task-board button.icon { width: 2.25rem; padding: 0; border-color: transparent; color: var(--muted); }
+.task-board button.icon:hover { color: var(--strong); }
+.task-board button:disabled { cursor: not-allowed; opacity: 0.45; }
+.task-board .labelled { display: grid; gap: 0.375rem; }
+.task-board .labelled label { color: var(--strong); font-weight: 500; }
+.task-board .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.task-board .tag { display: inline-block; padding: 0 0.5rem; border-radius: 4px; background: var(--hover); color: var(--ink); font-size: 0.75rem; line-height: 1.25rem; }
+
+/* The board */
+.task-board .jump { min-height: 2rem; padding-block: 0.125rem; border-color: color-mix(in srgb, var(--yours) 45%, transparent); color: var(--yours); }
+@container (width >= 58rem) { .task-board .jump { display: none; } }
+.task-board .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-bottom: 1.25rem; }
+.task-board .top h1 { font-size: 1.375rem; line-height: 1.75rem; letter-spacing: -0.01em; }
+.task-board :is(.tools, .source) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.task-board .tools { margin-left: auto; }
+.task-board .source a { margin-right: 0.25rem; }
+.task-board .tools button { min-height: 2rem; padding-block: 0.125rem; }
+.task-board > div > .trouble { margin-bottom: 1.25rem; }
+.task-board .columns { display: grid; grid-auto-columns: minmax(10.5rem, 1fr); grid-auto-flow: column; align-items: start; gap: 0.75rem; margin-inline: -1.25rem; padding: 0.125rem 1.25rem 1rem; overflow-x: auto; scroll-padding-inline: 1.25rem; scroll-snap-type: x proximity; }
+.task-board .columns section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.5rem; min-height: 9rem; padding: 0.625rem; border-radius: 12px; background: color-mix(in srgb, var(--raised) 45%, transparent); scroll-snap-align: start; }
+.task-board .columns h2 { display: flex; align-items: center; gap: 0.5rem; padding: 0.125rem 0.25rem 0.25rem; font-size: 0.875rem; }
+.task-board .columns section.yours { background: color-mix(in srgb, var(--yours) 13%, transparent); }
+.task-board .columns section[data-accepts] { outline: 2px dashed var(--muted); outline-offset: -2px; }
+.task-board .card { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); text-decoration: none; overflow-wrap: anywhere; cursor: grab; }
+.task-board .card:hover { border-color: var(--edge); background: var(--hover); }
+.task-board .card:active { cursor: grabbing; }
+.task-board .card .name { font-weight: 500; }
+.task-board .card .details { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.task-board .card .note { color: var(--muted); font-size: 0.8125rem; }
+.task-board .yours .card { border-color: color-mix(in srgb, var(--yours) 38%, transparent); }
+.task-board .yours .card .note { color: var(--yours); font-weight: 500; }
+
+.task-board .slot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+.task-board .slot .icon { position: absolute; top: 0.375rem; right: 0.375rem; width: 2rem; min-height: 2rem; background: var(--hover); opacity: 0; }
+.task-board .slot:is(:hover, :focus-within) .icon { opacity: 1; }
+/* Nobody could see it before touching it. The task has the same button */
+@media (hover: none) { .task-board .slot .icon { display: none; } }
+.task-board .notice { position: fixed; z-index: 1; right: 0; bottom: 1.5rem; left: 0; display: flex; align-items: center; gap: 1rem; width: fit-content; max-width: min(32rem, calc(100vw - 2rem)); margin-inline: auto; padding: 0.5rem 0.5rem 0.5rem 1rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
+.task-board .notice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-board .notice strong { color: var(--strong); font-weight: 600; }
+
+/* Windows */
+.task-board dialog { display: flex; flex-direction: column; width: min(64rem, calc(100vw - 3rem)); max-width: none; height: min(52rem, calc(100dvh - 4rem)); max-height: none; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--ground); color: var(--ink); box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.5); container-type: inline-size; }
+.task-board dialog:focus { outline: none; }
+.task-board dialog::backdrop { background: rgb(5 7 11 / 0.65); }
+.task-board dialog > header { display: flex; align-items: center; gap: 0.25rem; padding: 0.625rem 0.75rem 0.625rem 1.5rem; border-bottom: 1px solid var(--line); }
+.task-board dialog > header h2 { flex: 1; font-size: 1rem; }
+.task-board .space { flex: 1; }
+.task-board dialog > div > .trouble { margin: 1rem 1.5rem 0; }
+.task-board dialog .waiting { padding: 1.5rem; color: var(--muted); white-space: pre-wrap; }
+.task-board dialog[data-wide] { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+.task-board dialog.small { width: min(32rem, calc(100vw - 2rem)); height: fit-content; }
+.task-board dialog.small form { display: grid; gap: 1rem; padding: 1.25rem 1.5rem 1.5rem; }
+
+.task-board .archive-body { display: grid; gap: 0.75rem; padding: 1rem 1.5rem 1.5rem; overflow-y: auto; }
+.task-board .archive { display: grid; margin: 0; padding: 0; list-style: none; }
+.task-board .archive li { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.task-board .archive li div { flex: 1; display: grid; overflow-wrap: anywhere; }
+.task-board .banner { display: flex; align-items: center; gap: 1rem; padding: 0.625rem 1.5rem; border-bottom: 1px solid var(--line); background: var(--raised); }
+.task-board .banner p { flex: 1; }
+
+/* The status menu */
+.task-board .status-menu { position: relative; margin-left: -0.625rem; }
+.task-board .status { padding-inline: 0.625rem; border-color: transparent; }
+.task-board .status:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+.task-board .status .line { color: var(--muted); }
+.task-board .menu { position: absolute; z-index: 1; top: calc(100% + 0.25rem); left: 0; display: grid; min-width: 15rem; padding: 0.25rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
+.task-board .menu button { justify-content: flex-start; align-items: flex-start; min-height: 2.5rem; padding: 0.5rem 0.625rem; border: 0; border-radius: 7px; font-weight: 400; text-align: left; white-space: normal; }
+.task-board .menu button:focus { background: var(--hover); outline: none; }
+.task-board .menu button[aria-checked="true"] { font-weight: 600; }
+.task-board .menu .glyph { margin-top: 0.1875rem; }
+.task-board .menu small { display: block; color: var(--muted); font-size: 0.8125rem; }
+
+/* One task */
+.task-board .body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.task-board .main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.5rem; padding: 0 1.5rem 2rem; }
+.task-board .heading-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 1.25rem 1.5rem 1rem; }
+.task-board dialog[data-wide] > :is(header, .banner, .body, footer) { padding-inline: max(0px, calc((100% - 70rem) / 2)); }
+.task-board dialog.task[data-wide] > header { padding-left: calc(max(0px, (100% - 70rem) / 2) + 1.5rem); padding-right: calc(max(0px, (100% - 70rem) / 2) + 0.75rem); }
+.task-board textarea.title { width: calc(100% + 1rem); margin-inline: -0.5rem; padding: 0.25rem 0.5rem; border-color: transparent; background: transparent; font-size: 1.375rem; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.task-board textarea.title:hover { background: var(--raised); }
+.task-board textarea.title:focus { border-color: var(--edge); background: var(--ground); }
+.task-board .main section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.task-board .main section > h3, .task-board .row h3 { font-size: 0.9375rem; }
+.task-board .row { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; }
+.task-board .row h3 { flex: 1; }
+.task-board .row button { min-height: 2rem; padding-block: 0.125rem; }
+.task-board .source-text { min-height: 8rem; line-height: 1.6; }
+.task-board .image-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); align-items: end; gap: 0.75rem; padding: 1rem; border-radius: 10px; background: var(--raised); }
+.task-board .image-form button { justify-self: start; }
+.task-board .image-form .quiet { grid-column: 1 / -1; }
+.task-board .clash { display: grid; gap: 0.75rem; padding: 1rem; border-radius: 10px; background: color-mix(in srgb, var(--yours) 13%, transparent); }
+.task-board .messages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.task-board .message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; padding: 0.75rem 1rem 0.875rem; border-radius: 4px 12px 12px; background: var(--raised); }
+.task-board .message.mine { margin-left: 2.5rem; border-radius: 12px 4px 12px 12px; background: var(--hover); }
+.task-board .message .by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
+.task-board aside { display: grid; align-content: start; gap: 1.25rem; padding: 0 1.5rem 1.5rem; }
+.task-board aside .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.task-board aside dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 0.5rem 1rem; }
+.task-board aside dt { color: var(--muted); }
+.task-board aside dd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; overflow-wrap: anywhere; }
+.task-board dialog > footer { border-top: 1px solid var(--line); background: var(--ground); }
+.task-board .bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; }
+.task-board .bar p { flex: 1; }
+.task-board .bar.reply { flex-wrap: wrap; align-items: flex-end; }
+.task-board .bar.reply button { min-height: 2.4375rem; }
+.task-board .bar.reply textarea { flex: 1; min-height: 2.4375rem; max-height: 14rem; overflow-y: auto; }
+.task-board .bar.reply p { flex-basis: 100%; }
+@container (width >= 46rem) {
+  .task-board .body { grid-template: auto 1fr / minmax(0, 1fr) 18rem; }
+  .task-board .main { grid-area: 2 / 1; }
+  .task-board aside { grid-area: 1 / 2 / 3 / 3; padding: 1.5rem 1.5rem 1.5rem 0.75rem; }
+}
+@container (width < 36rem) {
+  .task-board .message.mine { margin-left: 1rem; }
+}
+@media (width < 40rem) {
+  .task-board { padding: 1rem; }
+  .task-board .columns { grid-auto-columns: 78%; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 1rem; scroll-snap-type: x mandatory; }
+  .task-board .tools { gap: 0.375rem; margin-left: 0; }
+  .task-board .tools button { padding-inline: 0.5rem; }
+  .task-board .slot .icon { display: none; }
+  .task-board dialog.task { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .task-board dialog.task > header [title*="ull screen"] { display: none; }
+  .task-board dialog > header, .task-board .bar { padding-left: 1rem; padding-right: 0.75rem; }
+  .task-board :is(.main, .heading-row, aside) { padding-inline: 1rem; }
+  .task-board :is(input, textarea:not(.title)) { font-size: 1rem; }
+}
+
+/* Markdown */
+.task-board .written { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; max-width: 46rem; font-size: 0.9375rem; line-height: 1.6; overflow-wrap: anywhere; }
+.task-board .written :is(h3, h4, h5, h6) { margin-top: 0.5rem; font-size: 1rem; line-height: 1.4; }
+.task-board .written h3 { font-size: 1.125rem; }
+.task-board .written > :first-child { margin-top: 0; }
+.task-board .written :is(ul, ol) { display: grid; gap: 0.25rem; margin: 0; padding-left: 1.375rem; }
+.task-board .written ul { list-style: disc; }
+.task-board .written ol { list-style: decimal; }
+.task-board .written li::marker { color: var(--muted); }
+.task-board .written li.task { margin-left: -1.375rem; list-style: none; }
+.task-board .written input { width: 1rem; height: 1rem; margin: 0 0.25rem 0 0; padding: 0; vertical-align: -0.125rem; accent-color: var(--done); }
+.task-board .written code { padding: 0.125rem 0.3125rem; border-radius: 4px; background: var(--hover); font-size: 0.875em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.task-board .written pre { margin: 0; padding: 0.75rem 1rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); line-height: 1.5; }
+.task-board .written pre code { padding: 0; background: none; overflow-wrap: normal; white-space: pre; }
+.task-board .written blockquote { display: grid; gap: 0.5rem; margin: 0; padding-left: 1rem; border-left: 2px solid var(--edge); color: var(--muted); }
+.task-board .written hr { width: 100%; margin: 0.25rem 0; border: 0; border-top: 1px solid var(--line); }
+.task-board .written a:has(img) { justify-self: start; display: inline-block; }
+.task-board .written img { display: block; max-width: 100%; max-height: 26rem; border: 1px solid var(--line); border-radius: 8px; }
+.task-board .wide { overflow-x: auto; }
+.task-board .written table { border-collapse: collapse; font-size: 0.875rem; }
+.task-board .written :is(th, td) { padding: 0.375rem 1rem 0.375rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.task-board .written th { color: var(--strong); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .task-board dialog[open] { animation: task-board-open 0.16s ease-out; }
+  @keyframes task-board-open { from { opacity: 0; transform: translateY(0.5rem) scale(0.99); } }
+}
+`;
+
 // src/index.js
+var HOME = "/extensions/task-board/board";
+var address = (id) => id ? `${HOME}/${id}` : HOME;
 function activate(host) {
   if (host.apiVersion !== "1") throw new Error("task-board needs host API 1");
-  const memory = { tasks: /* @__PURE__ */ new Map(), list: null, isWide: false, notice: null, lastTask: null };
+  const memory = newMemory();
   return host.registerPage("board", ({ container, path, navigate }) => {
     const styles = element("style", { textContent: styles_default });
-    const root = element("div", { className: "task-board" });
     document.head.append(styles);
-    container.append(root);
-    const id = path.replaceAll("/", "");
-    const board = openBoard(root, memory, navigate);
-    const stopTask = id ? openTask(root, id, memory, navigate, board) : null;
-    if (!id && memory.lastTask) board.focusCard(memory.lastTask);
-    memory.lastTask = id || null;
+    const task = path.replaceAll("/", "") || null;
+    const close = openPage({ container, task, memory, ask, address, navigate });
     return () => {
-      stopTask?.();
-      board.stop();
+      close();
       styles.remove();
-      root.remove();
     };
   });
 }
 export {
-  activate
+  styles_default as STYLES,
+  activate,
+  newMemory,
+  openPage
 };

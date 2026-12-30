@@ -1,68 +1,37 @@
-// Answers for the page, with made-up tasks, and a record of what it asked.
-import type { Calls } from "../board-app.tsx";
-import type { BoardList, Card, Message, Problem, TaskDetail } from "../contract.ts";
+// Answers for the page, with made-up tasks. OpenHands' tests of the page check what it does with them
+// (projects/openhands/apps/task-board/test).
+import type { Ask } from "../board-page.js";
 
-export const EVERY_MS = 60;
-export const LOST: Problem = { error: "unavailable", message: "Notion can't be reached." };
-
-export const card = (id: string, status: string, more: Partial<Card> = {}): Card => ({
-	id,
-	title: `Task ${id}`,
-	status,
-	note: "",
-	...more,
-});
-
-// Not the real columns, which only the rules know
-export const BOARD: BoardList = {
-	isOn: false,
-	notice: "The service is paused.",
+const CARD = { id: "a", title: "Shorten the footer", status: "Blocked", note: "Question", tags: [], canArchive: true };
+export const LIST = {
+	isOn: true,
+	notice: "",
+	view: { name: "For Pi", url: null },
 	columns: [
-		{ title: "Ideas", drop: "Idea", cards: [card("a", "Idea"), card("b", "Idea", { note: "Has no text" })] },
-		{ title: "Next", drop: "Soon", cards: [] },
-		{ title: "Doing", drop: null, cards: [card("c", "Doing")] },
+		{ title: "Backlog", drop: "Backlog", cards: [] },
+		{ title: "Needs you", drop: null, cards: [CARD] },
 	],
 };
-
-export const message = (id: string, author: string, text: string, link: string | null = null): Message => ({
-	id,
-	author,
-	writtenAt: "2026-12-30T12:00:00.000Z",
-	parts: [{ text, link }],
-});
-
-export const TASK: TaskDetail = {
-	id: "a",
-	title: "Make the footer shorter",
-	status: "Idea",
-	statuses: ["Idea", "Soon"],
+export const TASK = {
+	...CARD,
+	statuses: ["Blocked", "Done"],
 	text: "It is too tall.",
 	version: "v1",
-	pullRequest: "https://example.com/pull/1",
+	pullRequest: null,
 	conversation: null,
-	messages: [message("m1", "Agent", "Which footer?")],
+	attributes: [],
+	isArchived: false,
+	archiveHint: "",
+	messages: [],
 	reply: { isOpen: true, hint: "The agent will answer." },
 };
 
-type Asked = { readonly name: keyof Calls; readonly with: unknown };
-
-/** Answers with `answers`, which a test may change as it goes. */
-export function standIn(answers: Partial<{ [Name in keyof Calls]: (asked: never) => unknown }>) {
-	const asked: Asked[] = [];
-	const answer = (name: keyof Calls) => async (request?: unknown) => {
-		asked.push({ name, with: request });
-		const give = answers[name] as ((request: unknown) => unknown) | undefined;
-		if (give === undefined) throw new Error(`The page asked for ${name}`);
-		return give(request);
+/** Records what the page asks. */
+export function standIn() {
+	const asked: { readonly do: string }[] = [];
+	const ask: Ask = async (request) => {
+		asked.push(request);
+		return { ok: request.do === "list" ? LIST : TASK };
 	};
-	const names = ["list", "read", "save", "move", "reply"] as const;
-	const calls = Object.fromEntries(names.map((name) => [name, answer(name)])) as unknown as Calls;
-	const askedFor = (name: keyof Calls) => asked.filter((one) => one.name === name).map((one) => one.with);
-	return { calls, answers, askedFor };
+	return { asked, ask };
 }
-
-export function held<T>() {
-	return Promise.withResolvers<T>();
-}
-
-export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

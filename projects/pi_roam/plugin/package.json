@@ -22,8 +22,9 @@
 	},
 	"scripts": {
 		"format": "biome check --write .",
-		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "npm run test:server && npm run test:page",
+		"page": "cp ../../openhands/apps/task-board/extension.js board-page.js",
+		"check": "npm run page && tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "npm run page && npm run test:server && npm run test:page",
 		"test:server": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=60000 --test-force-exit \"test/*.test.ts\"",
 		"test:page": "node test/pages.mjs"
 	}

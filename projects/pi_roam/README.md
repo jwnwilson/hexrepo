@@ -39,13 +39,15 @@ Each task is billed to the Claude key. Pi Roam starts up to three a day, on top 
 
 ### Task board
 
-Open **Agent tasks** on Pi Roam's Home page. It shows the tasks in Pi Roam's Notion view, and Notion stays the only place where they are stored.
+Open **Agent tasks** on Pi Roam's Home page. It is the same board as in OpenHands, and works the same way: see [how to use it](../openhands/README.md#task-board). It shows the tasks in Pi Roam's Notion view, and Notion stays the only place where they are stored.
 
-- **Drag a card** to change its status. On a phone, open the task and use **Status**.
-- **Open a card** to edit the title and description, read the agent's messages, and reply. The agent picks up your reply by itself.
-- You can't move a task to In Progress. Only the agent does that.
+These differ in Pi Roam:
 
-A task with a tick in Notion's **Archived** checkbox isn't on the board, and the agent ignores it. Changes in Notion appear within 15 seconds. The board works while tasks are paused, and only Pi Roam's owner can open it.
+- Only Pi Roam's owner can open it. It uses Pi Roam's own light or dark theme.
+- Images show as links, because Pi Roam's pages don't load anything from other sites.
+- **Change** also changes which tasks Pi Roam's agent takes. Never choose a view that shows OpenHands' tasks.
+
+The board works while tasks are paused.
 
 ## Commands
 
