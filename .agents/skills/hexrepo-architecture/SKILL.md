@@ -79,7 +79,6 @@ Answer **no** to setting up infrastructure: it runs `terraform apply`.
 
 A new backend project also needs:
 - `PROJECTS` in `tools/ci/changed_targets.py`, and the count in `test_changed_targets.py`
-- `DEPLOYED_PROJECTS` in the same file, only if CI should deploy it. `monitor` and `fastapi_admin` are left out because the owner disabled them
 - both `paths` lists in `.github/workflows/be_projects.yaml`
 - its name in the `paths` of `.gitleaks.toml`, for the development signing secrets in `docker.env` and `local.env`
 - `JWT_SECRET` and `SESSION_SECRET` removed from `env/default.env` and `env/dev.env`. The template puts them there, and deployed apps must never use them
@@ -137,7 +136,6 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 | Docs and skills | Secret scan only |
 
 - Keep a pull request to one project or library where you can. It runs less and is easier to review.
-- To deploy without a code change, for example after changing a GitHub secret, the owner starts "Backend Projects Test & Deploy" by hand on `main`. It covers every project in `DEPLOYED_PROJECTS`. Approve one run at a time: nothing stops two deploys overlapping.
-- The bastion is kept off to save money. A deploy starts it for the database migration and always stops it afterwards. For other work, the owner runs `make start_bastion ENV=default`, then `make stop_bastion ENV=default`. Never use `stop_infra` for this: it stops every server, including the NAT that `aipet_be` needs.
+- CI only tests the backend projects and libraries. It doesn't deploy them, publish libraries or apply the shared Terraform in `infra/tf`: `aipet_be` is being retired from AWS, and `monitor` and `fastapi_admin` were already disabled.
 - Jobs that need secrets use the `production` environment, which waits for the owner. Limit them to `main`, so a pull request never waits.
 - **Never approve a waiting plan or deploy job.** An approval can create AWS resources that cost money.

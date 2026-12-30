@@ -48,7 +48,6 @@ class FindTargetsTest(unittest.TestCase):
         targets = self.targets("projects/aipet_be/src/main.py")
 
         self.assertEqual(targets["test_projects"], ["projects/aipet_be"])
-        self.assertEqual(targets["deploy_projects"], ["projects/aipet_be"])
 
     def test_selects_nothing_for_an_unrelated_project(self) -> None:
         targets = self.targets("projects/openhands/README.md", "README.md")
@@ -59,18 +58,6 @@ class FindTargetsTest(unittest.TestCase):
         targets = self.targets("infra/docker/lambda.Dockerfile")
 
         self.assertEqual(targets["test_projects"], ["projects/monitor"])
-        self.assertEqual(targets["deploy_projects"], [])
-
-    def test_tests_disabled_projects_but_never_deploys_them(self) -> None:
-        targets = self.targets(
-            "projects/fastapi_admin/src/main.py",
-            "projects/monitor/src/main.py",
-        )
-
-        self.assertEqual(
-            targets["test_projects"], ["projects/monitor", "projects/fastapi_admin"]
-        )
-        self.assertEqual(targets["deploy_projects"], [])
 
     def test_does_not_confuse_projects_whose_names_start_the_same(self) -> None:
         targets = self.targets("projects/monitor_two/src/main.py")
@@ -81,7 +68,6 @@ class FindTargetsTest(unittest.TestCase):
         targets = self.targets("libs/cloud/src/s3.py")
 
         self.assertEqual(targets["test_projects"], ["projects/aipet_be"])
-        self.assertEqual(targets["deploy_projects"], ["projects/aipet_be"])
 
     def test_tests_libraries_that_depend_on_a_changed_one(self) -> None:
         targets = self.targets("libs/cloud/src/s3.py")
@@ -89,11 +75,10 @@ class FindTargetsTest(unittest.TestCase):
         self.assertEqual(targets["test_libs"], ["libs/cloud", "libs/db"])
         self.assertEqual(targets["changed_libs"], ["libs/cloud"])
 
-    def test_a_ci_change_tests_everything_and_deploys_nothing(self) -> None:
+    def test_a_ci_change_tests_everything(self) -> None:
         targets = self.targets(".github/workflows/be_projects.yaml")
 
         self.assertEqual(len(targets["test_projects"]), 3)
-        self.assertEqual(targets["deploy_projects"], [])
         self.assertEqual(targets["changed_libs"], [])
 
     def test_validates_the_changed_terraform_root(self) -> None:
@@ -147,27 +132,7 @@ class CommandTest(unittest.TestCase):
 
         outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
         self.assertEqual(json.loads(outputs["test_projects"]), ["projects/monitor"])
-
-    def test_a_manual_deploy_selects_only_the_deployed_projects(self) -> None:
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT), "--deployed"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-
-        outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
-        selected = {name: json.loads(found) for name, found in outputs.items()}
-        self.assertEqual(
-            selected,
-            {
-                "test_projects": ["projects/aipet_be"],
-                "deploy_projects": ["projects/aipet_be"],
-                "test_libs": [],
-                "changed_libs": [],
-                "terraform_roots": [],
-            },
-        )
+        self.assertNotIn("deploy_projects", outputs)
 
     def test_fails_when_the_commits_cannot_be_compared(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

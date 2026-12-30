@@ -45,6 +45,8 @@ For detailed setup instructions, see [OpenRouter Setup Documentation](docs/OPENR
 
 ## Deploying
 
+CI only tests this project. It is being retired from AWS, so don't apply its Terraform: that would create servers that cost money.
+
 ### Kubernetes
 
 Both manifests read their secrets from a Kubernetes Secret called `aipet-secrets`. Create it before applying them. Put these in `env/kubernetes-secrets.env` (ignored by git): `DB_URL`, `DB_RO_URL`, `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`. Every name must be present. `DB_URL` and `SECRET_KEY` need a value, and `SECRET_KEY` must be private and random. The others can be blank if you don't use them. Don't wrap values in quotes, because `kubectl` keeps them.
@@ -55,7 +57,7 @@ kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secre
 
 ### Terraform
 
-`TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` are optional. Without the first, pet recommendations fail but the rest of the API works. Without the second, no traces are sent. In GitHub Actions they come from the `production` environment's secrets, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`.
+`TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` are optional. Without the first, pet recommendations fail but the rest of the API works. Without the second, no traces are sent.
 
 ## Testing
 
