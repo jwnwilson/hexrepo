@@ -44,7 +44,7 @@ https://docs.inlets.dev/tutorial/kubernetes-ingress/#install-the-inlets-operator
 
 ## Ingress - frp (replaces inlets)
 
-**Not live yet.** [frp](https://github.com/fatedier/frp) does the same job as inlets without the subscription. A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster. It runs next to inlets until DNS moves.
+[frp](https://github.com/fatedier/frp) does the same job as inlets without the subscription. A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster.
 
 ```
 You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> ingress-nginx
@@ -65,28 +65,26 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
    make tunnel-deploy IP=<address>
    ```
 
-4. Test a site through it while everyone else still uses inlets:
+4. Test a site through it before you change DNS:
 
    ```bash
    curl -I --resolve roam.jwnwilson.co.uk:443:<address> https://roam.jwnwilson.co.uk
    ```
 
-### Move from inlets
+### Finish moving from inlets
 
-DNS commands use the inlets address unless you say `TUNNEL=frp`. That stops if frp isn't connected.
+Every site now uses frp, and so do the DNS commands. They stop if frp isn't connected. Inlets still runs, so you can go back.
 
-1. Move one site first, then test logging in and a long conversation. In `projects/pi_roam`:
+1. Leave both running for a few days, and check that a certificate renews.
+2. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription. Update the `k3s` skill, which describes inlets.
 
-   ```bash
-   TUNNEL=frp make apply
-   ```
+To go back before step 2, run these, then change the records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53:
 
-2. Move the rest: `TUNNEL=frp make k3s-apply` in `projects/openhands`, and `TUNNEL=frp make dns-apply` here. Change records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53.
-3. Change the default in `scripts/tunnel-address.sh` to `frp`. Until then, running those commands without `TUNNEL=frp` points DNS back at inlets.
-4. Leave both running for a few days, and check that a certificate renews.
-5. Delete the inlets `Tunnel`, check that its droplet is gone, then cancel the subscription. Update the `k3s` skill, which describes inlets.
-
-To go back before step 5, run the same commands with `TUNNEL=inlets`.
+| In | Run |
+|---|---|
+| `projects/pi_roam` | `TUNNEL=inlets make apply` |
+| `projects/openhands` | `TUNNEL=inlets make k3s-apply` |
+| `projects/raspberry_kube` | `TUNNEL=inlets make dns-apply` |
 
 ### Look after it
 
@@ -122,6 +120,10 @@ spec:
 - Apps with a record of their own, such as `rancher.jwnwilson.co.uk`, are unaffected.
 
 `make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make dns-test` needs no accounts.
+
+## App secrets
+
+`scripts/app-secret.sh to-github <secret> <PREFIX>` copies an app's Kubernetes secret to this repo's `production` environment on GitHub, without showing it. The app's deploy puts it back with `to-cluster`, and stops if a value is blank. See [aipet](../aipet/README.md#deployment).
 
 ## Temporal: pause / resume
 

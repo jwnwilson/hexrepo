@@ -97,6 +97,10 @@ spec:
               value: https://sandbox-1.jwnwilson.co.uk,https://sandbox-2.jwnwilson.co.uk,https://sandbox-3.jwnwilson.co.uk
             # On the volume, so that a restart can bring the sandboxes back
             - {name: SANDBOX_STATE, value: /home/openhands/.openhands/sandboxes}
+            # Puts the key in the page, so a new browser connects right after the
+            # login. Safe only while nothing else can load the page: network.yaml
+            # keeps other pods out, and dockerd.sh the agent's containers
+            - {name: AGENT_CANVAS_ALLOW_LAN_SESSION_KEY, value: "true"}
             # Without this second name, the API answers without the key
             - name: OH_SESSION_API_KEYS_0
               valueFrom:
@@ -195,6 +199,9 @@ spec:
             - {name: HOME, value: /home/openhands}
             - {name: XDG_RUNTIME_DIR, value: /run/docker-agent}
             - {name: DOCKERD_ROOTLESS_ROOTLESSKIT_MTU, value: "1450"}
+            - name: POD_IP
+              valueFrom:
+                fieldRef: {fieldPath: status.podIP}
           securityContext:
             privileged: true
             runAsUser: 10001
@@ -204,6 +211,8 @@ spec:
             limits: {cpu: "6", memory: 5Gi}
           volumeMounts:
             - {name: docker, mountPath: /data}
+            # Found before the real one, which it starts
+            - {name: docker-start, mountPath: /usr/local/sbin/dockerd, subPath: dockerd, readOnly: true}
             - {name: docker-home, mountPath: /home/openhands}
             # The same paths as in canvas, or Compose would mount empty folders
             - {name: state, mountPath: /home/openhands/.openhands, subPath: openhands}
@@ -308,6 +317,8 @@ spec:
           configMap: {name: git-tools, defaultMode: 0755}
         - name: docker-ids
           configMap: {name: docker-ids}
+        - name: docker-start
+          configMap: {name: docker-start, defaultMode: 0755}
         - name: kubectl
           emptyDir: {}
         - name: install-kubectl

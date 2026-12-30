@@ -56,7 +56,9 @@ def plan(folder: Path, project: str, target: str, **env: str) -> tuple[int, str]
     [("openhands", "k3s-plan"), ("pi_roam", "plan"), ("raspberry_kube", "dns-plan")],
 )
 @pytest.mark.parametrize(
-    ("env", "address"), [({}, INLETS), ({"TUNNEL": "frp"}, FRP)], ids=["inlets", "frp"]
+    ("env", "address"),
+    [({}, FRP), ({"TUNNEL": "inlets"}, INLETS)],
+    ids=["frp", "inlets"],
 )
 def test_dns_points_at_the_chosen_tunnel(
     tmp_path: Path, project: str, target: str, env: dict[str, str], address: str
@@ -70,9 +72,9 @@ def test_dns_points_at_the_chosen_tunnel(
 @pytest.mark.parametrize(
     "env",
     [
-        {"INLETS": ""},
-        {"TUNNEL": "frp", "FRP": ""},
-        {"TUNNEL": "frp", "READY": ""},
+        {"TUNNEL": "inlets", "INLETS": ""},
+        {"FRP": ""},
+        {"READY": ""},
         {"TUNNEL": "ngrok"},
     ],
     ids=["no inlets address", "no frp address", "frp not connected", "unknown"],

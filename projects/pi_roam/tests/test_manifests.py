@@ -308,6 +308,22 @@ def test_login_matches_the_openhands_one(manifests: list[Manifest]) -> None:
     assert env == expected
 
 
+def test_only_the_login_says_who_you_are(manifests: list[Manifest]) -> None:
+    """Pi Roam signs in whoever X-Forwarded-Email names. By default the login
+    sets it, and removes one that a browser sent."""
+    pod = find(manifests, "Deployment", "login")["spec"]["template"]["spec"]
+    names = {i["name"] for i in container(pod, "oauth2-proxy")["env"]}
+
+    assert not names & {
+        "OAUTH2_PROXY_PASS_USER_HEADERS",
+        "OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS",
+        "OAUTH2_PROXY_SKIP_AUTH_ROUTES",
+        "OAUTH2_PROXY_SKIP_AUTH_REGEX",
+        "OAUTH2_PROXY_SKIP_AUTH_PREFLIGHT",
+        "OAUTH2_PROXY_TRUSTED_IPS",
+    }
+
+
 def test_images_are_pinned(manifests: list[Manifest]) -> None:
     for pod in pod_specs(manifests):
         for item in containers(pod):

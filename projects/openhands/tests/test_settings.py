@@ -209,7 +209,7 @@ def test_notion_values_are_checked_too(tmp_path: Path) -> None:
 
 ROAM_ENV = {
     **{name: f"value-{name.lower()}" for name in required_names({}, "roam")},
-    "ALLOWED_EMAIL": "me@example.com",
+    "ALLOWED_EMAIL": "me@example.com,them@example.com",
 }
 
 
@@ -223,7 +223,10 @@ def test_roam_gets_a_claude_key_instead_of_the_openhands_key() -> None:
 
     assert "LOCAL_BACKEND_API_KEY" not in ROAM_ENV
     assert "canvas.env" not in files
-    assert files["roam.env"] == "ANTHROPIC_API_KEY=value-anthropic_api_key\n"
+    # Only the first person allowed in is the owner
+    assert files["roam.env"] == (
+        "ANTHROPIC_API_KEY=value-anthropic_api_key\nOWNER_EMAIL=me@example.com\n"
+    )
     assert [n for n, text in files.items() if "anthropic" in text] == ["roam.env"]
 
 

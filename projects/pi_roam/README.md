@@ -20,7 +20,7 @@ Run everything from this folder. You need the OpenHands settings (`../openhands/
 4. **Auth0.** On the application's **URLs** tab, add `https://roam.jwnwilson.co.uk/oauth2/callback` next to the others.
 5. **DNS.** Run `make apply`. It shows the plan and asks first.
 6. **Install.** Run `make deploy`, then `make verify`. Every line must say `ok`.
-7. **Sign in.** Run `make login-link`. Log in with Auth0 first, then open the link in the same browser. It works once, for 10 minutes. To add your phone, use **Your settings > Sign-ins and security** in Pi Roam.
+7. **Sign in.** Open `https://roam.jwnwilson.co.uk` and log in with Auth0. That also signs you in to Pi Roam as its owner, on any device.
 
 Put repositories in `/home/pi/projects`. It is the only folder that the agent's Docker can also see.
 
@@ -56,7 +56,7 @@ A task with a tick in Notion's **Archived** checkbox isn't on the board, and the
 | `make plan`, `make apply` | Show or make the DNS record |
 | `make deploy` | Install or update. Only restarts Pi Roam if something changed |
 | `make verify` | Check the login and the agent's limits |
-| `make login-link` | Print a one-time link that signs a browser in as the owner |
+| `make login-link` | Print a one-time link that signs a browser in as the owner, if Auth0 alone doesn't |
 | `make status`, `make logs`, `make shell` | Look at the running pods |
 | `make notion-check` | Test the connections and list waiting tasks. Changes nothing |
 | `make notion-resume`, `make notion-pause` | Start taking tasks from Notion, or stop |
@@ -70,6 +70,10 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 
 - **There are no backups.** Files live on the node's own disk. Push work to GitHub, and keep a copy of `.env.roam` and `infra/tf/terraform.tfstate`.
 - **Why an API key?** Pi Roam can also sign in with a Claude plan, but [Anthropic doesn't permit](https://code.claude.com/docs/en/legal-and-compliance) other apps to offer that.
+- **Auth0 is the only lock.** Whoever logs in as the first address in `ALLOWED_EMAIL` controls Pi Roam, so turn on two-step verification for that account. The others in the list need an invite from you, through **Share**.
+- **To sign out**, use **Sign out** in Pi Roam, then open `https://roam.jwnwilson.co.uk/oauth2/sign_out`, then `https://<AUTH0_DOMAIN>/oidc/logout`. After only some of these, the page signs you back in without a password. On a shared computer, also sign out of the account you used for Auth0, such as Google.
+- **If you lose a device**, ending its sign-in in Pi Roam isn't enough, because its Auth0 login gets a new one. First sign that device out of your Google account and end its session in Auth0 (**User Management > Users**). Then put a new `OAUTH2_PROXY_COOKIE_SECRET` in `.env.roam` (`openssl rand -hex 16`) and run `make deploy`, which logs everyone out of this address. Then end its sign-in under **Your settings > Sign-ins and security**.
+- **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. It can't approve its own pull requests.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and Pi Roam doesn't start without it.
@@ -85,13 +89,13 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | `roam-0` stays at `Init:1/2` | It can't download `kubectl`. Run `kubectl logs -n pi-roam roam-0 -c kubectl`. It retries by itself |
 | `roam-0` can't download its image | The GitHub package isn't public yet |
 | The page keeps trying to reconnect | The Auth0 login lasts a week. Reload the page to log in again |
-| Pi Roam asks you to sign in | Run `make login-link` |
+| Pi Roam says that you're signed out, or not its owner | Reload the page. If that doesn't help, check that your address is first in `ALLOWED_EMAIL`, and run `make deploy`. Until it's fixed, `make login-link` prints a link that signs in one browser, once, within 10 minutes |
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
 | A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
 | The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
-| **Agent tasks** is missing from Home | Only the owner sees it. Run `make login-link` |
+| **Agent tasks** is missing from Home | Only the owner sees it. Check who you are in **Your settings** |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |

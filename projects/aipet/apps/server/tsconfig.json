@@ -1,0 +1,25 @@
+{
+    "compileOnSave": true,
+    "compilerOptions": {
+        "target": "ES6",
+        "module": "CommonJS",
+        "sourceMap": true,
+        "outDir": "./dist/server",
+        "rootDir": "..",
+        "strict": false,
+        "experimentalDecorators": true,
+        "esModuleInterop": true,
+        "allowJs": true,
+        "moduleResolution": "node",
+        "ignoreDeprecations": "6.0",
+        "skipLibCheck": true,
+        "types": ["node"],
+        "typeRoots": ["node_modules/@types"],
+        "baseUrl": ".",
+        "paths": {
+            "@shared/*": ["../shared/*"]
+        }
+    },
+    "include": ["src/*", "src/**/*.d.ts", "../shared/**/*.ts", "../shared/**/*.js"],
+    "exclude": ["node_modules", "**/*.spec.js", "../shared/Utils/ui.ts"]
+}

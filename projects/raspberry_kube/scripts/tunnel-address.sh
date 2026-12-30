@@ -1,9 +1,9 @@
 #!/bin/bash
 # Prints the public address DNS should point at. Every command that changes DNS
-# uses this, so change the default here once every site works through frp.
+# uses this. TUNNEL=inlets goes back to the old tunnel, while it still runs.
 set -euo pipefail
 
-TUNNEL=${TUNNEL:-inlets}
+TUNNEL=${TUNNEL:-frp}
 
 case "$TUNNEL" in
   inlets)

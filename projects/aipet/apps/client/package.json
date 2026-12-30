@@ -1,0 +1,43 @@
+{
+  "name": "client",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "webpack serve --open --config webpack.dev.js",
+    "start": "webpack serve --open --config webpack.dev.js",
+    "build": "webpack --config webpack.prod.js",
+    "sprites": "node scripts/build-sprite-atlas.mjs",
+    "test": "jest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@babylonjs/core": "^6.0.0",
+    "@babylonjs/gui": "^6.0.0",
+    "@babylonjs/loaders": "^6.0.0",
+    "@babylonjs/materials": "^6.0.0",
+    "axios": "^1.13.2",
+    "colyseus": "^0.15.57",
+    "colyseus.js": "^0.15.0",
+    "nanoid": "^5.0.0",
+    "qs": "^6.14.1"
+  },
+  "devDependencies": {
+    "@babylonjs/inspector": "^6.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^20.0.0",
+    "copy-webpack-plugin": "^14.0.0",
+    "html-webpack-plugin": "^5.6.7",
+    "jest": "^30.3.0",
+    "sharp": "^0.33.0",
+    "ts-jest": "^29.4.9",
+    "ts-loader": "^9.5.4",
+    "typescript": "^6.0.3",
+    "webpack": "^5.104.1",
+    "webpack-cli": "^6.0.1",
+    "webpack-dev-server": "^5.2.3",
+    "webpack-merge": "^6.0.1"
+  }
+}

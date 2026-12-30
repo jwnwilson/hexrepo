@@ -3,7 +3,7 @@
 	notion-check notion-resume notion-pause \
 	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
 	k3s-notion-check k3s-notion-resume k3s-notion-pause \
-	k3s-shell k3s-claude-login k3s-claude-status k3s-copy-key k3s-destroy
+	k3s-shell k3s-claude-login k3s-claude-status k3s-destroy
 
 TF := terraform -chdir=infra/tf
 # Passed by environment, so the token never appears in a command line.
@@ -198,9 +198,6 @@ k3s-notion-resume: k3s-notion-check
 k3s-notion-pause:
 	@kubectl $(IN_NOTION) -- rm -f $(NOTION_SWITCH)
 	@echo "Paused."
-
-k3s-copy-key:
-	@key=$$(ENV_FILE=.env.k3s ./scripts/setting.sh LOCAL_BACKEND_API_KEY) && printf %s "$$key" | pbcopy && echo Copied
 
 # Deletes the DNS record, then OpenHands and its files on the node
 k3s-destroy:

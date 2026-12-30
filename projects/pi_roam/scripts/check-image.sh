@@ -6,14 +6,22 @@ set -euo pipefail
 IMAGE=${1:?Name the image}
 NAME=pi-roam-check-$$
 
-cleanup() { docker rm -f "$NAME" > /dev/null 2>&1 || true; }
+OWNER=owner@example.com
+key=$(mktemp -d)
+echo "$OWNER" > "$key/OWNER_EMAIL"
+chmod -R a+rX "$key"
+
+cleanup() {
+  docker rm -f "$NAME" > /dev/null 2>&1 || true
+  rm -rf "$key"
+}
 trap cleanup EXIT
 inside() { docker exec "$NAME" sh -c "$1"; }
 
 docker run -d --name "$NAME" --platform linux/amd64 --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp \
   --tmpfs /home/pi:uid=10001,gid=10001,mode=0700,exec \
-  "$IMAGE" pi-roam server --host 0.0.0.0 --port 8799 --public-host pi.example.com > /dev/null
+  -v "$key:/etc/roam-key:ro" "$IMAGE" pi-roam server --host 0.0.0.0 --port 8799 --public-host pi.example.com > /dev/null
 for _ in {1..45}; do
   inside "curl -fs -o /dev/null http://127.0.0.1:8799/healthz" 2> /dev/null && break
   sleep 1
@@ -26,6 +34,13 @@ check() { # description, script
     echo "FAIL  $1" >&2
     exit 1
   fi
+}
+
+address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+sign_in="curl -s -X POST -H 'Host: pi.example.com' -H 'X-Forwarded-Email: $OWNER' \
+  http://$address:8799/_pi-roam/sign-in/auth0/"
+login_signs_in() { # From another container, as the login service does
+  [[ $(docker run --rm --platform linux/amd64 "$IMAGE" sh -c "$sign_in") == *'"token"'* ]]
 }
 
 check "is healthy" "curl -fs http://127.0.0.1:8799/healthz"
@@ -52,3 +67,6 @@ check "switches Notion tasks on and off" \
 check "keeps the plugin and rules from the agent" \
   "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path ! -user root -o -type f -perm /022 -o -type d -perm /022)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"
+check "refuses the agent as the owner" "$sign_in -o /dev/null -w '%{http_code}' | grep -qx 403"
+login_signs_in || { echo "FAIL  signs in the owner after the login" >&2; exit 1; }
+echo "ok    signs in the owner after the login"

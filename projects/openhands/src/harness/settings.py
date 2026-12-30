@@ -82,7 +82,10 @@ def _env_file(pairs: Iterable[tuple[str, str]]) -> str:
 def _service_files(env: Mapping[str, str], service: str) -> dict[str, str]:
     key = SERVICE_KEYS[service]
     if service != DEFAULT_SERVICE:
-        return {f"{service}.env": _env_file([(key, env[key])]), **_notion_files(env)}
+        # Pi Roam signs this one person in as its owner. The others need an invite
+        owner = split_emails(env["ALLOWED_EMAIL"])[0]
+        pairs = [(key, env[key]), ("OWNER_EMAIL", owner)]
+        return {f"{service}.env": _env_file(pairs), **_notion_files(env)}
     # OpenHands answers 403 to any public name that isn't listed
     pairs = [(key, env[key]), ("OH_ALLOWED_HOSTS", env["UI_HOST"])]
     return {"canvas.env": _env_file(pairs), **_notion_files(env)}

@@ -57,4 +57,4 @@ sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
-echo "Deployed. Run 'make verify', then 'make login-link'."
+echo "Deployed. Run 'make verify', then sign in at https://$ui_host"
