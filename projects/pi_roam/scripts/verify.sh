@@ -59,6 +59,16 @@ openhands_cannot_reach_it() {
     "curl -fsS -m 10 -o /dev/null https://api.github.com && $unreachable"
 }
 
+# With the right name and email, from the containers that the agent starts. That
+# the owner can sign in is not checked here: only the login can ask, so do it by hand.
+cannot_sign_in() { # command that runs a script
+  local request="wget -S -O /dev/null -T 10 --post-data= --header \"Host: $ui_host\""
+  request+=" --header \"X-Forwarded-Email: \$OWNER\" http://\$ADDRESS:8799/_pi-roam/sign-in/auth0/"
+  in_pod roam "OWNER=\$(cat /etc/roam-key/OWNER_EMAIL) ADDRESS=\$(hostname -i | cut -d ' ' -f 1)
+    test -n \"\$OWNER\" && docker run --rm $1 -e OWNER=\$OWNER -e ADDRESS=\$ADDRESS \
+      $PROBE_IMAGE sh -c '$request 2>&1' | grep -q 'HTTP/1.1 403'"
+}
+
 # After a first install, the certificate can need a few minutes
 for _ in {1..18}; do
   curl -s -o /dev/null -m 10 "https://$ui_host/" && break
@@ -66,7 +76,8 @@ for _ in {1..18}; do
 done
 
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
-for path in / /healthz /chord /_pi-roam/signed-in /_pi-roam/sign-in/owner/; do
+for path in / /healthz /chord /_pi-roam/signed-in /_pi-roam/sign-in/owner/ \
+  /_pi-roam/sign-in/auth0/; do
   check "$path needs login" needs_login "$path"
 done
 
@@ -88,6 +99,8 @@ check "agent cannot read Kubernetes secrets" in_pod roam \
 for name in docker github-token; do
   check "$name has no Kubernetes login" in_pod "$name" "! ls /var/run/secrets/kubernetes.io"
 done
+check "agent's containers cannot sign in as the owner" cannot_sign_in ""
+check "nor can they from Docker's own network" cannot_sign_in --network=host
 check "agent is not root" in_pod roam "test \$(id -u) = 10001"
 check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"

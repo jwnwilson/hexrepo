@@ -4,6 +4,7 @@ import { tasksPlugin } from "./plugin.ts";
 export const messages = tasksPlugin.messages({
 	en: {
 		app: "Agent tasks",
+		auth0: "Auth0",
 		serviceOn: "Service: on",
 		loading: "Loading tasks…",
 		loadingTask: "Loading the task…",
