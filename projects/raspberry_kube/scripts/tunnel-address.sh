@@ -1,28 +1,14 @@
 #!/bin/bash
 # Prints the public address DNS should point at. Every command that changes DNS
-# uses this. TUNNEL=inlets goes back to the old tunnel, while it still runs.
+# uses this.
 set -euo pipefail
 
-TUNNEL=${TUNNEL:-frp}
+ready=$(kubectl get deployment -n frp frpc -o jsonpath='{.status.readyReplicas}')
+if [[ $ready != 1 ]]; then
+  echo "The tunnel isn't connected. Run make tunnel-status in raspberry_kube." >&2
+  exit 1
+fi
 
-case "$TUNNEL" in
-  inlets)
-    address=$(kubectl get tunnel -n default ingress-nginx-controller-tunnel \
-      -o jsonpath='{.status.hostIP}')
-    ;;
-  frp)
-    ready=$(kubectl get deployment -n frp frpc -o jsonpath='{.status.readyReplicas}')
-    if [[ $ready != 1 ]]; then
-      echo "The frp tunnel isn't connected. Run make tunnel-status in raspberry_kube." >&2
-      exit 1
-    fi
-    address=$(kubectl get configmap -n frp frp-server -o jsonpath='{.data.address}')
-    ;;
-  *)
-    echo "TUNNEL must be inlets or frp." >&2
-    exit 1
-    ;;
-esac
-
-[[ -n $address ]] || { echo "The $TUNNEL tunnel has no address." >&2; exit 1; }
+address=$(kubectl get configmap -n frp frp-server -o jsonpath='{.data.address}')
+[[ -n $address ]] || { echo "The tunnel has no address." >&2; exit 1; }
 echo "$address"
