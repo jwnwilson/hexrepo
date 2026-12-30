@@ -32,6 +32,9 @@ spec:
             - name: FRP_SERVER
               valueFrom:
                 configMapKeyRef: {name: frp-server, key: address}
+            - name: FRP_INGRESS
+              valueFrom:
+                configMapKeyRef: {name: frp-server, key: ingress}
           # Ready once the server has opened both ports
           readinessProbe:
             exec:

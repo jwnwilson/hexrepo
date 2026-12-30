@@ -1,0 +1,27 @@
+# Only the tunnel may connect. Traefik may reach DNS, the Kubernetes API and any pod,
+# but not the home network or the internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: frp}
+          podSelector:
+            matchLabels: {app: frpc}
+      ports:
+        - {port: 8000, protocol: TCP}
+        - {port: 8443, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector: {}
+    # Policies see the API's real address, not the service's. The deploy looks it
+    # up: this repo is public.
+    - to:
+        - ipBlock: {cidr: KUBERNETES_API/32}
+      ports:
+        - {port: 6443, protocol: TCP}

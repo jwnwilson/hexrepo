@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: traefik
+
+resources:
+  - namespace.yaml
+  - permissions.yaml
+  - network.yaml
+  - traefik.yaml
+
+images:
+  # The digest covers arm64 and amd64
+  - name: traefik
+    newTag: v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+
+# Its name changes with its content, so an update restarts Traefik
+configMapGenerator:
+  - name: traefik
+    files: [settings.yaml]

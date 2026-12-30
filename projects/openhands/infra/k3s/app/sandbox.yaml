@@ -225,6 +225,10 @@ spec:
             matchLabels: {kubernetes.io/metadata.name: default}
           podSelector:
             matchLabels: {app.kubernetes.io/name: ingress-nginx}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
       ports:
         - {port: 4181, protocol: TCP}
         - {port: 4182, protocol: TCP}
