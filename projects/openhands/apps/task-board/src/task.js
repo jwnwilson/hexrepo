@@ -46,7 +46,8 @@ export function openTask(root, id, memory, { ask, address, navigate }, board) {
     const answer = await run({ do: "archive", isArchived });
     if ("ok" in answer && isArchived) {
       board.archived(task);
-      leave();
+      // Unless the owner went somewhere else before the answer came
+      if (memory.open && [id, null].includes(memory.open.task)) leave();
       return;
     }
     kept.redraw();

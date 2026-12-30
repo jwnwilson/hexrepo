@@ -3085,7 +3085,7 @@ function openTask(root, id, memory, { ask: ask2, address: address2, navigate }, 
     const answer = await run({ do: "archive", isArchived });
     if ("ok" in answer && isArchived) {
       board.archived(task);
-      leave();
+      if (memory.open && [id, null].includes(memory.open.task)) leave();
       return;
     }
     kept.redraw();
@@ -3189,8 +3189,10 @@ function drawValues(values) {
 }
 
 // src/page.js
-var newMemory = () => ({ tasks: /* @__PURE__ */ new Map(), list: null, isWide: false, notice: null, lastTask: null });
+var newMemory = () => ({ tasks: /* @__PURE__ */ new Map(), list: null, isWide: false, notice: null, lastTask: null, open: null });
 function openPage({ container, task, memory, ...app }) {
+  const page = { task };
+  memory.open = page;
   const root = element("div", { className: "task-board" });
   container.append(root);
   const board = openBoard(root, memory, app);
@@ -3198,6 +3200,7 @@ function openPage({ container, task, memory, ...app }) {
   if (!task && memory.lastTask) board.focusCard(memory.lastTask);
   memory.lastTask = task;
   return () => {
+    if (memory.open === page) memory.open = null;
     stopTask?.();
     board.stop();
     root.remove();

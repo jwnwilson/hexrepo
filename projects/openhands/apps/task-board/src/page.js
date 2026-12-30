@@ -5,7 +5,7 @@ import { element } from "./dom.js";
 import { openTask } from "./task.js";
 
 /** What the page keeps while the owner moves around: what was typed, and the last list. Give each page the same one. */
-export const newMemory = () => ({ tasks: new Map(), list: null, isWide: false, notice: null, lastTask: null });
+export const newMemory = () => ({ tasks: new Map(), list: null, isWide: false, notice: null, lastTask: null, open: null });
 
 /**
  * Shows the board in `container`, and `task` over it unless that is null. Returns how to close it.
@@ -16,6 +16,8 @@ export const newMemory = () => ({ tasks: new Map(), list: null, isWide: false, n
  * - `navigate(address)` goes there, and opens the page again.
  */
 export function openPage({ container, task, memory, ...app }) {
+  const page = { task };
+  memory.open = page;
   const root = element("div", { className: "task-board" });
   container.append(root);
   const board = openBoard(root, memory, app);
@@ -24,6 +26,7 @@ export function openPage({ container, task, memory, ...app }) {
   if (!task && memory.lastTask) board.focusCard(memory.lastTask);
   memory.lastTask = task;
   return () => {
+    if (memory.open === page) memory.open = null;
     stopTask?.();
     board.stop();
     root.remove();

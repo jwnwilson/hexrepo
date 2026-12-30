@@ -1,12 +1,15 @@
 """Which Notion view the tasks come from. The owner can change it on the task board."""
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from notion_station.state import StateError, write_whole
+
+logger = logging.getLogger(__name__)
 
 FILE = "view.json"
 # For the owner and the group: on the cluster, the board and the service that takes
@@ -42,6 +45,18 @@ class ViewChoice:
         # Not the setting instead: that view may be another tool's by now
         except (OSError, AttributeError, KeyError, TypeError, ValueError) as error:
             raise StateError(f"Cannot read {path}: {type(error).__name__}") from None
+
+    def view_id_for(self, request: object) -> str:
+        """For one request of a task board."""
+        try:
+            self.forget_replaced()
+            return self.view_id()
+        except StateError as error:
+            # Choosing a view writes the file again, so that must always work
+            if isinstance(request, dict) and request.get("do") == "view":
+                logger.error("%s", error)
+                return self.setting
+            raise
 
     def forget_replaced(self) -> None:
         """Or an older choice would return with an older setting."""

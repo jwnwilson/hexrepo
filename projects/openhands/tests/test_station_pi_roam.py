@@ -3,19 +3,19 @@
 import json
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
-from fake_notion import FakeNotion
+from fake_notion import FakeNotion, id_of
 from station_world import NOW, PULL, Service, World
 
-from notion_station import pi_roam
-from notion_station.board import NOT_SET_UP
+from notion_station import pi_roam, service
+from notion_station.board import NOT_SET_UP, VIEW_UNKNOWN
 from notion_station.calls import NotFound, ServiceError
 from notion_station.notion import Status
 from notion_station.pi_roam import PiRoamAgent
@@ -120,45 +120,65 @@ def test_a_whole_task_through_the_pipe(tmp_path: Path) -> None:
     world = World()
     world.add("p1")
     plugin = Plugin(lambda question: answer_from(world, question))
-    service = Service(world, tmp_path, NOW, agent=agent_with(plugin))
-    service.switch(is_on=True)
+    station = Service(world, tmp_path, NOW, agent=agent_with(plugin))
+    station.switch(is_on=True)
 
-    service.run()
-    service.finish_turn()
+    station.run()
+    station.finish_turn()
     assert world.status_of("p1") == Status.BLOCKED
 
     world.owner_says("The blue one")
-    service.run()
+    station.run()
     world.pull = PULL
-    service.finish_turn()
+    station.finish_turn()
     assert world.status_of("p1") == Status.IN_REVIEW
 
     world.approved = True
-    service.run()
+    station.run()
     assert world.status_of("p1") == Status.DONE
     assert [json.loads(line)["ask"] for line in plugin.lines].count("start") == 1
     assert "The blue one" in world.messages[1]
 
 
-def test_answers_one_board_request(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
+@pytest.fixture
+def notion(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeNotion:
     notion = FakeNotion()
-    notion.add(1, "To Do", "Fix 🎉")
 
-    @contextmanager
-    def connect(_: Path) -> Iterator[tuple[Any, None]]:
-        yield notion.board(), None
+    def client(_: str) -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(notion), base_url="http://x")
 
-    monkeypatch.setattr(pi_roam, "connect", connect)
-    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
-    monkeypatch.setenv("NOTION_VIEW_ID", "view")
+    monkeypatch.setattr(service, "notion_client", client)
+    settings = {
+        "STATE_DIRECTORY": str(tmp_path),
+        "NOTION_TOKEN": "x",
+        "NOTION_DATABASE_ID": "db",
+        "NOTION_VIEW_ID": "view",
+        "TASK_REPOSITORY": "o/r",
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    return notion
 
+
+@pytest.fixture
+def ask(
+    notion: FakeNotion,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> Callable[[str], Any]:
     def ask(line: str) -> Any:
         monkeypatch.setattr(sys, "stdin", StringIO(line))
         assert pi_roam.main(["--board"]) == 0
         (answer,) = capsys.readouterr().out.splitlines()
         return json.loads(answer)
+
+    return ask
+
+
+def test_answers_one_board_request(
+    notion: FakeNotion, ask: Callable[[str], Any], tmp_path: Path
+) -> None:
+    notion.add(1, "To Do", "Fix 🎉")
 
     assert ask('{"do": "list"}\n')["ok"]["isOn"] is False
     (tmp_path / "on").touch()
@@ -166,6 +186,28 @@ def test_answers_one_board_request(
     assert answer["isOn"] is True
     assert "Fix 🎉" in str(answer["columns"])
     assert ask("nonsense\n")["error"] == "invalid"
+
+
+def test_choosing_a_view_repairs_the_board(
+    notion: FakeNotion, ask: Callable[[str], Any], tmp_path: Path
+) -> None:
+    notion.views[id_of(7)] = ([notion.add(1, "To Do", "mine")], "ds")
+    (tmp_path / "view.json").write_text("half")
+
+    assert ask('{"do": "list"}\n')["message"] == VIEW_UNKNOWN
+    link = f"https://www.notion.so/tasks?v={id_of(7)}"
+    assert ask(json.dumps({"do": "view", "link": link})) == {"ok": {}}
+    assert "mine" in str(ask('{"do": "list"}\n'))
+
+
+def test_a_new_setting_ends_an_older_choice(
+    notion: FakeNotion, ask: Callable[[str], Any], tmp_path: Path
+) -> None:
+    old = {"view": id_of(7), "instead_of": "an older setting"}
+    (tmp_path / "view.json").write_text(json.dumps(old))
+
+    assert "ok" in ask('{"do": "list"}\n')
+    assert not (tmp_path / "view.json").exists()
 
 
 def test_the_board_says_when_notion_is_not_set_up() -> None:

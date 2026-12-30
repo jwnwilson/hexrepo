@@ -72,15 +72,11 @@ def answerer(
         if settings is None:
             return problem("unavailable", NOT_SET_UP)
         choice = ViewChoice(view_folder, settings.view_id)
-        chosen = settings
         try:
-            choice.forget_replaced()
-            chosen = replace(settings, view_id=choice.view_id())
+            chosen = replace(settings, view_id=choice.view_id_for(request))
         except StateError as error:
             logger.error("%s", error)
-            # Choosing a view writes the file again
-            if not (isinstance(request, dict) and request.get("do") == "view"):
-                return problem("unavailable", VIEW_UNKNOWN)
+            return problem("unavailable", VIEW_UNKNOWN)
         now, board = datetime.now(UTC), board_for(chosen)
         return handle(request, board, is_on, now, "OpenHands", choice.save)
 
