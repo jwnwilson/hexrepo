@@ -4,12 +4,15 @@ import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, openPage, owner } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type KindName, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { DESKTOP, openPage, owner, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { sessionFor } from "../sessions.ts";
 import { LIST, TASK } from "./stand-in.ts";
-import { installed } from "./world.ts";
+import { automations, eventually, installed, worldOn } from "./world.ts";
 
 const ENTRY = '[data-coding-rail] a[href*="/t/"]';
+const AUTOMATIONS = "[data-automation-section]";
+const SESSION = '[data-coding-item-of="session"]';
 
 /** Pi Roam finds `notion-tasks` by its name, as in the image. */
 async function answerWithStandIn(): Promise<void> {
@@ -45,6 +48,57 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 
 		await browser.back();
 		await browser.wait(`document.querySelector(".task-board") && !document.querySelector(".task-board dialog")`);
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
+/** A session with a schedule, which is when the Automations plugin shows itself. */
+async function schedule(server: TestServer): Promise<void> {
+	const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
+	const world = worldOn(server, folder);
+	await world.ask({ ask: "start", conversation: "c1", folder: join(folder, "c1"), text: "Hello", title: "Footer" });
+	await world.root(async (ctx) => {
+		const workspace = await sessionFor("c1", ctx);
+		assert.ok(workspace);
+		const place = withTicks(await ctx.get(Workspace, { workspace }), "make")!;
+		const kind = "badlogic.automation.schedule" as KindName;
+		await place.makeThing({ kind, name: "Check updates", input: { task: "Check", every: 1440 } }, ctx);
+	});
+}
+
+it("lists the plugins together above the sessions, with a line between them", async () => {
+	await answerWithStandIn();
+	const plugins = [await installed(), await automations()];
+	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
+	const { browser } = page;
+	/** The top of each one on the screen, so that a hidden one doesn't count. */
+	const tops = (selector: string) =>
+		browser.evaluate<number[]>(
+			`[...document.querySelectorAll('${selector}')].filter((it) => it.checkVisibility()).map((it) => it.getBoundingClientRect().top)`,
+		);
+	try {
+		await schedule(page.server);
+		await page.open("/?app=pi.coding.app");
+		await browser.wait(`document.querySelector('${AUTOMATIONS}') && document.querySelector('${SESSION}')`);
+		await eventually(async () => {
+			const found = [
+				await tops(ENTRY),
+				await tops(AUTOMATIONS),
+				await tops("[data-plugins-end]"),
+				await tops(SESSION),
+			];
+			assert.deepEqual(
+				found.map((each) => each.length),
+				[1, 1, 1, 1],
+			);
+			const inOrder = found.flat();
+			assert.deepEqual(
+				inOrder,
+				[...inOrder].sort((a, b) => a - b),
+			);
+		});
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);

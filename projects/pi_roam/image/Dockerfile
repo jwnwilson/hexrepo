@@ -32,10 +32,11 @@ COPY --chmod=644 \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/messages.ts pi_roam/plugin/pass.ts \
   pi_roam/plugin/plugin.json pi_roam/plugin/plugin.ts \
-  pi_roam/plugin/program.ts pi_roam/plugin/server.ts \
+  pi_roam/plugin/program.ts pi_roam/plugin/rail-plugins.module.css \
+  pi_roam/plugin/rail-plugins.tsx pi_roam/plugin/server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
-  pi_roam/plugin/web.tsx \
+  pi_roam/plugin/styles.ts pi_roam/plugin/web.tsx \
   /opt/pi-plugins/agent-tasks/
 # The board's page, which OpenHands shares too
 COPY --chmod=644 openhands/apps/task-board/extension.js \
