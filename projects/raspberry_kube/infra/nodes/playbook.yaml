@@ -81,6 +81,7 @@
   become: true
   vars:
     k3s_role: server
+    k3s_service: k3s
   tasks:
     - name: Install K3s
       ansible.builtin.include_tasks: k3s.yaml
@@ -117,6 +118,7 @@
   become: true
   vars:
     k3s_role: agent
+    k3s_service: k3s-agent
     control_plane: "{{ hostvars[groups.control_plane[0]] }}"
   tasks:
     - name: Install K3s
