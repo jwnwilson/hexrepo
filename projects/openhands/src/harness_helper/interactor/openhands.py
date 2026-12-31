@@ -28,7 +28,7 @@ from harness_helper.adaptor.github_approver import (
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.adaptor.openhands import OpenHandsAgent
 from harness_helper.domain.approvals import Approvals
-from harness_helper.domain.models import Tool
+from harness_helper.domain.models import CONVERSATION_PATHS, OPENHANDS, Tool
 from harness_helper.domain.task_runner import TaskRunner
 from harness_helper.interactor.connections import (
     TIMEOUT_SECONDS,
@@ -106,8 +106,8 @@ def _approver(services: Services, settings: ApproverSettings) -> GitHubApprover:
 
 def _tool() -> Tool:
     return Tool(
-        name="OpenHands",
-        conversation_url=f"https://{setting('UI_HOST')}/conversations",
+        name=OPENHANDS,
+        conversation_url=f"https://{setting('UI_HOST')}{CONVERSATION_PATHS[OPENHANDS]}",
         work_folder=WORK_FOLDER,
     )
 

@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from harness_helper.domain import approvals
 from harness_helper.domain.errors import (
     BadRequest,
     PageGone,
@@ -23,6 +24,7 @@ from harness_helper.domain.errors import (
 from harness_helper.domain.interfaces import Pages, Progress
 from harness_helper.domain.models import (
     MAX_TEXT,
+    OWNER,
     SOMEONE,
     Attribute,
     Message,
@@ -30,7 +32,7 @@ from harness_helper.domain.models import (
     Status,
 )
 from harness_helper.domain.pulls import clean_link
-from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
+from harness_helper.domain.rules import MAX_TASKS_PER_DAY, is_approval, may_start
 from harness_helper.domain.view import view_id_in
 
 MAX_TITLE = 200
@@ -39,7 +41,6 @@ MAX_VERSION = 100
 MAX_LINK = 2_000
 MAY_SET = (Status.BACKLOG, Status.TO_DO, Status.IN_REVIEW, Status.DONE)
 
-OWNER = "Owner"  # Signs replies where nobody else can use the board
 NEEDS_YOU = "Needs you"
 # Each column's name, its statuses, and what dropping a card there sets
 COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
@@ -63,6 +64,11 @@ STATUS_HINTS: dict[str, str] = {
     Status.TO_DO: "An agent starts on it",
     Status.DONE: "Closes the task",
 }
+APPROVE = "approve"  # The word that counts in Notion too
+APPROVE_HINT = "Approve to merge the pull request once its checks pass."
+APPROVAL_SENT = "Approval sent. The pull request is merged once its checks pass."
+NOTHING_TO_APPROVE = "Only a task In Review with a pull request can be approved."
+NOT_APPROVED = "This task changed, so it wasn't approved. Look again, then approve it."
 RESTORE_TO_REPLY = "Restore the task to reply."
 RESTORE_FIRST = "Restore the task before you change its status."
 AGENT_WORKING = "An agent is working on this, so it can't be archived yet."
@@ -187,6 +193,8 @@ def _answer(
             return _move(board, request)
         case "reply":
             return _reply(board, request, email)
+        case "approve":
+            return _approve(board, request, email)
         case "archived":
             return {
                 "cards": [_card(page, _note(page, now)) for page in board.archived()]
@@ -358,6 +366,7 @@ def _show(board: Pages, opened: Opened) -> Json:
     hint = None if page.is_archived else REPLY_HINTS.get(page.status)
     closed = RESTORE_TO_REPLY if page.is_archived else NO_REPLY
     others = [status for status in MAY_SET if status != page.status]
+    messages = board.messages(page.page_id)
     return {
         "id": page.page_id,
         "title": page.title,
@@ -374,8 +383,9 @@ def _show(board: Pages, opened: Opened) -> Json:
         "isArchived": bool(page.is_archived),
         "canArchive": _archive_hint(page) == "",
         "archiveHint": _archive_hint(page),
-        "messages": [_message(message) for message in board.messages(page.page_id)],
+        "messages": [_message(message) for message in messages],
         "reply": {"isOpen": hint is not None, "hint": hint or closed},
+        "approve": _approval(page, messages),
     }
 
 
@@ -462,10 +472,53 @@ def _reply(board: Pages, request: dict[str, Any], email: str | None) -> Json:
         raise Invalid(RESTORE_TO_REPLY)
     if opened.page.status not in REPLY_HINTS:
         raise Invalid(NO_REPLY)
-    author = OWNER if email is None else board.name_of_email(email)
+    author = _author(board, email)
     if not _has_arrived(board.messages(page_id), text, after, author):
         board.reply_from_board(page_id, text, author)
     return _show(board, opened)
+
+
+def _can_approve(page: Page) -> bool:
+    is_ready = page.status == Status.IN_REVIEW and page.pull_request is not None
+    return is_ready and not page.is_archived
+
+
+def _is_approved(messages: tuple[Message, ...]) -> bool:
+    """Whether the last word was an approval, or the answer that it was recorded."""
+    if not messages:
+        return False
+    last = messages[-1]
+    if last.is_ours:
+        return last.author == approvals.NAME and last.markdown.startswith(
+            approvals.RECORDED
+        )
+    return is_approval(last.markdown)
+
+
+def _approval(page: Page, messages: tuple[Message, ...]) -> Json:
+    if not _can_approve(page):
+        return {"isOpen": False, "hint": ""}
+    if _is_approved(messages):
+        return {"isOpen": False, "hint": APPROVAL_SENT}
+    return {"isOpen": True, "hint": APPROVE_HINT}
+
+
+def _approve(board: Pages, request: dict[str, Any], email: str | None) -> Json:
+    """Writes the same comment as the owner would. `approvals.py` acts on it."""
+    page_id = _page_id(request)
+    version = _words(request, "version", 1, MAX_VERSION)
+    opened = _open(board, page_id)
+    if opened.version != version:
+        raise Changed(_show(board, opened), NOT_APPROVED)
+    if not _can_approve(opened.page):
+        raise Invalid(NOTHING_TO_APPROVE)
+    if not _is_approved(board.messages(page_id)):
+        board.reply_from_board(page_id, APPROVE, _author(board, email))
+    return _show(board, opened)
+
+
+def _author(board: Pages, email: str | None) -> str:
+    return OWNER if email is None else board.name_of_email(email)
 
 
 def _archive(board: Pages, request: dict[str, Any]) -> Json:

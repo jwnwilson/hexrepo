@@ -4,8 +4,9 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum, auto
+from urllib.parse import urlsplit
 
-from harness_helper.domain.models import Comment, Run, Task
+from harness_helper.domain.models import CONVERSATION_PATHS, Comment, Run, Task
 
 MAX_TASKS_PER_DAY = 10
 TIME_LIMIT = timedelta(minutes=90)  # For each turn
@@ -82,6 +83,17 @@ def _next_step(run: Run, status: str | None, now: datetime) -> Decision:
 
 def is_settled(task: Task, now: datetime) -> bool:
     return now - task.edited_at >= SETTLE_TIME
+
+
+def is_of_another_tool(task: Task, tool_name: str) -> bool:
+    """Goes by the path, because a server can move to another address."""
+    try:
+        path = urlsplit(task.conversation or "").path.rstrip("/")
+    except ValueError:
+        return False
+    folder = path.rpartition("/")[0]
+    others = (path for name, path in CONVERSATION_PATHS.items() if name != tool_name)
+    return folder in others
 
 
 def is_approval(text: str) -> bool:

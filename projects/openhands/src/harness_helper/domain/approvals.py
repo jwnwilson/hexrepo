@@ -1,7 +1,10 @@
 """Finds the comments that approve a pull request, and records them on GitHub.
 
-An approval counts only if the owner wrote it in Notion itself. The task boards can't
-be trusted with it, because an agent may be able to use the owner's login there.
+An approval counts if the owner wrote it in Notion, or gave it on a task board.
+
+An agent can fake the second kind: Pi Roam's can read the token that signs what is
+written on its board, and OpenHands' may be able to use the owner's login. The owner
+chose this on 2026-12-31, knowing that. The pull request's checks must still pass.
 """
 
 import logging
@@ -10,17 +13,24 @@ from dataclasses import dataclass, replace
 
 from harness_helper.domain.errors import Refused, ServiceError
 from harness_helper.domain.interfaces import Approver, LookStore, PullRequests, Reviews
-from harness_helper.domain.models import Comment, Look, Page, PullRequest, Version
+from harness_helper.domain.models import (
+    OWNER,
+    Comment,
+    Look,
+    Page,
+    PullRequest,
+    Version,
+)
 from harness_helper.domain.pulls import clean_link, find_pull, is_link_to
 from harness_helper.domain.rules import is_approval
 
 NAME = "Approvals"
-REVIEW = "The owner approved this commit with a comment on the task in Notion."
+REVIEW = "The owner approved this commit on the task."
 ON_GITHUB = "You can always approve the pull request on GitHub instead."
 NOT_SET_UP = f"Approving with a comment isn't set up yet. {ON_GITHUB}"
-NOT_HERE = (
-    "This approval doesn't count. Only the owner can approve, with a comment written "
-    f"in Notion itself and not on a task board. {ON_GITHUB}"
+NOT_THE_OWNER = (
+    "This approval doesn't count, because only the owner can approve. If that is you, "
+    f"the Notion connection may not be allowed to read your name. {ON_GITHUB}"
 )
 NOT_READY = (
     "There is nothing to approve: the task has no open pull request into main that is "
@@ -37,6 +47,7 @@ WRONG_LINK = (
     "use, so you may have looked at another one. Correct the task's Pull request "
     "link, then comment approve again."
 )
+RECORDED = "Approved "  # Starts the answer to one that worked
 REFUSED = f"GitHub refused the approval. {ON_GITHUB}"
 
 SHORT_COMMIT = 7
@@ -47,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 def approved(pull: PullRequest) -> str:
     return (
-        f"Approved {pull.url} at commit {pull.head[:SHORT_COMMIT]}. It is merged once "
+        f"{RECORDED}{pull.url} at commit {pull.head[:SHORT_COMMIT]}. It is merged once "
         "its checks pass."
     )
 
@@ -123,8 +134,8 @@ class Approvals:
         """Approves the pull request, or says why not."""
         if self.approver is None:
             return NOT_SET_UP
-        if approval.user_id != self.owner or approval.signed:
-            return NOT_HERE
+        if not self._is_from_owner(approval):
+            return NOT_THE_OWNER
         if pull is None or not _is_ready(pull):
             return NOT_READY
         if self.pull_requests.is_approved(pull):
@@ -132,6 +143,12 @@ class Approvals:
         if not is_link_to(page.pull_request, pull):
             return WRONG_LINK
         return _approve(self.approver, pull) if is_same else LOOK_AGAIN
+
+    def _is_from_owner(self, comment: Comment) -> bool:
+        """What a task board writes comes from its connection, signed with a name."""
+        if not comment.signed:
+            return comment.user_id == self.owner
+        return comment.signed in (OWNER, self.board.name_of_user(self.owner))
 
 
 def _on_return(known: Look | None, link: str | None) -> Look | None:

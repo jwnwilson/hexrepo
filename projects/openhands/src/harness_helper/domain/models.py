@@ -10,6 +10,15 @@ MAX_TEXT = 1900
 MAX_NAME = 200  # OpenHands and Pi Roam refuse more
 UNTITLED = "Untitled task"
 SOMEONE = "Someone"  # If Notion doesn't give the name
+OWNER = "Owner"  # Signs on a task board that nobody else can use
+
+OPENHANDS = "OpenHands"
+PI_ROAM = "Pi Roam"
+# In the links to each tool's conversations, before the ID
+CONVERSATION_PATHS = {
+    OPENHANDS: "/conversations",
+    PI_ROAM: "/x/hexrepo.agent-tasks/session",
+}
 
 
 class Status(StrEnum):
@@ -34,6 +43,7 @@ class Task:
     conversation_id: str | None
     task_id: str = ""  # Such as HEX-7, if the board has a column for it
     pull_request: str | None = None  # The link, which may be to anything
+    conversation: str | None = None  # The same
 
     @property
     def name(self) -> str:

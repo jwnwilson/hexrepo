@@ -526,3 +526,54 @@ test("says who wrote each message, and sets the agent's apart", async () => {
     [["Agent", false], ["Ana", true], ["<b>Ben</b>", true]],
   );
 });
+
+const REVIEW = { ...TASK, status: "In Review", approve: { isOpen: true, hint: "It merges once its checks pass." } };
+const approving = () => world.find(".approve");
+
+test("approves the version I see once, however often I click", async () => {
+  world.answers.read = { ok: REVIEW };
+  await world.open("t1");
+  assert.match(approving().textContent, /It merges once its checks pass\./);
+  const { promise, answer } = later();
+  world.answers.approve = promise;
+
+  world.button("Approve").click();
+  world.button("Approve").click();
+  answer({ ok: { ...REVIEW, approve: { isOpen: false, hint: "Approval sent." } } });
+  await settle();
+
+  assert.deepEqual(world.of("approve"), [{ do: "approve", id: "t1", version: "v1" }]);
+  assert.equal(world.button("Approve").hidden, true);
+  assert.match(approving().textContent, /Approval sent\./);
+});
+
+test("says why an approval didn't work, and shows the task as it is now", async () => {
+  world.answers.read = { ok: REVIEW };
+  await world.open("t1");
+  world.answers.approve = { ...changed({ ...REVIEW, version: "v2" }), message: "It wasn't approved." };
+
+  await world.click("Approve");
+  assert.deepEqual(alerts(), ["It wasn't approved."]);
+  await world.click("Approve");
+
+  assert.deepEqual(world.of("approve").map(({ version }) => version), ["v1", "v2"]);
+});
+
+test("offers to approve only what is ready, and not over unsaved changes", async () => {
+  assert.equal(approving().hidden, true);
+
+  world.answers.read = { ok: REVIEW };
+  await world.open("t1");
+  assert.equal(approving().hidden, false);
+  world.type("Title", "Another title");
+  assert.equal(approving().hidden, true);
+});
+
+test("works with an older server, which can't approve", async () => {
+  const { approve, ...old } = REVIEW;
+  world.answers.read = { ok: old };
+  await world.open("t1");
+
+  assert.equal(approving().hidden, true);
+  assert.equal(world.field("Title").value, "Date format");
+});

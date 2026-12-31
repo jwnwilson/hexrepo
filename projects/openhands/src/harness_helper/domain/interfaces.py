@@ -114,6 +114,9 @@ class Reviews(Protocol):
 
     def comments(self, page_id: str) -> tuple[Comment, ...]: ...
 
+    def name_of_user(self, user_id: str) -> str | None:
+        """None if it may not be read. An error if it can't be right now."""
+
     def comment_as(self, page_id: str, text: str, author: str) -> None: ...
 
 

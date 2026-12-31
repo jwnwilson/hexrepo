@@ -24,8 +24,8 @@ WRONG_BRANCH = (
     f"merged. {REPLY_HERE}"
 )
 HOW_TO_APPROVE = (
-    "To merge this, comment **approve** on the task in Notion, or approve the pull "
-    "request on GitHub. The agent gets anything else you write."
+    "To merge this, choose **Approve** on the task board, comment **approve** here, or "
+    "approve the pull request on GitHub. The agent gets anything else you write."
 )
 REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "

@@ -24,6 +24,7 @@ from harness_helper.domain.pulls import pull_to_work_on
 from harness_helper.domain.rules import (
     Step,
     branch_name,
+    is_of_another_tool,
     is_settled,
     may_start,
     new_replies,
@@ -137,6 +138,9 @@ class TaskRunner:
 
     def _answer(self, state: State, waiting: Sequence[Task]) -> bool:
         for task in waiting:
+            # That tool answers. If both did, each would answer the other for ever
+            if is_of_another_tool(task, self.tool.name):
+                continue
             known = state.records.get(task.page_id)
             conversation = task.conversation_id
             try:

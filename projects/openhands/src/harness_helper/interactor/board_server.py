@@ -15,6 +15,7 @@ import uvicorn
 from harness_helper.adaptor.files import FileStore, ViewChoice
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.domain.errors import StateError
+from harness_helper.domain.models import OPENHANDS
 from harness_helper.domain.task_board import (
     NOT_SET_UP,
     VIEW_UNKNOWN,
@@ -84,7 +85,7 @@ def answerer(
             logger.error("%s", error)
             return problem("unavailable", VIEW_UNKNOWN)
         now, board = datetime.now(UTC), board_for(chosen)
-        return handle(request, board, progress, now, "OpenHands", choice.save, email)
+        return handle(request, board, progress, now, OPENHANDS, choice.save, email)
 
     return answer
 

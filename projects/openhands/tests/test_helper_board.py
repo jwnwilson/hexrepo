@@ -4,9 +4,11 @@ import logging
 from datetime import timedelta
 from typing import Any
 
+import helper_world
 import pytest
 from fake_notion import NOW, FakeNotion, Memory, id_of, text
 
+from harness_helper.domain.approvals import approved
 from harness_helper.domain.errors import StateError
 from harness_helper.domain.models import Run
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY
@@ -445,11 +447,84 @@ def test_cannot_reply_when_no_agent_would_read_it(status: str) -> None:
     assert notion.writes == []
 
 
+def in_review(notion: FakeNotion) -> dict[str, Any]:
+    """What the button asks for."""
+    page_id = notion.add(1, "In Review", pull=PULL)
+    version = opened(notion, page_id)["version"]
+    return {"do": "approve", "id": page_id, "version": version}
+
+
+def test_approves_as_the_owner_and_only_once() -> None:
+    notion = FakeNotion()
+    request = in_review(notion)
+    assert opened(notion, request["id"])["approve"]["isOpen"] is True
+
+    first = ask(notion, **request)["ok"]
+    ask(notion, **request)
+
+    assert first["approve"]["isOpen"] is False
+    (comment,) = notion.comments[request["id"]]
+    assert comment["rich_text"][0]["plain_text"] == "approve"
+    assert comment["display_name"]["resolved_name"] == "Owner (board)"
+
+    # The answer, such as that the code changed since. Then it can be approved again
+    notion.say(request["id"], "Not approved yet.", name="Approvals")
+    assert opened(notion, request["id"])["approve"]["isOpen"] is True
+    ask(notion, **request)
+    assert len(notion.comments[request["id"]]) == 3
+
+
+def test_does_not_offer_to_approve_again_until_something_new_is_said() -> None:
+    notion = FakeNotion()
+    request = in_review(notion)
+    ask(notion, **request)
+    done = approved(helper_world.PULL)
+
+    notion.say(request["id"], done, name="Approvals")
+    assert opened(notion, request["id"])["approve"]["isOpen"] is False
+
+    # Such as what the agent changed since. Only the approver's own word counts
+    notion.say(request["id"], done)
+    assert opened(notion, request["id"])["approve"]["isOpen"] is True
+
+
+def test_does_not_approve_another_link_than_the_one_shown() -> None:
+    notion = FakeNotion()
+    request = in_review(notion)
+    link = {"type": "url", "url": "https://github.com/o/r/pull/102"}
+    notion.pages[request["id"]]["properties"]["Pull request"] = link
+
+    answer = ask(notion, **request)
+
+    assert answer["error"] == "changed"
+    assert "wasn't approved" in answer["message"]
+    assert notion.writes == []
+
+
+@pytest.mark.parametrize(
+    ("status", "pull", "is_archived"),
+    [("Blocked", PULL, False), ("In Review", None, False), ("In Review", PULL, True)],
+)
+def test_can_only_approve_a_pull_request_in_review(
+    status: str, pull: str | None, is_archived: bool
+) -> None:
+    notion = FakeNotion()
+    page_id = notion.add(1, status, pull=pull, is_archived=is_archived)
+    task = opened(notion, page_id)
+
+    answer = ask(notion, do="approve", id=page_id, version=task["version"])
+
+    assert task["approve"]["isOpen"] is False
+    assert answer["error"] == "invalid"
+    assert notion.writes == []
+
+
 @pytest.mark.parametrize(
     "request_body",
     [
         None,
         [],
+        {"do": "approve", "id": id_of(1)},
         {"do": "delete", "id": id_of(1)},
         {"do": ["list"]},
         {"do": "read", "id": "../users/me"},

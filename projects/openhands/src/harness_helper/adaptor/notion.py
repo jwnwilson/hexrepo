@@ -113,6 +113,7 @@ def _task(page: Any) -> Task:
         conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
         task_id=task_id(columns),
         pull_request=columns[PULL_REQUEST]["url"],
+        conversation=columns[CONVERSATION]["url"],
     )
 
 
@@ -314,6 +315,9 @@ class NotionBoard:
 
     def name_of_email(self, email: str) -> str:
         return self._people.name_of_email(email) or SOMEONE
+
+    def name_of_user(self, user_id: str) -> str | None:
+        return self._people.name_now(user_id)
 
     def _comments(self, page_id: str) -> Iterator[Any]:
         params = {"block_id": page_id}

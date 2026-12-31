@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from harness_helper.domain.errors import Refused, ServiceError
+from harness_helper.domain.errors import NotFound, Refused, ServiceError
 
 MAX_NAME = 80
 PAGE_SIZE = 100
@@ -39,6 +39,13 @@ class People:
 
     def name(self, user_id: str) -> str | None:
         return self._find(self._by_id, user_id, self._ask_for)
+
+    def name_now(self, user_id: str) -> str | None:
+        """None only if Notion says so. Any other problem is an error."""
+        try:
+            return self._ask_for(user_id)
+        except (NotFound, Refused):
+            return None
 
     def name_of_email(self, email: str) -> str | None:
         """Only if the connection may also read email addresses."""
