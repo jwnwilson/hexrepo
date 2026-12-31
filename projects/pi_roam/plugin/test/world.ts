@@ -38,6 +38,13 @@ export async function installed(): Promise<string> {
 	return target;
 }
 
+/** The Automations plugin, at the commit the image has. Copied, because Pi Roam loads no plugin from `node_modules`. */
+export async function automations(): Promise<string> {
+	const target = join(await newFolder(), "automation");
+	await cp(join(SOURCE, "node_modules/pi-roam-automation"), target, { recursive: true });
+	return target;
+}
+
 export const piOf = async (ctx: Ctx<PiRoamPrincipal>) => (await ctx.get(Things, {})).pi({}, ctx);
 
 /** The only board there is. */
@@ -95,8 +102,8 @@ function worldOn(server: TestServer, folder: string): World {
 }
 
 /** Without a `script`, no model is chosen for new sessions. */
-export async function startWorld(script?: readonly string[]): Promise<World> {
-	const server = await testServer({ plugins: [TEST_MODEL_PROVIDER, await installed()] }, context);
+export async function startWorld(script?: readonly string[], others: readonly string[] = []): Promise<World> {
+	const server = await testServer({ plugins: [TEST_MODEL_PROVIDER, await installed(), ...others] }, context);
 	const world = worldOn(server, await newFolder());
 	if (script === undefined) return world;
 	const by = await owner(server, context);

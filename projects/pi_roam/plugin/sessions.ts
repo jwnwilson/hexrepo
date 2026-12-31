@@ -9,6 +9,7 @@ import {
 	epochNow,
 	type Host,
 	idOf,
+	type KindName,
 	type PiRoamPrincipal,
 	reportError,
 	type SessionId,
@@ -50,6 +51,8 @@ const NAME_MAX = 200;
 const UNTITLED = "Untitled task";
 /** How far back the last answer may be: Pi Roam's own limit. */
 const ENTRIES = 100;
+/** The Automations plugin's tools for agents. See `image/Dockerfile`. */
+const SCHEDULE_TOOLS = "badlogic.automation.tools" as KindName;
 const BY = { kind: "plugin", plugin: tasksPlugin.name } as const;
 /** The rules use OpenHands' words. */
 const STATUSES: Record<RunState["kind"], string> = {
@@ -197,10 +200,23 @@ async function deliver(row: Row, text: string, ctx: ServerCtx): Promise<void> {
 	const pending = isUnfinished
 		? row
 		: await save({ ...row, digest, request: randomUUID(), sentAt: epochNow(), delivered: false }, ctx);
+	await hideSchedules(row.session, ctx);
 	const control = await ctx.get(SessionControl, { session: row.session });
 	const author = { ...BY, name: "Agent tasks" };
 	await control.send({ text, author, requestId: pending.request, whenBusy: "followUp" }, ctx);
 	await save({ ...pending, delivered: true, started: true }, ctx);
+}
+
+/** A run on a timer would look like the owner carrying the task on, and answer them again. */
+async function hideSchedules(session: SessionId, ctx: ServerCtx): Promise<void> {
+	const things = await ctx.get(ThingsList, { workspace: session, kind: SCHEDULE_TOOLS, from: "" });
+	const { rows } = await until(things.list, () => true, ctx);
+	// Any that live in the session were put there by the owner, and can't be hidden
+	const shown = rows.filter(({ hidden, from }) => !hidden && from !== null);
+	if (shown.length === 0) return;
+	const place = withTicks(await ctx.get(Workspace, { workspace: session }), "hide");
+	if (place === undefined) throw new Error("The server may not hide this session's schedule tools");
+	for (const { thing } of shown) await place.hideThing({ thing, shown: false }, ctx);
 }
 
 async function hasMessage({ conversation, text, since }: Fields, ctx: ServerCtx): Promise<Answer> {
