@@ -147,12 +147,10 @@ k3s-setup:
 	@./scripts/k3s-setup.sh
 
 k3s-plan:
-	$(K3S_TF) init -input=false
-	@$(K3S_LOGIN); $(K3S_TF) plan
+	@$(K3S_LOGIN); $(K3S_TF) init -input=false && $(K3S_TF) plan
 
 k3s-apply:
-	$(K3S_TF) init -input=false
-	@$(K3S_LOGIN); $(K3S_TF) apply
+	@$(K3S_LOGIN); $(K3S_TF) init -input=false && $(K3S_TF) apply
 
 k3s-deploy:
 	./scripts/k3s-deploy.sh
@@ -203,6 +201,5 @@ k3s-notion-pause:
 k3s-destroy:
 	@echo "This deletes every conversation, the Claude login and any work not pushed to GitHub."
 	@read -p "Type openhands-k3s to delete them: " name; [ "$$name" = "openhands-k3s" ]
-	$(K3S_TF) init -input=false
-	@$(K3S_LOGIN); $(K3S_TF) destroy
+	@$(K3S_LOGIN); $(K3S_TF) init -input=false && $(K3S_TF) destroy
 	kubectl delete namespace openhands

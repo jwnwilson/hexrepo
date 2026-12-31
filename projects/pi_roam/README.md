@@ -70,7 +70,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 
 ## What to know
 
-- **There are no backups.** Files live on the node's own disk. Push work to GitHub, and keep a copy of `.env.roam` and `infra/tf/terraform.tfstate`.
+- **There are no backups.** Files live on the node's own disk. Push work to GitHub, and keep a copy of `.env.roam`.
 - **Why an API key?** Pi Roam can also sign in with a Claude plan, but [Anthropic doesn't permit](https://code.claude.com/docs/en/legal-and-compliance) other apps to offer that.
 - **Auth0 is the only lock.** Whoever logs in as the first address in `ALLOWED_EMAIL` controls Pi Roam, so turn on two-step verification for that account. The others in the list need an invite from you, through **Share**.
 - **To log out**, use **Sign out** at the bottom of your settings in Pi Roam (click your initial). It ends the Auth0 login for this address too, and the next login asks who you are again. On a shared computer, also sign out of the account you used, such as Google, and open `https://<AUTH0_DOMAIN>/v2/logout`.

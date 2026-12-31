@@ -45,31 +45,47 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
 
 ### Set it up
 
-1. Create a DigitalOcean droplet: Ubuntu 24.04, the smallest x86 size, your SSH key, no password.
-2. Install the server. It creates its own token and certificate:
+1. Add your SSH key to DigitalOcean, and create an API token there that can read and write. Copy the token, then save it from the clipboard:
 
    ```bash
-   make tunnel-server IP=<address>
+   make secret NAME=DIGITALOCEAN_TOKEN
    ```
 
-3. Connect the cluster. This changes no DNS:
+2. Create the server and its firewall. **This costs money every month.** It shows the plan and asks first. If your key isn't `~/.ssh/id_ed25519.pub`, add `SSH_KEY=<file>`, and run `ssh-add` on its private key so the next step can sign in:
 
    ```bash
-   make tunnel-deploy IP=<address>
+   make edge-apply
    ```
 
-4. Test a site through it before you change DNS:
+3. Install frp on it. It creates its own token and certificate:
 
    ```bash
-   curl -I --resolve roam.jwnwilson.co.uk:443:<address> https://roam.jwnwilson.co.uk
+   make tunnel-server
    ```
+
+4. Connect the cluster. This changes no DNS:
+
+   ```bash
+   make tunnel-deploy
+   ```
+
+5. Test a site through it before you change DNS:
+
+   ```bash
+   curl -I --resolve roam.jwnwilson.co.uk:443:$(./scripts/edge-address.sh) https://roam.jwnwilson.co.uk
+   ```
+
+6. Point DNS at it: `make dns-apply` here, `make k3s-apply` in `projects/openhands`, `make apply` in `projects/pi_roam`, and `make tf-apply` in `projects/aipet` and `projects/llm_training_service`. They take the address from the connected tunnel, so only run them after `tunnel-deploy` succeeds.
+
+For a server that Terraform didn't make, add `IP=<address>` to `tunnel-server` and `tunnel-deploy`.
 
 ### Look after it
 
 | To | Do |
 |---|---|
 | See whether it is connected | `make tunnel-status` |
-| Move to a new server | Do steps 1 to 4 above, then run the DNS commands: `make apply` in `projects/pi_roam`, `make k3s-apply` in `projects/openhands`, `make tf-apply` in `projects/aipet` and `make dns-apply` here. Change the records Terraform doesn't manage, such as `rancher.jwnwilson.co.uk`, in Route 53 |
+| See what would change on the server | `make edge-plan` |
+| Replace the server | Every site is offline until the last step. Make sure `kubectl` works [over the home network](#change-the-controller). Run `make edge-forget`, so the old server keeps running, then do steps 2 to 6. Delete the old server in DigitalOcean once every site works |
 | Upgrade frp | Change the version and checksum in `infra/frp/server/install.sh`, and the version and digest in `infra/frp/app/kustomization.yaml`. Run `make tunnel-check`, then `tunnel-server` and `tunnel-deploy` |
 | Replace the token and certificate | On the server, delete `token`, `server.key` and `server.crt` in `/etc/frp`. Then run `tunnel-server` and `tunnel-deploy`. The certificate lasts 10 years |
 
@@ -126,9 +142,9 @@ spec:
 
 - **An Ingress puts the app on the internet at once.** Add a login first if it needs one.
 - Only use names directly under `k3s`, such as `myapp.k3s`, to keep them simple.
-- Apps with a record of their own, such as `rancher.jwnwilson.co.uk`, are unaffected.
+- Apps with a record of their own are unaffected. `rancher.jwnwilson.co.uk` has one, set by the same commands.
 
-`make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make dns-test` needs no accounts.
+`make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make tf-test` tests these files and the server's, and needs no accounts.
 
 ## App secrets
 

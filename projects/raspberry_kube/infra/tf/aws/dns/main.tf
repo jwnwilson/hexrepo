@@ -11,3 +11,12 @@ resource "aws_route53_record" "apps" {
   ttl     = 300
   records = [var.ingress_ip]
 }
+
+# kubectl and GitHub's deploys reach the cluster through this name
+resource "aws_route53_record" "rancher" {
+  zone_id = data.aws_route53_zone.this.zone_id
+  name    = "rancher.${var.dns_zone}"
+  type    = "A"
+  ttl     = 300
+  records = [var.ingress_ip]
+}
