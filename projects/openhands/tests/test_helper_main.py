@@ -10,7 +10,7 @@ from helper_world import NOW, TOOL, World
 
 from harness_helper.adaptor.files import FileStore
 from harness_helper.adaptor.github import GitHubPullRequests
-from harness_helper.domain.errors import ServiceError
+from harness_helper.domain.errors import ServiceError, StateError
 from harness_helper.domain.models import Status
 from harness_helper.domain.prompts import first_message
 from harness_helper.interactor import openhands
@@ -95,6 +95,7 @@ def test_reports_failures_without_a_traceback(
 def test_names_a_missing_setting(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    monkeypatch.setenv("NOTION_VIEW_ID", "view")
     monkeypatch.delenv("NOTION_TOKEN", raising=False)
 
     assert openhands.main([]) == 1
@@ -201,6 +202,9 @@ def test_only_the_server_told_to_answers_approvals(
 ) -> None:
     """Hetzner also runs this, and two servers would each answer."""
     monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+    monkeypatch.setenv("NOTION_VIEW_ID", "view")
+    # Only the tasks need the view, so this must not stop the approvals
+    (tmp_path / "view.json").write_text("damaged")
     monkeypatch.delenv("APPROVER_FOLDER", raising=False)
     if folder:
         monkeypatch.setenv("APPROVER_FOLDER", str(tmp_path / folder))
@@ -217,8 +221,10 @@ def test_only_the_server_told_to_answers_approvals(
     github = httpx.Client(
         transport=httpx.MockTransport(answer), base_url="https://api.github.com"
     )
-    approvals, _ = openhands.jobs(services_for(notion, github, tmp_path))
+    approvals, tasks = openhands.jobs(services_for(notion, github, tmp_path))
     approvals()
+    with pytest.raises(StateError):
+        tasks()
 
     answers = notion.comments[page][1:]
     assert len(answers) == (1 if folder else 0)

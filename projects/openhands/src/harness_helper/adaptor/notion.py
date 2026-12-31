@@ -235,9 +235,13 @@ class NotionBoard:
         view = self._call("GET", self._view)
         return View(view.get("name") or "Untitled", safe_link(view.get("url")))
 
+    def in_view(self, view_id: str) -> "NotionBoard":
+        """The same database, seen through another view."""
+        return NotionBoard(self._client, self._database_id, view_id)
+
     def offers(self, view_id: str) -> bool:
         """Whether tasks can come from this view instead."""
-        other = NotionBoard(self._client, self._database_id, view_id)
+        other = self.in_view(view_id)
         try:
             view = self._call("GET", other._view)
             if view["data_source_id"] != self._source_id:

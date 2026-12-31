@@ -37,6 +37,7 @@ from harness_helper.interactor.connections import (
     run_all,
     run_command,
     setting,
+    view_choice,
 )
 
 WORK_FOLDER = "/home/agent/tasks"
@@ -46,6 +47,8 @@ logger = logging.getLogger("harness_helper")
 
 @dataclass(frozen=True)
 class Services:
+    # In the view from the settings. The approvals need no view, so a problem with
+    # the one chosen on the task board only stops the tasks
     board: NotionBoard
     pull_requests: GitHubPullRequests
     openhands: httpx.Client
@@ -65,9 +68,14 @@ def _state_folder() -> Path:
     return Path(setting("STATE_DIRECTORY"))
 
 
+def _board_in_chosen_view(services: Services) -> NotionBoard:
+    choice = view_choice(setting("NOTION_VIEW_ID"))
+    return services.board.in_view(choice.view_id())
+
+
 def _run_tasks(services: Services) -> None:
     TaskRunner(
-        services.board,
+        _board_in_chosen_view(services),
         OpenHandsAgent(services.openhands),
         services.pull_requests,
         FileStore(_state_folder()),
@@ -112,7 +120,7 @@ def _openhands() -> httpx.Client:
 @contextmanager
 def _connect() -> Iterator[Services]:
     with (
-        connect(TOKEN_PATH) as (board, pull_requests),
+        connect(TOKEN_PATH, setting("NOTION_VIEW_ID")) as (board, pull_requests),
         _openhands() as openhands,
         httpx.Client(base_url=API_URL, timeout=TIMEOUT_SECONDS) as github,
     ):
@@ -121,7 +129,8 @@ def _connect() -> Iterator[Services]:
 
 def _check(services: Services) -> bool:
     agent = OpenHandsAgent(services.openhands)
-    if not check(services.board, services.pull_requests, _tool(), agent.profile_id):
+    board = _board_in_chosen_view(services)
+    if not check(board, services.pull_requests, _tool(), agent.profile_id):
         return False
     folder = os.environ.get("APPROVER_FOLDER")
     settings = read_settings(Path(folder)) if folder else None

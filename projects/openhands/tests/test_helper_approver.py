@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from helper_world import PULL
 
 from harness.settings import APPROVER, APPROVER_KEY_FILE
+from harness_helper.adaptor import files
 from harness_helper.adaptor.files import FileLooks
 from harness_helper.adaptor.github import APPROVER_SLUG
 from harness_helper.adaptor.github_approver import (
@@ -19,7 +20,7 @@ from harness_helper.adaptor.github_approver import (
     GitHubApprover,
     read_settings,
 )
-from harness_helper.domain.errors import Refused, ServiceError
+from harness_helper.domain.errors import Refused, ServiceError, StateError
 from harness_helper.domain.models import Look
 from harness_helper.interactor.approver_setup import SetupError, find_owner, set_up
 
@@ -76,6 +77,17 @@ def test_only_gives_up_when_trying_again_would_not_help(
     assert type(raised.value) is error
 
 
+@pytest.mark.parametrize("header", ["retry-after", "x-ratelimit-remaining"])
+def test_tries_again_after_too_many_requests(key: str, header: str) -> None:
+    """GitHub answers 403 for those too."""
+    busy = httpx.Response(403, headers={header: "0"})
+
+    with pytest.raises(ServiceError) as raised:
+        approver(key, lambda _: busy).approve(PULL, "")
+
+    assert type(raised.value) is ServiceError
+
+
 def test_an_unusable_key_is_reported_without_showing_it() -> None:
     broken = approver("secret", lambda _: httpx.Response(500))
 
@@ -125,6 +137,23 @@ def test_a_damaged_record_only_means_another_look(tmp_path: Path, content: str) 
     (tmp_path / "approvals.json").write_text(content)
 
     assert FileLooks(tmp_path).load() == {}
+
+
+def test_a_record_that_cannot_be_updated_is_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a full disk, an old one could approve code that changed and changed back."""
+    store = FileLooks(tmp_path)
+    store.save({"p": Look(("link", "url", "sha"), frozenset())})
+
+    def full(*_: object) -> None:
+        raise StateError("No space left")
+
+    monkeypatch.setattr(files, "write_whole", full)
+    with pytest.raises(StateError):
+        store.save({"p": Look(None, frozenset())})
+
+    assert store.load() == {}
 
 
 INSTALLED = {

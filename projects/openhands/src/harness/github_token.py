@@ -60,6 +60,12 @@ def parse_repositories(value: str) -> tuple[str, ...]:
     return names
 
 
+def _is_rate_limited(response: httpx.Response) -> bool:
+    """GitHub also answers 403 for that, but trying again later helps."""
+    headers = response.headers
+    return "retry-after" in headers or headers.get("x-ratelimit-remaining") == "0"
+
+
 def fetch_installation_token(
     app_jwt: str,
     installation_id: str,
@@ -80,7 +86,7 @@ def fetch_installation_token(
         )
     except httpx.HTTPError as error:
         raise TokenError(f"GitHub is unreachable: {type(error).__name__}") from None
-    if response.status_code in REFUSALS:
+    if response.status_code in REFUSALS and not _is_rate_limited(response):
         raise TokenRefused(f"GitHub answered {response.status_code}")
     if response.status_code != httpx.codes.CREATED:
         raise TokenError(f"GitHub answered {response.status_code}")

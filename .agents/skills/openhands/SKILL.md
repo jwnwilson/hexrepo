@@ -103,7 +103,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
-| "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands deploy/approver`. It must be the last comment, only that word, on a task In Review |
+| "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands canvas-0 -c harness-helper`. It must be the last comment, only that word, on a task In Review |
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
 | A Notion task stays at To Do | Run `make k3s-notion-check`, or `make notion-check` for Hetzner. Tasks may be paused, or the daily limit reached |

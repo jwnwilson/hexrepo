@@ -174,4 +174,9 @@ class FileLooks:
             page: {"version": look.version, "comments": sorted(look.comments)}
             for page, look in looks.items()
         }
-        write_whole(self._file, json.dumps(content))
+        try:
+            write_whole(self._file, json.dumps(content))
+        except StateError:
+            # An old record could approve code that changed and then changed back
+            self._file.unlink(missing_ok=True)
+            raise

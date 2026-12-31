@@ -423,7 +423,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
 | The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
 | A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
-| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. For a comment in Notion, also look at the answer below it, and at `kubectl logs -n openhands deploy/approver` |
+| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. For a comment in Notion, also look at the answer below it, and at `kubectl logs -n openhands canvas-0 -c harness-helper` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |
 | **Agent tasks** never appeared on Hetzner | Follow [step 8](#8-start-tasks-from-notion-optional). The deploy leaves it out until the Notion settings are saved |
