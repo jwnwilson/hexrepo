@@ -34,7 +34,7 @@ Pi Roam can also use OpenAI's models on a ChatGPT Go, Plus, Pro or Business plan
 4. When it says **Signed in**, choose **Make**. Then pick one of its models in a session.
 5. In ChatGPT, open **Settings > Usage** and set a weekly limit for Pi. Leave the use of credits off, so that it stops at the limit instead of costing more.
 
-Keep a Claude model as the default for new sessions if you use [Notion tasks](#start-tasks-from-notion). They use the default, and can't carry on when the plan reaches its limit.
+Keep a Claude model as the default for new sessions if you use [Notion tasks](#start-tasks-from-notion). They use the model of [their project](#projects), and can't carry on when the plan reaches its limit.
 
 The agent may be able to read this sign-in, as it can the Claude key. To cut it off, open **Settings > Security and login > Sign in with ChatGPT** in ChatGPT and disconnect Pi.
 
@@ -73,7 +73,7 @@ Good to know:
 
 - **A session stays where it started.** If you change a task's project later, or for sessions from before this, use **Move to** in Pi Roam. If you rename an option in Notion, new tasks go to a project with the new name.
 - **Only projects at the top of the sidebar count**, not one inside another. If you share such a project, the people in it see its tasks' sessions too.
-- **A new project copies your default model** as it is then. If you change the default later, change it in each project too.
+- **A new project copies your default model** as it is then. If you change the default later, change it in each project's **Session defaults** too. Tasks use the default only while their project has no model, or one that is no longer offered.
 - Every task still works on the same repository, in a folder of its own. The agent is told the project you chose.
 
 ### Task board
@@ -151,7 +151,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
-| A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
+| A Notion task is Blocked with an error straight away | Open its conversation. Usually no default model is chosen, or the Claude key reached its limit |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
 | The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
 | **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |

@@ -24,10 +24,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
 	AgentKind,
 	type ConversationInfo,
+	type ModelChoiceOrNull,
 	type RunState,
 	SessionControl,
 	SessionWorkspace,
@@ -162,18 +166,33 @@ async function makeSession(folder: string, title: string, project: string, ctx: 
 	const things = await ctx.get(Things, {});
 	const device = await ctx.get(OneThing, { kind: ThisDevice.name });
 	const machine = (await until(device.thing, (id) => id !== "", ctx)) as string as MachineId;
+	const place = await projectCalled(project, dirname(dirname(folder)), ctx);
 	const { workspace } = await makeWorkspace(
 		things,
 		SessionWorkspace,
 		{
-			workspace: await projectCalled(project, dirname(dirname(folder)), ctx),
+			workspace: place,
 			name: nameOf(title),
 			by: BY,
-			input: { location: { kind: "folder", location: { machine, folder } } },
+			input: { location: { kind: "folder", location: { machine, folder } }, model: await modelIn(place, ctx) },
 		},
 		ctx,
 	);
 	return sessionOf(workspace);
+}
+
+/** The project's own model. Pi's default if it has none, or one that is gone: a project keeps what it was made with. */
+async function modelIn(project: WorkspaceId, ctx: ServerCtx): Promise<ModelChoiceOrNull> {
+	const { model } = await nearestDefaults(project, ctx);
+	const offers = await ctx.get(SessionModels, { workspace: project, agents: "new" });
+	if (model !== null && (await listOffers(offers, model, ctx))) return model;
+	const things = await ctx.get(Things, {});
+	return (await nearestDefaults(await things.pi({}, ctx), ctx)).model;
+}
+
+/** Equal for names that the board shows as one project: see `domain/projects.py`. */
+function keyOf(name: string): string {
+	return name.trim().replace(/\s+/g, " ").toUpperCase().toLowerCase(); // Upper case first, so that ß is ss
 }
 
 /** The oldest one with this name right below Pi, not a nested one, which may be shared. Made if there is none. */
@@ -181,9 +200,9 @@ async function projectCalled(name: string, folder: string, ctx: ServerCtx): Prom
 	const things = await ctx.get(Things, {});
 	const pi = await things.pi({}, ctx);
 	const { rows } = await until((await ctx.get(Workspace, { workspace: pi })).children, () => true, ctx);
-	const wanted = name.toLowerCase();
+	const wanted = keyOf(nameOf(name));
 	const [found] = rows
-		.filter((row) => row.kind === Project.name && row.name.trim().toLowerCase() === wanted)
+		.filter((row) => row.kind === Project.name && keyOf(row.name) === wanted)
 		.map(({ workspace }) => workspace)
 		.sort(); // By age, because IDs start with the time
 	if (found !== undefined) return found;
