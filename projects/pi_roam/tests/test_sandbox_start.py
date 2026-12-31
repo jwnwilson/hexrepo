@@ -83,6 +83,7 @@ def sandbox(tmp_path: Path) -> Iterator[Sandbox]:
     box.stand_in("sshd")
     box.stand_in("clean")
     (tmp_path / "opt/bin/clean").symlink_to(tmp_path / "bin/clean")
+    box.stand_in("docker")
     box.stand_in("node")
     box.stand_in("ssh-keygen", MAKE_KEY)
     yield box
@@ -277,6 +278,21 @@ def test_brings_a_preview_back_without_waiting_for_it(
     assert sandbox.calls("settings") == [
         f"https://sandbox-pi-1.jwnwilson.co.uk {sandbox.previews}"
     ]
+
+
+def test_brings_a_preview_back_once_docker_has_started(sandbox: Sandbox) -> None:
+    # They start together, and a preview of `docker compose up` failed for good
+    (sandbox.root / "home/.local/state/previews").mkdir(parents=True)
+    (sandbox.previews / "sandbox.mjs").touch()
+    is_ready = f'test "$(wc -l < "{sandbox.root}/docker.calls")" -ge 2'
+    sandbox.stand_in("docker", is_ready)
+    sandbox.stand_in("node", f'{is_ready} && echo yes > "{sandbox.root}/ready.calls"')
+
+    code, output = sandbox.start()
+
+    assert code == 0, output
+    wait_for(lambda: sandbox.calls("node"))
+    wait_for(lambda: sandbox.calls("ready"))
 
 
 def test_refuses_a_name_without_a_number(sandbox: Sandbox) -> None:

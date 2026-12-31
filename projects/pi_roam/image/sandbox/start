@@ -81,9 +81,22 @@ Subsystem sftp internal-sftp
 SetEnv DOCKER_HOST=$DOCKER_HOST SANDBOX_URLS=$SANDBOX_URLS SANDBOX_FIRST_PORT=$SANDBOX_FIRST_PORT SANDBOX_STATE=$SANDBOX_STATE OPEN_PR_SOCKET=$OPEN_PR_SOCKET "PATH=$PATH" SHLVL=1
 CONFIG
 
+# Docker starts beside this, and a preview may be a `docker compose up`. One that
+# doesn't need Docker comes back without it, only later.
+wait_for_docker() {
+  for _ in {1..30}; do
+    docker version > /dev/null 2>&1 && return
+    sleep 1
+  done
+  echo "Docker didn't start in time for the preview" >&2
+}
+
 # In the background: a preview that hangs or fails must not keep people out
 if [[ -f "$SANDBOX_STATE/sandbox.mjs" ]]; then
-  { node "$SANDBOX_STATE/sandbox.mjs" restore || echo "The preview didn't come back" >&2; } &
+  {
+    wait_for_docker
+    node "$SANDBOX_STATE/sandbox.mjs" restore || echo "The preview didn't come back" >&2
+  } &
 fi
 
 sshd=$(command -v sshd) # It only starts by its full path
