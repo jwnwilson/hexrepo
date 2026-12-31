@@ -26,7 +26,7 @@ Put repositories in `/home/pi/projects`. It is the only folder that the agent's 
 
 ## Updates
 
-GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github): approve it in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
+GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github), in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
 
 `make deploy` is for changed settings. It keeps the image that is running, so don't use it for a new version.
 

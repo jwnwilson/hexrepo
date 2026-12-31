@@ -1,4 +1,4 @@
-"""GitHub deploys both apps to the home cluster, each time with approval."""
+"""GitHub deploys both apps to the home cluster, only from main."""
 
 import os
 import re
@@ -77,7 +77,7 @@ def test_compared_paths_exist(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", APPS)
-def test_a_deploy_needs_passed_tests_and_approval(name: str) -> None:
+def test_a_deploy_needs_passed_tests_and_main(name: str) -> None:
     job = load(name)["jobs"]["deploy"]
 
     assert "test" in job["needs"]
@@ -160,7 +160,7 @@ def repo(tmp_path: Path) -> Path:
     return folder
 
 
-def asks_for_approval(repo: Path, output: Path) -> bool:
+def starts_a_deploy(repo: Path, output: Path) -> bool:
     output.write_text("")
     sha = git(repo, "rev-parse", "HEAD")
     env = {"GITHUB_SHA": sha, "GITHUB_OUTPUT": str(output)}
@@ -169,13 +169,13 @@ def asks_for_approval(repo: Path, output: Path) -> bool:
 
 
 @CHANGES
-def test_only_a_change_to_what_is_deployed_asks_for_approval(
+def test_only_a_change_to_what_is_deployed_starts_a_deploy(
     repo: Path, tmp_path: Path, changed: str, is_deployed: bool
 ) -> None:
     git(repo, "tag", "deployed-openhands")
     commit(repo, changed)
 
-    assert asks_for_approval(repo, tmp_path / "output") is is_deployed
+    assert starts_a_deploy(repo, tmp_path / "output") is is_deployed
 
 
 def test_a_change_that_was_not_deployed_is_not_forgotten(
@@ -186,11 +186,11 @@ def test_a_change_that_was_not_deployed_is_not_forgotten(
     commit(repo, "projects/openhands/src/x.py")
     commit(repo, "projects/openhands/tests/test_x.py")
 
-    assert asks_for_approval(repo, tmp_path / "output")
+    assert starts_a_deploy(repo, tmp_path / "output")
 
 
 def test_the_first_deploy_needs_no_earlier_one(repo: Path, tmp_path: Path) -> None:
-    assert asks_for_approval(repo, tmp_path / "output")
+    assert starts_a_deploy(repo, tmp_path / "output")
 
 
 @CHANGES
