@@ -25,8 +25,9 @@ class Agent(Protocol):
         """In OpenHands' words, or None if there is no such session."""
 
     def start(
-        self, conversation_id: str, folder: str, prompt: str, title: str
-    ) -> None: ...
+        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+    ) -> None:
+        """`project` is empty if the tool has none."""
 
     def send(self, conversation_id: str, text: str) -> None: ...
 
@@ -149,6 +150,14 @@ class Progress(Protocol):
     def is_switched_on(self) -> bool: ...
 
     def load(self) -> State: ...
+
+
+class DefaultProject(Protocol):
+    """The project of tasks that have none in Notion."""
+
+    def default(self) -> str: ...
+
+    def save(self, name: str) -> None: ...
 
 
 class Store(Progress, Protocol):
