@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds a small cluster from empty machines in Docker with the real playbook, and
 # checks it. Touches no real node. Needs about 3 GB of memory and 5 minutes.
+# shellcheck disable=SC2016 # The machines expand what is in single quotes
 set -euo pipefail
 
 cd "$(dirname "$0")/../infra/nodes"
