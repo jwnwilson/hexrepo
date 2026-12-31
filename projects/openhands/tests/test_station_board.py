@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from fake_notion import NOW, OWNER_NAME, FakeNotion, id_of, text
+from fake_notion import NOW, FakeNotion, id_of, text
 
 from notion_station.board import handle
 
@@ -101,16 +101,14 @@ def test_opens_a_task_with_its_messages() -> None:
     notion = FakeNotion()
     page_id = notion.add(1, "In Review", pull=PULL, conversation=SESSION)
     notion.say(page_id, "Done. ", text("screenshot", "https://img.example.com/1"))
-    notion.say(page_id, "Nice", by="me")
-    notion.say(page_id, "Use blue", name=OWNER_NAME)
+    notion.say(page_id, "Nice", by="ana")
+    notion.say(page_id, "Use blue", name="Ben (board)")
+    notion.say(page_id, "Hm", by="a-guest-who-left")
 
     task = opened(notion, page_id)
 
-    assert [message["author"] for message in task["messages"]] == [
-        "Agent",
-        "You",
-        "You",
-    ]
+    said = [(message["author"], message["isAgent"]) for message in task["messages"]]
+    assert said == [("Agent", True), ("Ana", False), ("Ben", False), ("Someone", False)]
     assert task["messages"][0]["parts"] == [
         {"text": "Done. ", "link": None},
         {"text": "screenshot", "link": "https://img.example.com/1"},
@@ -310,6 +308,23 @@ def test_offers_only_statuses_the_owner_may_set(
     assert opened(notion, notion.add(1, status))["statuses"] == statuses
 
 
+def test_still_opens_a_task_when_it_may_not_read_names() -> None:
+    notion = FakeNotion()
+    page_id = notion.add(1, "In Review")
+    notion.say(page_id, "Nice", by="ana")
+    notion.say(page_id, "Really", by="ana")
+    assert notion.board().reads_names()
+    notion.fail("GET", "/v1/users/ana", 403)
+    notion.fail("GET", "/v1/users", 403)
+
+    task = opened(notion, page_id)
+
+    assert not notion.board().reads_names()
+    assert [message["author"] for message in task["messages"]] == ["Someone"] * 2
+    asked = [path for _, path, _ in notion.sent if path == "/v1/users/ana"]
+    assert len(asked) == 1
+
+
 def test_a_reply_that_arrived_is_not_posted_again() -> None:
     notion = FakeNotion()
     page_id = notion.add(1, "Blocked")
@@ -325,7 +340,7 @@ def test_a_reply_that_arrived_is_not_posted_again() -> None:
     second = ask(notion, **reply)["ok"]["messages"]
 
     assert first == second
-    assert [message["author"] for message in first] == ["Agent", "You"]
+    assert [message["author"] for message in first] == ["Agent", "Owner"]
     assert first[-1]["parts"] == [{"text": "Blue", "link": None}]
 
     # The same words later on are a new reply

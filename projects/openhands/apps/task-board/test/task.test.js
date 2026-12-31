@@ -10,7 +10,7 @@ beforeEach(async () => {
 });
 afterEach(() => world.stop());
 
-const reply = (text, id = "c2") => ({ id, author: "You", writtenAt: "2027-01-05T09:01:00+00:00", text });
+const reply = (text, id = "c2") => ({ id, author: "Ana", isAgent: false, writtenAt: "2027-01-05T09:01:00+00:00", text });
 /** What the owner reads, or the markdown while editing. */
 const description = () => {
   const field = world.field("Description");
@@ -170,7 +170,7 @@ test("sends a reply once, however often I click", async () => {
   sent.answer({ ok: { ...TASK, messages: [...TASK.messages, reply("Use B")] } });
   await settle();
   assert.equal(world.field("Reply").value, "");
-  assert.match(world.text(), /You.*Use B/);
+  assert.match(world.text(), /Ana.*Use B/);
 });
 
 test("a second try says what I had seen at the first one", async () => {
@@ -199,7 +199,7 @@ test("a reply sent while I looked elsewhere is not lost or sent again", async ()
   sent.answer({ ok: { ...TASK, messages: [...TASK.messages, reply("Use B")] } });
   await settle();
   assert.equal(world.field("Reply").value, "");
-  assert.match(world.text(), /You.*Use B/);
+  assert.match(world.text(), /Ana.*Use B/);
 });
 
 test("cannot reply when no agent would read it", async () => {
@@ -455,4 +455,17 @@ test("doesn't offer to save my text over one with files from Notion", async () =
   assert.match(world.find(".clash").textContent, /Theirs.*can only be edited in Notion/);
   assert.equal(world.button("Use mine"), undefined);
   assert.equal(description(), "Mine");
+});
+
+test("says who wrote each message, and sets the agent's apart", async () => {
+  const [agent] = TASK.messages;
+  const people = [reply("Blue"), { ...reply("Navy", "c3"), author: "<b>Ben</b>" }];
+  world.answers.read = { ok: { ...TASK, messages: [agent, ...people] } };
+  await pass(15_000);
+
+  const drawn = [...document.querySelectorAll(".message")];
+  assert.deepEqual(
+    drawn.map((message) => [message.querySelector("strong").textContent, message.classList.contains("mine")]),
+    [["Agent", false], ["Ana", true], ["<b>Ben</b>", true]],
+  );
 });

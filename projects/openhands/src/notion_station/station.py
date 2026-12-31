@@ -138,7 +138,7 @@ class Station:
             self.store.save(state.remember(task.page_id, record))
             return
         changed = (task.title, text) if text and known and new != old else None
-        message = prompts.reply_message([reply.text for reply in replies], changed)
+        message = prompts.reply_message(self._said(replies), changed)
         run = Run(
             task.page_id,
             task.title,
@@ -152,6 +152,15 @@ class Station:
         started = state.start(run, record)
         self.store.save(started)
         self._launch(started, run)
+
+    def _said(self, comments: Sequence[Comment]) -> tuple[prompts.Said, ...]:
+        """What people wrote, with their names."""
+        names = self.board.names(comments)
+        return tuple(
+            (names[comment.id], comment.text)
+            for comment in comments
+            if not comment.is_ours
+        )
 
     # New tasks
 
@@ -170,7 +179,7 @@ class Station:
         message = prompts.first_message(
             task.title,
             text,
-            [comment.text for comment in comments if not comment.is_ours],
+            self._said(comments),
             branch_name(task.page_id),
             self.pull_requests.repository(),
         )

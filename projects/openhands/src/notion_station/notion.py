@@ -1,6 +1,6 @@
 """Reads tasks from the Notion board and reports back on them."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -23,6 +23,7 @@ from notion_station.attributes import (
 )
 from notion_station.calls import BadRequest, NotFound, ServiceError, call
 from notion_station.markdown import plain, safe_link, to_markdown
+from notion_station.people import People
 from notion_station.prompts import split_comment
 from notion_station.rules import Comment, Task
 
@@ -31,7 +32,9 @@ API_VERSION = "2026-12-01"
 # Notion refuses more than 2000. The rest is for the number, and for emoji, which
 # may count double
 MAX_TEXT = 1900
-OWNER_NAME = "Owner (board)"  # On what the owner writes in our own task board
+FROM_BOARD = " (board)"  # After the name of who writes on our own task board
+AGENT = "Agent"
+SOMEONE = "Someone"  # If Notion doesn't give the name
 MAX_DONE = 10  # The latest ones are enough for a task board
 MAX_ARCHIVED = 50
 COLUMN_TYPES = {
@@ -94,6 +97,7 @@ class Part:
 class Message:
     id: str
     is_ours: bool
+    author: str
     written_at: datetime
     parts: tuple[Part, ...]
     markdown: str
@@ -178,6 +182,7 @@ class Board:
         self._client = client
         self._database_id = database_id
         self._view = f"/v1/views/{view_id}"
+        self._people = People(self._call)
 
     def _call(self, method: str, path: str, **options: Any) -> Any:
         return call(self._client, "Notion", method, path, **options)
@@ -310,11 +315,15 @@ class Board:
         return tuple(map(self._comment, self._comments(page_id)))
 
     def messages(self, page_id: str) -> tuple[Message, ...]:
-        """The same comments, with their times and links."""
+        """The same comments, with their writers, times and links."""
+        found = tuple(self._comments(page_id))
+        comments = tuple(map(self._comment, found))
+        names = self.names(comments)
         return tuple(
             Message(
                 id=comment["id"],
-                is_ours=self._comment(comment).is_ours,
+                is_ours=known.is_ours,
+                author=names.get(known.id, AGENT),
                 written_at=datetime.fromisoformat(comment["created_time"]),
                 parts=tuple(
                     Part(part["plain_text"], safe_link(part.get("href")))
@@ -322,8 +331,24 @@ class Board:
                 ),
                 markdown=to_markdown(comment["rich_text"]),
             )
-            for comment in self._comments(page_id)
+            for comment, known in zip(found, comments, strict=True)
         )
+
+    def names(self, comments: Iterable[Comment]) -> dict[str, str]:
+        """Who wrote each comment that isn't ours, by the comment's ID."""
+        theirs = tuple(comment for comment in comments if not comment.is_ours)
+        users = {comment.user_id for comment in theirs if not comment.signed}
+        found = {user: self._people.name(user) for user in users}
+        return {
+            comment.id: comment.signed or found[comment.user_id] or SOMEONE
+            for comment in theirs
+        }
+
+    def reads_names(self) -> bool:
+        return self._people.is_allowed()
+
+    def name_of_email(self, email: str) -> str:
+        return self._people.name_of_email(email) or SOMEONE
 
     def _comments(self, page_id: str) -> Iterator[Any]:
         params = {"block_id": page_id}
@@ -336,12 +361,17 @@ class Board:
 
     def _comment(self, comment: Any) -> Comment:
         name = comment.get("display_name") or {}
-        # Only we choose this name, so an agent can't pass as the owner
-        is_from_board = (
-            name.get("type") == "custom" and name.get("resolved_name") == OWNER_NAME
+        user = comment["created_by"]["id"]
+        # Only we choose this name, so an agent can't pass as a person
+        shown = name.get("resolved_name") or ""
+        is_from_board = name.get("type") == "custom" and shown.endswith(FROM_BOARD)
+        return Comment(
+            comment["id"],
+            plain(comment["rich_text"]),
+            is_ours=user == self._our_id and not is_from_board,
+            user_id=user,
+            signed=shown.removesuffix(FROM_BOARD) if is_from_board else "",
         )
-        is_ours = comment["created_by"]["id"] == self._our_id and not is_from_board
-        return Comment(comment["id"], plain(comment["rich_text"]), is_ours)
 
     def read(self, page_id: str) -> str | None:
         """The whole task, or None if Notion only gave part of it."""
@@ -409,8 +439,8 @@ class Board:
             count = f"\n\n({number} of {len(parts)})" if len(parts) > 1 else ""
             self._post_comment(page_id, {"markdown": part + count})
 
-    def reply_as_owner(self, page_id: str, text: str) -> None:
-        name = {"type": "custom", "custom": {"name": OWNER_NAME}}
+    def reply_from_board(self, page_id: str, text: str, author: str) -> None:
+        name = {"type": "custom", "custom": {"name": f"{author}{FROM_BOARD}"}}
         content = {"rich_text": [{"text": {"content": text}}], "display_name": name}
         self._post_comment(page_id, content)
 
