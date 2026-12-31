@@ -41,7 +41,8 @@ class Comment:
     text: str
     is_ours: bool
     user_id: str = ""
-    signed: str = ""  # Who wrote it on a task board, which posts as our connection
+    # The name that a connection gave: who wrote it on a task board, or the approver
+    signed: str = ""
 
 
 @dataclass(frozen=True)

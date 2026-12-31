@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from notion_station.calls import Refused, ServiceError
 from notion_station.github import PullRequest, PullRequests
-from notion_station.notion import Board
+from notion_station.notion import Board, Page
 from notion_station.rules import Comment, branch_name, is_approval
 
 NAME = "Approvals"
@@ -26,28 +26,48 @@ NOT_READY = (
     "ready for review."
 )
 LOOK_AGAIN = (
-    "Not approved yet. The code may have changed just before you wrote this, or this "
-    "service had just started. Look at the pull request, then comment approve again."
+    "Not approved yet. The code or the link changed since this task went to In Review, "
+    "or this service had just started. Look at the pull request as it is now, then "
+    "comment approve again."
+)
+WRONG_LINK = (
+    "Not approved. The task doesn't link to the pull request from this task's own "
+    f"branch, so you may have looked at another one. {ON_GITHUB}"
 )
 REFUSED = f"GitHub refused the approval. {ON_GITHUB}"
 
+SHORT_COMMIT = 7
+
 logger = logging.getLogger(__name__)
+
+# The link on the task, then the pull request and its latest commit
+Version = tuple[str | None, str | None, str | None]
 
 
 @dataclass(frozen=True)
 class Look:
-    """What a task had in the last pass."""
+    """What is known about a task since it went to In Review."""
 
-    version: tuple[str, str] | None  # The pull request and its latest commit
+    # None once it changed, because the owner may have read what was there before.
+    # That lasts until they were told to look again
+    version: Version | None
     comments: frozenset[str]
 
 
-def _version(pull: PullRequest | None) -> tuple[str, str] | None:
-    return (pull.url, pull.head) if pull else None
+def approved(pull: PullRequest) -> str:
+    return (
+        f"Approved {pull.url} at commit {pull.head[:SHORT_COMMIT]}. It is merged once "
+        "its checks pass."
+    )
+
+
+def _version(page: Page, pull: PullRequest | None) -> Version:
+    link = page.pull_request
+    return (link, pull.url, pull.head) if pull else (link, None, None)
 
 
 class Watcher:
-    """Each pass compares every task In Review with how it was in the last one."""
+    """Each pass compares every task In Review with how it was before."""
 
     def __init__(
         self,
@@ -60,57 +80,58 @@ class Watcher:
         self._owner = owner  # A Notion user ID
 
     def run_pass(self, looks: Mapping[str, Look]) -> Mapping[str, Look]:
-        tasks = self._board.in_review()
-        if not tasks:
+        pages = self._board.in_review()
+        if not pages:
             return {}
         pulls = self._connect()
         found = {
-            task.page_id: self._look(task.page_id, looks.get(task.page_id), pulls)
-            for task in tasks
+            page.page_id: self._look(page, looks.get(page.page_id), pulls)
+            for page in pages
         }
         return {page_id: look for page_id, look in found.items() if look}
 
     def _look(
-        self,
-        page_id: str,
-        known: Look | None,
-        pulls: PullRequests | None,
+        self, page: Page, known: Look | None, pulls: PullRequests | None
     ) -> Look | None:
         try:
             # In this order. A push after this line makes GitHub ignore the approval
-            pull = pulls.latest(branch_name(page_id)) if pulls else None
-            comments = self._board.comments(page_id)
+            pull = pulls.latest(branch_name(page.page_id)) if pulls else None
+            comments = self._board.comments(page.page_id)
+            version = _version(page, pull)
+            is_same = known is not None and known.version == version
+            answer = None
             if approval := _new_approval(comments, known):
-                self._act(page_id, approval, known, pulls, pull)
+                answer = self._answer(approval, page, pulls, pull, is_same)
+            if answer:
+                self._board.comment_as(page.page_id, answer, NAME)
         except ServiceError as error:
             # Keeps what it knew, so the next pass tries again
             logger.warning("Could not check a task. %s", error)
             return known
-        return Look(_version(pull), frozenset(comment.id for comment in comments))
+        is_known = known is None or is_same or answer == LOOK_AGAIN
+        seen = frozenset(comment.id for comment in comments)
+        return Look(version if is_known else None, seen)
 
-    def _act(
+    def _answer(
         self,
-        page_id: str,
         approval: Comment,
-        known: Look | None,
+        page: Page,
         pulls: PullRequests | None,
         pull: PullRequest | None,
-    ) -> None:
-        answer: str | None
+        is_same: bool,
+    ) -> str | None:
+        """Approves the pull request, or says why not."""
         if pulls is None:
-            answer = NOT_SET_UP
-        elif approval.user_id != self._owner or approval.signed:
-            answer = NOT_HERE
-        elif pull is None or not _is_ready(pull):
-            answer = NOT_READY
-        elif pulls.is_approved(pull):
-            return
-        elif known is None or known.version != _version(pull):
-            answer = LOOK_AGAIN
-        else:
-            answer = _approve(pulls, pull)
-        if answer:
-            self._board.comment_as(page_id, answer, NAME)
+            return NOT_SET_UP
+        if approval.user_id != self._owner or approval.signed:
+            return NOT_HERE
+        if pull is None or not _is_ready(pull):
+            return NOT_READY
+        if pulls.is_approved(pull):
+            return None
+        if page.pull_request != pull.url:
+            return WRONG_LINK
+        return _approve(pulls, pull) if is_same else LOOK_AGAIN
 
 
 def _new_approval(comments: Sequence[Comment], known: Look | None) -> Comment | None:
@@ -126,12 +147,12 @@ def _is_ready(pull: PullRequest) -> bool:
     return pull.is_open and pull.is_for_main and not pull.is_draft
 
 
-def _approve(pulls: PullRequests, pull: PullRequest) -> str | None:
-    """Returns what to tell the owner if it fails for good."""
+def _approve(pulls: PullRequests, pull: PullRequest) -> str:
+    """Returns what to tell the owner."""
     try:
         pulls.approve(pull, REVIEW)
     except Refused as error:
         logger.warning("%s was not approved. %s", pull.url, error)
         return REFUSED
     logger.info("Approved %s", pull.url)
-    return None
+    return approved(pull)

@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from approver import main
 from approver.main import AppSettings, Token
 from approver.watch import Look
-from harness.approver_setup import SLUG, SetupError, set_up
+from harness.approver_setup import SLUG, SetupError, find_owner, set_up
 from harness.settings import APPROVER, APPROVER_KEY_FILE
 from notion_station.calls import ServiceError
 
@@ -106,7 +106,7 @@ def test_keeps_what_it_knew_when_a_pass_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Otherwise it would ask the owner to approve again after every hiccup."""
-    looks = {"p": Look(("u", "sha"), frozenset({"c"}))}
+    looks = {"p": Look(("u", "sha", "u"), frozenset({"c"}))}
     token = Token(tmp_path / "token")
     down = client(lambda _: httpx.Response(502))
     monkeypatch.setattr(main, "notion_client", lambda *_: down)
@@ -190,3 +190,10 @@ def test_setup_saves_nothing_if_the_app_is_not_right(
 def test_setup_reports_a_file_that_is_not_a_key(tmp_path: Path) -> None:
     with pytest.raises(SetupError, match="usable key"):
         run_setup(tmp_path, "nonsense")
+
+
+def test_setup_says_what_to_allow_when_notion_hides_people() -> None:
+    refused = client(lambda _: httpx.Response(403))
+
+    with pytest.raises(SetupError, match="read user information"):
+        find_owner(refused, "")

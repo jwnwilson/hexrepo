@@ -70,7 +70,12 @@ def find_app(client: httpx.Client, key: str, repository: str) -> tuple[str, str]
 
 def find_owner(client: httpx.Client, name: str) -> tuple[str, str]:
     """The owner's ID and name in Notion. `name` is only needed to choose."""
-    found = _get(client, "/v1/users", params={"page_size": PEOPLE_AT_ONCE})
+    try:
+        found = _get(client, "/v1/users", params={"page_size": PEOPLE_AT_ONCE})
+    except SetupError as error:
+        raise SetupError(
+            f"{error}. In Notion, allow the connection to read user information"
+        ) from None
     if found.get("has_more"):
         raise SetupError("There are too many people in this Notion workspace")
     people = [user for user in found["results"] if user.get("type") == "person"]

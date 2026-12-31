@@ -209,7 +209,7 @@ def test_tells_our_comments_from_the_owners() -> None:
         Comment("b", "Use blue", is_ours=False, user_id="me"),
         Comment("c", "Navy", is_ours=False, user_id="bot", signed="Ana"),
         Comment("d", "1", is_ours=True, user_id="bot"),
-        Comment("e", "2", is_ours=True, user_id="bot"),
+        Comment("e", "2", is_ours=True, user_id="bot", signed="Other"),
     )
 
 

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from fake_notion import FakeNotion
-from station_world import PULL
+from station_world import LINK, PULL
 
 from approver import watch
 from approver.watch import Look, Watcher
@@ -36,7 +36,7 @@ class World:
     def __init__(self) -> None:
         self.notion = FakeNotion()
         self.pulls = FakePulls()
-        self.page = self.notion.add(1, "In Review")
+        self.page = self.notion.add(1, "In Review", pull=LINK)
         self.looks: Mapping[str, Look] = {}
         self.is_set_up = True
 
@@ -74,7 +74,8 @@ def test_approves_what_the_owner_approved(seen: World, words: str) -> None:
     seen.look()
 
     assert seen.pulls.approved == ["sha-1"]
-    assert seen.answers == []
+    assert seen.answers == [watch.approved(PULL)]
+    assert LINK in seen.answers[0]
 
 
 @pytest.mark.parametrize(
@@ -129,14 +130,15 @@ def test_the_connections_own_words_are_never_an_approval(seen: World) -> None:
     assert seen.answers == ["approve"]
 
 
-@pytest.mark.parametrize(
-    "change", [{"head": "sha-2"}, {"url": "https://github.com/me/hexrepo/pull/10"}]
-)
-def test_code_pushed_around_the_same_time_needs_another_look(
-    seen: World, change: dict[str, str]
+@pytest.mark.parametrize("passes", [0, 3])
+def test_code_pushed_since_the_review_began_needs_another_look(
+    seen: World, passes: int
 ) -> None:
+    """The owner may have had the old code open all that time."""
+    seen.pulls.pull = replace(PULL, head="sha-2")
+    for _ in range(passes):
+        seen.look()
     seen.notion.say(seen.page, "approve", by="ana")
-    seen.pulls.pull = replace(PULL, **change)  # type: ignore[arg-type]
 
     seen.look()
 
@@ -146,7 +148,34 @@ def test_code_pushed_around_the_same_time_needs_another_look(
     seen.notion.say(seen.page, "approve", by="ana")
     seen.look()
 
-    assert seen.pulls.approved == [seen.pulls.pull.head]
+    assert seen.pulls.approved == ["sha-2"]
+
+
+def test_a_change_that_was_undone_needs_another_look_too(seen: World) -> None:
+    for link in ("https://github.com/me/hexrepo/pull/1", LINK):
+        seen.notion.pages[seen.page]["properties"]["Pull request"]["url"] = link
+        seen.look()
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+
+    assert seen.pulls.approved == []
+    assert seen.answers == [watch.LOOK_AGAIN]
+
+
+@pytest.mark.parametrize("link", ["https://github.com/me/hexrepo/pull/1", None])
+def test_only_approves_the_pull_request_that_the_task_links_to(
+    seen: World, link: str | None
+) -> None:
+    """An agent can change the link, and show the owner a harmless one."""
+    seen.notion.pages[seen.page]["properties"]["Pull request"]["url"] = link
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+    seen.look()
+
+    assert seen.pulls.approved == []
+    assert seen.answers == [watch.WRONG_LINK]
 
 
 def test_an_old_approval_does_not_cover_a_later_push(seen: World) -> None:
@@ -180,7 +209,7 @@ def test_after_a_restart_it_leaves_an_approval_it_already_gave(seen: World) -> N
     seen.look()
 
     assert seen.pulls.approved == ["sha-1"]
-    assert seen.answers == []
+    assert seen.answers == [watch.approved(PULL)]
 
 
 def test_a_later_comment_takes_the_approval_back(seen: World) -> None:
@@ -219,7 +248,7 @@ def test_only_approves_a_pull_request_that_is_ready(
 def test_only_reads_tasks_in_review(status: str) -> None:
     """In others, "approve" may answer a question from the agent."""
     world = World()
-    world.page = world.notion.add(2, status)
+    world.page = world.notion.add(2, status, pull=LINK)
     world.look()
     world.notion.say(world.page, "approve", by="ana")
 
@@ -231,7 +260,7 @@ def test_only_reads_tasks_in_review(status: str) -> None:
 
 def test_covers_tasks_in_every_view_because_each_agent_has_its_own() -> None:
     world = World()
-    world.page = world.notion.add(2, "In Review", is_in_view=False)
+    world.page = world.notion.add(2, "In Review", pull=LINK, is_in_view=False)
     world.look()
     world.notion.say(world.page, "approve", by="ana")
 
@@ -249,7 +278,7 @@ def test_tries_again_when_github_is_down(seen: World) -> None:
     seen.look()
 
     assert seen.pulls.approved == ["sha-1"]
-    assert seen.answers == []
+    assert seen.answers == [watch.approved(PULL)]
 
 
 def test_says_so_once_when_github_refuses(seen: World) -> None:

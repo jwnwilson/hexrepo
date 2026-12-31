@@ -318,18 +318,19 @@ It is an OpenHands App in `apps/task-board`, turned off and on like the one abov
 Comment **approve** on a task that is **In Review**, for either OpenHands or Pi Roam. Within about 30 seconds a separate service records it on GitHub. The agent's server then merges the pull request, once its checks pass.
 
 - Write only that word. "Approve once the title is fixed" goes to the agent as feedback.
-- **It covers the code as it was when you wrote it.** If the agent pushed at about the same time, or the service had just restarted, it asks you to look and approve again.
+- **It covers the code as it was since the task went to In Review.** If the code or the task's link changed after that, or the service had just restarted, it asks you to look and approve again. Its answer names the pull request and commit it approved.
 - Only your own account counts, and only in Notion itself. An agent may be able to use your login on the task boards.
 - **Whoever can use your Notion account can approve code**, so turn on two-step verification there.
 - It needs the home cluster, but also covers tasks of the Hetzner server.
 
 GitHub only accepts an approval from someone other than the author, so this uses a second GitHub App. To set it up, after [Notion on the cluster](#run-it-on-k3s):
 
-1. Create a [GitHub App](https://github.com/settings/apps/new) called `noel-hexrepo-approver`. For another name, first change `APPROVER` in `src/notion_station/github.py`. Turn its webhook off, let only your own account install it, and give it **Contents** and **Pull requests**, both **Read and write**. Without Contents, GitHub doesn't count its approvals.
-2. **Install App**: choose **Only select repositories**, then only the first one in `GITHUB_REPOSITORIES`, which is where tasks go.
-3. **Private keys > Generate a private key**. This downloads a file.
-4. Run `make k3s-approver KEY=~/Downloads/<file>.pem`. It checks the App, finds you in Notion and saves the settings.
-5. Run `make k3s-deploy`, then `make k3s-verify`, and delete the downloaded file.
+1. Deploy the latest version of everything that takes tasks: OpenHands, Pi Roam and, if you use it, Hetzner. An older one sends the word to the agent and doesn't merge. The Notion connection must also be allowed to read user information.
+2. Create a [GitHub App](https://github.com/settings/apps/new) called `noel-hexrepo-approver`. For another name, first change `APPROVER` in `src/notion_station/github.py`. Turn its webhook off, let only your own account install it, and give it **Contents** and **Pull requests**, both **Read and write**. Without Contents, GitHub doesn't count its approvals.
+3. **Install App**: choose **Only select repositories**, then only the first one in `GITHUB_REPOSITORIES`, which is where tasks go.
+4. **Private keys > Generate a private key**. This downloads a file.
+5. Run `make k3s-approver KEY=~/Downloads/<file>.pem`. It checks the App, finds you in Notion and saves the settings.
+6. Run `make k3s-deploy`, then `make k3s-verify`, and delete the downloaded file.
 
 **To turn it off,** remove the three `APPROVER_` lines from `.env.k3s` and run `make k3s-deploy`, or uninstall the App on GitHub.
 

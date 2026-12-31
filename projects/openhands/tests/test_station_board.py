@@ -104,11 +104,18 @@ def test_opens_a_task_with_its_messages() -> None:
     notion.say(page_id, "Nice", by="ana")
     notion.say(page_id, "Use blue", name="Ben (board)")
     notion.say(page_id, "Hm", by="a-guest-who-left")
+    notion.say(page_id, "Not approved yet", name="Approvals")
 
     task = opened(notion, page_id)
 
     said = [(message["author"], message["isAgent"]) for message in task["messages"]]
-    assert said == [("Agent", True), ("Ana", False), ("Ben", False), ("Someone", False)]
+    assert said == [
+        ("Agent", True),
+        ("Ana", False),
+        ("Ben", False),
+        ("Someone", False),
+        ("Approvals", True),
+    ]
     assert task["messages"][0]["parts"] == [
         {"text": "Done. ", "link": None},
         {"text": "screenshot", "link": "https://img.example.com/1"},
