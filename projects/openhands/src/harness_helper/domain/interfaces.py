@@ -131,12 +131,16 @@ class Approver(Protocol):
         """Approves only the commit in `pull`."""
 
 
-class Store(Protocol):
-    """What the service that runs tasks remembers between passes."""
+class Progress(Protocol):
+    """What the task board may know about the service that runs tasks."""
 
     def is_switched_on(self) -> bool: ...
 
     def load(self) -> State: ...
+
+
+class Store(Progress, Protocol):
+    """What the service that runs tasks remembers between passes."""
 
     def save(self, state: State) -> None: ...
 

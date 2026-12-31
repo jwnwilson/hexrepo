@@ -7,7 +7,7 @@ from enum import Enum, auto
 
 from harness_helper.domain.models import Comment, Run, Task
 
-MAX_TASKS_PER_DAY = 3
+MAX_TASKS_PER_DAY = 10
 TIME_LIMIT = timedelta(minutes=90)  # For each turn
 # Two minutes, plus one because Notion rounds edit times down to the minute
 SETTLE_TIME = timedelta(minutes=3)

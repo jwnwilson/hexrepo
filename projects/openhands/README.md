@@ -132,7 +132,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 
 **Working with it:**
 
-- **Limits:** one task at a time, up to three new ones a day (UTC), and 90 minutes for each turn. Replies come before new tasks and don't count towards the three. Tasks go to the first repository in `GITHUB_REPOSITORIES`.
+- **Limits:** one task at a time, up to 10 new ones a day (UTC), and 90 minutes for each turn. Replies come before new tasks and don't count towards the 10. The task board says when the limit is reached. To change it, edit `MAX_TASKS_PER_DAY` in `src/harness_helper/domain/rules.py`. Tasks go to the first repository in `GITHUB_REPOSITORIES`.
 - **Replying:** write a normal comment on the task's page. Don't resolve it until the agent has answered, because Notion hides resolved comments from the server. Comments on GitHub don't reach the agent.
 - **Task IDs:** with the **Task ID** column, Notion numbers every task, including existing ones. The task board shows the number, and conversations are called `HEX-7 - Fix the footer`. Without the column, they have only the title. A conversation follows a new ID or title within about a minute, while tasks aren't paused and the task is in the view, and not in Backlog, Done or archived. If you rename a conversation yourself, your name stays until the ID or title changes. The first time this runs, it names the conversations of all open tasks.
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.

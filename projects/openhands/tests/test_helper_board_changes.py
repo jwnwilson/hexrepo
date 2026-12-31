@@ -3,7 +3,7 @@
 from typing import Any
 
 import pytest
-from fake_notion import NOW, VIEW_URL, FakeNotion, id_of
+from fake_notion import NOW, VIEW_URL, FakeNotion, Memory, id_of
 
 from harness_helper.domain.errors import StateError
 from harness_helper.domain.task_board import handle
@@ -11,9 +11,7 @@ from harness_helper.domain.task_board import handle
 
 def ask(notion: FakeNotion, saved: list[str] | None = None, **request: Any) -> Any:
     chosen: list[str] = [] if saved is None else saved
-    return handle(
-        request, notion.board(), lambda: True, NOW, "OpenHands", chosen.append
-    )
+    return handle(request, notion.board(), Memory(), NOW, "OpenHands", chosen.append)
 
 
 def shown(answer: Any) -> list[str]:
@@ -186,7 +184,7 @@ def test_says_when_the_view_was_not_saved(caplog: pytest.LogCaptureFixture) -> N
         raise StateError("Cannot save it")
 
     request = {"do": "view", "link": link_to(id_of(7))}
-    answer = handle(request, notion.board(), lambda: True, NOW, "OpenHands", fail)
+    answer = handle(request, notion.board(), Memory(), NOW, "OpenHands", fail)
 
     assert answer["error"] == "unavailable"
     assert "Cannot save it" in caplog.text

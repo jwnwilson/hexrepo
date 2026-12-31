@@ -447,9 +447,9 @@ function openBoard(root, memory, app) {
   };
   return { stop, refresh: fresh.refresh, focusCard, archived: leave, restored };
 }
-function stateOf({ isOn, notice, columns }) {
+function stateOf({ notice, columns }) {
   if (columns.every(({ cards }) => cards.length === 0)) return `${notice} No tasks yet. Add one in Notion.`.trim();
-  return isOn ? "Agents are taking tasks" : notice;
+  return notice || "Agents are taking tasks";
 }
 var without = (columns, id) => columns.map((column) => ({ ...column, cards: column.cards.filter((card) => card.id !== id) }));
 function columnsNow(columns, moving) {

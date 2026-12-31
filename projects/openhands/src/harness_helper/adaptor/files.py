@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 VIEW_FILE = "view.json"
 # For the owner and the group: on the cluster, the board and the service that takes
 # tasks are different users
-VIEW_MODE = 0o640
+SHARED_MODE = 0o640
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ class ViewChoice:
 
     def save(self, view_id: str) -> None:
         content = json.dumps({"view": view_id, "instead_of": self.setting})
-        write_whole(self.folder / VIEW_FILE, content, VIEW_MODE)
+        write_whole(self.folder / VIEW_FILE, content, SHARED_MODE)
 
 
 def write_whole(path: Path, content: str, mode: int = 0o600) -> None:
@@ -141,7 +141,7 @@ class FileStore:
             ) from None
 
     def save(self, state: State) -> None:
-        write_whole(self._file, _encode(state))
+        write_whole(self._file, _encode(state), SHARED_MODE)
 
 
 def _decode_look(look: Any) -> Look:

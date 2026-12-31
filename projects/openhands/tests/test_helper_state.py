@@ -29,6 +29,12 @@ def test_remembers_a_run_across_restarts(tmp_path: Path) -> None:
     assert state.records == {"page": RECORD}
 
 
+def test_the_board_can_read_it_as_another_user_in_the_group(tmp_path: Path) -> None:
+    FileStore(tmp_path).save(State())
+
+    assert (tmp_path / "state.json").stat().st_mode & 0o777 == 0o640
+
+
 def test_finishing_keeps_the_start_for_the_daily_limit(tmp_path: Path) -> None:
     state = State().start(RUN, RECORD).finish()
 
