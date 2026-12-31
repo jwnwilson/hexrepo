@@ -53,6 +53,17 @@ refuses() { ! ./scripts/deploy-platform.sh && [[ -z $(kubectl get configmap -n k
 kubectl create namespace cattle-system > /dev/null
 report "refuses a cluster with apps it didn't install" refuses
 kubectl delete namespace cattle-system > /dev/null
+kubectl create cronjob app --image app --schedule '0 0 1 1 *' > /dev/null
+report "and one with an app in the default namespace" refuses
+kubectl delete cronjob app > /dev/null
+cat > "$work/kubectl" << FAKE
+#!/bin/bash
+[[ \$* == "get namespace"* ]] && exit 1
+exec $(command -v kubectl) "\$@"
+FAKE
+chmod +x "$work/kubectl"
+cant_look() { PATH="$work:$PATH" refuses; }
+report "and one it can't look into" cant_look
 
 report "the platform installs" ./scripts/deploy-platform.sh
 # From where the tunnel's client runs, because only that may reach Traefik

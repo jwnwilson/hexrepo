@@ -19,7 +19,10 @@ fi
 
 # The marker says that this script made what is there
 marker=$(kubectl get configmap -n kube-system platform --ignore-not-found -o name)
-others=$(kubectl get namespace -o name | grep -vE '/(default|kube-.*)$' || true)
+# On their own lines, so that a failed lookup stops the script
+namespaces=$(kubectl get namespace -o name)
+others=$(kubectl get deployment,statefulset,daemonset,job,cronjob,pod -n default -o name)
+others+=$(grep -vE '/(default|kube-.*)$' <<< "$namespaces" || true)
 if [[ -z $marker && -n $others ]]; then
   echo "This cluster already has apps, and this script didn't install them. Nothing was changed." >&2
   exit 1
@@ -39,6 +42,11 @@ sed "s|ACME_SERVER|$acme_server|; s|ACME_EMAIL|$acme_email|" infra/platform/issu
   kubectl apply -f -
 install rancher cattle-system https://releases.rancher.com/server-charts/stable "$RANCHER" \
   --values infra/platform/rancher.yaml
+# Rancher starts this after it says it is ready. It checks every change to a
+# namespace, so until it answers, Kubernetes refuses them
+webhook_starts() { kubectl rollout status -n cattle-system deployment/rancher-webhook --timeout=20s; }
+for _ in {1..30}; do webhook_starts 2> /dev/null && break; sleep 5; done
+webhook_starts
 for chart in rancher-monitoring-crd rancher-monitoring; do
   install "$chart" cattle-monitoring-system https://charts.rancher.io "$MONITORING" \
     --values infra/platform/monitoring.yaml

@@ -10,6 +10,8 @@ on:
       - projects/raspberry_kube/infra/nodes/group_vars/**
       - projects/raspberry_kube/scripts/*platform.sh
       - projects/raspberry_kube/scripts/deploy-traefik.sh
+      - projects/raspberry_kube/Makefile
+      - projects/openhands/scripts/kubernetes-api-address.sh
       - .github/workflows/cluster_platform.yaml
 
 permissions:
