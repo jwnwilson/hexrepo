@@ -1,6 +1,6 @@
 .PHONY: test lint image check-image publish-image setup secret plan apply deploy \
 	verify login-link status logs shell destroy notion-check notion-resume \
-	notion-pause plugin-tools
+	notion-pause plugin-tools sandbox-setup sandbox-key
 
 IMAGE := ghcr.io/jwnwilson/pi-roam:1.12.0
 TF := terraform -chdir=infra/tf
@@ -65,6 +65,15 @@ apply:
 
 deploy:
 	./scripts/deploy.sh
+
+# Saves the settings of the previews' login, and lists the Auth0 addresses to allow.
+# Run it, and `make apply`, before the first deploy with sandboxes
+sandbox-setup:
+	@./scripts/sandbox-setup.sh
+
+# Lets Pi Roam sign in to its sandboxes. Add them there as SSH machines first
+sandbox-key:
+	@./scripts/sandbox-key.sh
 
 verify:
 	./scripts/verify.sh
