@@ -9,6 +9,7 @@ from harness_helper.domain.models import (
     Comment,
     Look,
     Message,
+    Offer,
     Page,
     PullRequest,
     Status,
@@ -66,6 +67,8 @@ class Tasks(Protocol):
         conversation: str | None = None,
     ) -> None: ...
 
+    def edit(self, page_id: str, *, pull_request: str) -> None: ...
+
     def comment(self, page_id: str, text: str) -> None: ...
 
 
@@ -120,6 +123,31 @@ class Reviews(Protocol):
     def comment_as(self, page_id: str, text: str, author: str) -> None: ...
 
 
+class DeskBoard(Protocol):
+    """One task, in any view, for approving it at once."""
+
+    def any_page(self, page_id: str) -> Page: ...
+
+    def email_of_user(self, user_id: str) -> str | None:
+        """In small letters. None if it may not be read. An error if it can't be right
+        now."""
+
+    def update(
+        self, page_id: str, status: Status, *, pull_request: str | None = None
+    ) -> None: ...
+
+    def comment_as(self, page_id: str, text: str, author: str) -> None: ...
+
+
+class Desk(Protocol):
+    """Where a task board gets approvals."""
+
+    def look(self, page_id: str) -> Offer: ...
+
+    def approve(self, page_id: str, commit: str, email: str | None) -> None:
+        """Raises NotApproved with the reason."""
+
+
 class PullRequests(Protocol):
     def repository(self) -> str:
         """With its owner, such as me/hexrepo."""
@@ -134,6 +162,9 @@ class PullRequests(Protocol):
         """Whether the owner's last word was to approve exactly this commit."""
 
     def checks(self, pull: PullRequest) -> Checks: ...
+
+    def mark_ready(self, pull: PullRequest) -> None:
+        """No longer a draft."""
 
     def merge(self, pull: PullRequest) -> None: ...
 

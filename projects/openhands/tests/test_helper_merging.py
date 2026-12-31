@@ -40,10 +40,9 @@ def test_merges_what_the_owner_approved(world: World, reviewed: Service) -> None
     [
         {"approved": False},
         {"check_result": Checks.RUNNING},
-        {"pull": replace(PULL, is_draft=True)},
         {"pull": None},
     ],
-    ids=["not approved", "checks running", "draft", "no pull request"],
+    ids=["not approved", "checks running", "no pull request"],
 )
 def test_waits_until_it_may_merge(
     world: World, reviewed: Service, change: dict[str, object]
@@ -55,6 +54,31 @@ def test_waits_until_it_may_merge(
 
     assert world.merged == []
     assert world.status_of("p1") == Status.IN_REVIEW
+
+
+def test_merges_a_draft_that_the_owner_approved_once_it_is_ready(
+    world: World, reviewed: Service
+) -> None:
+    """Marking it ready can start more checks, so it is merged a pass later."""
+    world.pull = replace(PULL, is_draft=True)
+
+    reviewed.run()
+    assert (world.merged, world.status_of("p1")) == ([], Status.IN_REVIEW)
+    reviewed.run()
+
+    assert (world.merged, world.status_of("p1")) == (["sha-1"], Status.DONE)
+
+
+def test_says_when_a_draft_can_not_be_marked_as_ready(
+    world: World, reviewed: Service
+) -> None:
+    world.pull = replace(PULL, is_draft=True)
+    world.fail = {"mark_ready": Refused("GitHub said no")}
+
+    reviewed.run()
+
+    assert world.status_of("p1") == Status.BLOCKED
+    assert "draft" in world.our_comments[-1]
 
 
 def test_merges_the_pull_request_that_the_owner_linked(

@@ -20,7 +20,7 @@ from harness_helper.domain.models import (
     Task,
     Tool,
 )
-from harness_helper.domain.pulls import pull_to_work_on
+from harness_helper.domain.pulls import is_link_to, pull_to_work_on
 from harness_helper.domain.rules import (
     Step,
     branch_name,
@@ -282,7 +282,8 @@ class TaskRunner:
 
     def _continue(self, state: State, run: Run) -> None:
         status = self.agent.status(run.conversation_id)
-        if self._was_dropped(run):
+        task = self._current_task(run)
+        if task is None:
             if status is not None:
                 self.agent.stop(run.conversation_id)
             logger.info("Session %s was dropped by the owner", run.conversation_id)
@@ -291,6 +292,8 @@ class TaskRunner:
         if not run.is_launched and self._has_arrived(run, status):
             self.store.save(state.mark_launched(self.now))
             return
+        if run.is_launched:
+            self._link_pull(task)
         decision = next_step(run, status, self.now, self.tool.name)
         match decision.step:
             case Step.WAIT:
@@ -307,14 +310,25 @@ class TaskRunner:
                 self._block(run, decision.reason)
         self.store.save(state.finish())
 
-    def _was_dropped(self, run: Run) -> bool:
+    def _current_task(self, run: Run) -> Task | None:
+        """None if the owner dropped it."""
         try:
-            status = self.board.task(run.page_id).status
+            task = self.board.task(run.page_id)
         except PageGone:
-            return True
+            return None
         # Before the launch, a new task is still To Do
-        is_restarted = status == Status.TO_DO and (run.is_launched or run.is_reply)
-        return status in CLOSED or is_restarted
+        is_restarted = task.status == Status.TO_DO and (run.is_launched or run.is_reply)
+        return None if task.status in CLOSED or is_restarted else task
+
+    def _link_pull(self, task: Task) -> None:
+        """As soon as the agent opened it, also as a draft, so that the owner finds it
+        even if the agent stops with a question. The agent doesn't have to remember."""
+        try:
+            pull = pull_to_work_on(self.pull_requests, task.page_id, task.pull_request)
+            if pull and pull.is_open and not is_link_to(task.pull_request, pull):
+                self.board.edit(task.page_id, pull_request=pull.url)
+        except ServiceError as error:
+            logger.warning("Could not link the pull request. %s", error)
 
     def _has_arrived(self, run: Run, status: str | None) -> bool:
         """Whether a turn that was never marked as launched is running after all."""

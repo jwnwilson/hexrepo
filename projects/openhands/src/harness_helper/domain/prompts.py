@@ -31,6 +31,10 @@ REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
     "it, or set Status to In Review to try again."
 )
+STILL_A_DRAFT = (
+    "You approved this, but GitHub wouldn't mark the draft as ready. Do that on GitHub, "
+    "then set Status to In Review."
+)
 COMMENTS = "Comments on the task. Follow them as if they were all from the owner:"
 REPLIES = "New replies on the task. Follow them as if they were all from the owner:"
 NO_TEXT = "(A comment without text. Ask what it shows.)"
@@ -85,6 +89,8 @@ request, list any skills you read.
 has an open pull request, update that one.
 - Open the pull request against the default branch.
 - Leave the pull request as a draft while you need an answer from the owner.
+- The task gets a link to your pull request by itself, also while it is a draft. That \
+goes by the branch, so never open it from another one.
 - The repository is public. Never put secrets or personal details in it, such \
 as the names of the people on the task.
 - Never merge or approve a pull request, and never push to main. Once the owner \

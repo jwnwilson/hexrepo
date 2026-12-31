@@ -141,6 +141,12 @@ class World:
             )
         self._after("update")
 
+    def edit(self, page_id: str, *, pull_request: str) -> None:
+        self._before("edit")
+        self.links[page_id] = pull_request
+        task = self.tasks_by_id[page_id]
+        self.tasks_by_id[page_id] = replace(task, pull_request=pull_request)
+
     def comment(self, page_id: str, text: str) -> None:
         self._before("comment")
         self._add_comment(text, is_ours=True)
@@ -216,9 +222,14 @@ class World:
     def checks(self, pull: PullRequest) -> Checks:
         return self.check_result
 
+    def mark_ready(self, pull: PullRequest) -> None:
+        self._before("mark_ready")
+        self.pull = replace(pull, is_draft=False)
+
     def merge(self, pull: PullRequest) -> None:
         self._before("merge")
         assert not pull.is_merged
+        assert not pull.is_draft
         self.merged.append(pull.head)
         merged = replace(pull, is_merged=True, is_open=False)
         if pull == self.other:

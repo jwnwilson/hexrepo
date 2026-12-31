@@ -277,6 +277,10 @@ class NotionBoard:
             raise PageGone("The page is not in the view")
         return _page(self._get(page_id))
 
+    def any_page(self, page_id: str) -> Page:
+        """Also if it isn't in the view."""
+        return _page(self._get(page_id))
+
     def _get(self, page_id: str) -> Any:
         try:
             page = self._call("GET", f"/v1/pages/{page_id}")
@@ -328,6 +332,9 @@ class NotionBoard:
 
     def name_of_user(self, user_id: str) -> str | None:
         return self._people.name_now(user_id)
+
+    def email_of_user(self, user_id: str) -> str | None:
+        return self._people.email_now(user_id)
 
     def _comments(self, page_id: str) -> Iterator[Any]:
         params = {"block_id": page_id}

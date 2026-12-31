@@ -20,6 +20,10 @@ def _name(user: Any) -> str | None:
     return " ".join((user.get("name") or "").split())[:MAX_NAME].rstrip() or None
 
 
+def _email(user: Any) -> str:
+    return ((user.get("person") or {}).get("email") or "").casefold()
+
+
 class People:
     """Remembers who it found, but asks again about the others: the owner may just
     have allowed the connection to read names."""
@@ -47,9 +51,17 @@ class People:
         except (NotFound, Refused):
             return None
 
+    def email_now(self, user_id: str) -> str | None:
+        """The same, for the address."""
+        try:
+            user = self._call("GET", f"/v1/users/{user_id}")
+        except (NotFound, Refused):
+            return None
+        return _email(user) or None
+
     def name_of_email(self, email: str) -> str | None:
         """Only if the connection may also read email addresses."""
-        address = email.strip().lower()
+        address = email.strip().casefold()
         return self._find(self._by_email, address, self._search) if address else None
 
     def _find(
@@ -71,7 +83,7 @@ class People:
 
     def _search(self, address: str) -> str | None:
         for user in self._everyone():
-            if ((user.get("person") or {}).get("email") or "").lower() == address:
+            if _email(user) == address:
                 return _name(user)
         return None
 

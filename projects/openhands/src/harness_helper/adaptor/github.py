@@ -3,7 +3,7 @@
 Asks GitHub, instead of trusting what the agent says.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import cached_property
 from itertools import count
 from pathlib import Path
@@ -12,16 +12,20 @@ from typing import Any
 import httpx
 
 from harness_helper.adaptor.http import call
-from harness_helper.domain.errors import NotFound, ServiceError
+from harness_helper.domain.errors import NotFound, Refused, ServiceError
 from harness_helper.domain.models import Checks, PullRequest
 
 API_URL = "https://api.github.com"
 PAGE_SIZE = 100  # GitHub's maximum
 ACTIONS = "github-actions"
 # The second GitHub App, which only records what the owner approved on a task. No
-# agent can use it. If you give yours a different name, change it here
+# agent gets its key. If you give yours a different name, change it here
 APPROVER_SLUG = "noel-hexrepo-approver"
 APPROVER_LOGIN = f"{APPROVER_SLUG}[bot]"
+MARK_READY = (
+    "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) "
+    "{ clientMutationId } }"
+)
 PASSED = frozenset({"success", "neutral", "skipped"})
 
 
@@ -43,20 +47,30 @@ def _pull_request(pull: Any) -> PullRequest:
     )
 
 
-class GitHubPullRequests:
-    def __init__(self, client: httpx.Client, name: str, token_path: Path) -> None:
-        self._client = client
-        self._name = name
-        self._token_path = token_path
+def token_in(path: Path) -> Callable[[], str]:
+    """Read each time, because it is replaced every hour."""
 
-    def _call(self, method: str, path: str, **options: Any) -> Any:
+    def read() -> str:
         try:
-            token = self._token_path.read_text().strip()
+            return path.read_text().strip()
         except OSError as error:
             raise ServiceError(
                 f"Cannot read the GitHub token: {type(error).__name__}"
             ) from None
-        headers = {"Authorization": f"Bearer {token}"}
+
+    return read
+
+
+class GitHubPullRequests:
+    def __init__(
+        self, client: httpx.Client, name: str, token: Callable[[], str]
+    ) -> None:
+        self._client = client
+        self._name = name
+        self._token = token
+
+    def _call(self, method: str, path: str, **options: Any) -> Any:
+        headers = {"Authorization": f"Bearer {self._token()}"}
         return call(self._client, "GitHub", method, path, headers=headers, **options)
 
     def _all(self, path: str, key: str | None = None) -> Iterator[Any]:
@@ -140,6 +154,13 @@ class GitHubPullRequests:
         if state != "success":
             return Checks.RUNNING
         return Checks.PASSED
+
+    def mark_ready(self, pull: PullRequest) -> None:
+        """Only GitHub's other API can do this. It answers 200 for errors too."""
+        found = self._call("GET", f"{self._path}/pulls/{pull.number}")
+        body = {"query": MARK_READY, "variables": {"id": found["node_id"]}}
+        if self._call("POST", "/graphql", json=body).get("errors"):
+            raise Refused(f"GitHub would not mark {pull.url} as ready")
 
     def merge(self, pull: PullRequest) -> None:
         # With the commit named, GitHub refuses if anything was pushed since

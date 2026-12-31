@@ -12,7 +12,7 @@ import httpx
 
 from harness_helper.adaptor import github, notion
 from harness_helper.adaptor.files import ViewChoice
-from harness_helper.adaptor.github import GitHubPullRequests
+from harness_helper.adaptor.github import GitHubPullRequests, token_in
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.domain.errors import ServiceError, StateError
 from harness_helper.domain.models import WAITING, Status, Tool
@@ -62,7 +62,7 @@ def connect(
     ):
         yield (
             NotionBoard(board, database_id, view_id, tool_name),
-            GitHubPullRequests(pulls, repository, token_path),
+            GitHubPullRequests(pulls, repository, token_in(token_path)),
         )
 
 

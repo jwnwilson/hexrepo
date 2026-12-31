@@ -10,7 +10,7 @@ from fake_notion import FakeNotion
 from helper_world import NOW, TOOL, World
 
 from harness_helper.adaptor.files import FileStore
-from harness_helper.adaptor.github import GitHubPullRequests
+from harness_helper.adaptor.github import GitHubPullRequests, token_in
 from harness_helper.domain.errors import ServiceError, StateError
 from harness_helper.domain.models import Status
 from harness_helper.domain.prompts import first_message
@@ -219,7 +219,7 @@ def test_a_job_that_fails_does_not_stop_the_next(
 
 def services_for(notion: FakeNotion, github: httpx.Client, folder: Path) -> Services:
     (folder / "token").write_text("t")
-    pulls = GitHubPullRequests(github, "hexrepo", folder / "token")
+    pulls = GitHubPullRequests(github, "hexrepo", token_in(folder / "token"))
     return Services(notion.board(), pulls, github, github)
 
 

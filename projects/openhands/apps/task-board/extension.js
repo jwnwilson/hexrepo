@@ -608,21 +608,18 @@ function isOutdated({ base, title, text }, task) {
 
 // src/approve.js
 function approveOf({ kept, send }) {
-  let task = null;
+  let commit = null;
   const hint = element("p");
-  const post = () => {
-    const after = task.messages.at(-1)?.id ?? null;
-    send({ do: "approve", version: task.version, after }, (draft) => draft);
-  };
-  const approve = button("Approve", post, "primary");
+  const approve = button("Approve", () => send({ do: "approve", commit }, (draft) => draft), "primary");
   const bar = element("div", { className: "bar approve" }, hint, approve);
   return {
     bar,
-    draw(next) {
-      task = next;
-      const { isOpen, hint: words } = task.approve ?? { isOpen: false, hint: "" };
-      bar.hidden = words === "" || changesOf(kept.draft, task) !== null;
-      hint.textContent = words;
+    draw(task) {
+      const offer = task.approve ?? { isOpen: false, hint: "" };
+      const isOpen = offer.isOpen && Boolean(offer.commit);
+      commit = offer.commit;
+      bar.hidden = offer.hint === "" || changesOf(kept.draft, task) !== null;
+      hint.textContent = offer.hint;
       approve.hidden = !isOpen;
       approve.disabled = !isOpen || kept.isBusy;
     }
