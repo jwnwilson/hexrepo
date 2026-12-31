@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import timedelta
 
 logging.basicConfig(
     level=logging.INFO,
@@ -69,6 +70,9 @@ async def main() -> None:
             update_run_status_activity,
             create_inference_activity,
         ],
+        # A deploy kills this process, and a new worker only knows the remote job from the
+        # last heartbeat sent. The default holds heartbeats back for up to a minute.
+        max_heartbeat_throttle_interval=timedelta(seconds=10),
     )
 
     log = logging.getLogger(__name__)
