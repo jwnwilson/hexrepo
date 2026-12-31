@@ -53,7 +53,8 @@ COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.
 # Not on Pi Roam's own PATH.
-COPY --chmod=755 pi_roam/image/sandbox/start pi_roam/sandbox/bin/open-pr /opt/sandbox/bin/
+COPY --chmod=755 pi_roam/image/sandbox/start pi_roam/image/sandbox/clean \
+  pi_roam/sandbox/bin/open-pr /opt/sandbox/bin/
 COPY --chmod=644 pi_roam/image/sandbox/AGENTS.md /opt/sandbox/
 COPY --chmod=644 pi_roam/image/sandbox/profile.sh /etc/profile.d/sandbox.sh
 # What open-pr talks to. It runs beside a sandbox, in a container of its own.

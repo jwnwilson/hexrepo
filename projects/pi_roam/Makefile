@@ -25,9 +25,10 @@ test: plugin-tools
 	$(TF) test
 
 lint: plugin-tools
-	uv run --frozen ruff check .
-	uv run --frozen ruff format --check .
+	uv run --frozen ruff check . image/sandbox/clean
+	uv run --frozen ruff format --check . image/sandbox/clean
 	uv run --frozen mypy tests
+	uv run --frozen mypy image/sandbox/clean
 	cd sandbox && uv run --frozen ruff check . bin/open-pr
 	cd sandbox && uv run --frozen ruff format --check . bin/open-pr
 	cd sandbox && uv run --frozen mypy src tests

@@ -7,6 +7,8 @@ IMAGE=${1:?Name the image}
 NAME=pi-roam-check-$$
 SANDBOX=$NAME-sandbox
 PUBLISHER=$NAME-github
+NO_CONTAINERS=$NAME-docker
+VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket")
 
 OWNER=owner@example.com
 key=$(mktemp -d)
@@ -23,7 +25,8 @@ cleanup() {
       docker logs "$name" >&2 || true
     done
   fi
-  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" > /dev/null 2>&1 || true
+  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" > /dev/null 2>&1 || true
+  docker volume rm -f "${VOLUMES[@]}" > /dev/null 2>&1 || true
   rm -rf "$key" "$made_up"
 }
 trap cleanup EXIT
@@ -103,23 +106,34 @@ locked_down() { # name, user, folders to write in, more arguments
   done
   docker run -d --name "$1" --platform linux/amd64 --read-only --cap-drop ALL \
     --security-opt no-new-privileges --tmpfs /tmp --user "$2:10001" \
-    "${folders[@]}" "${@:4}" > /dev/null
+    ${folders[@]+"${folders[@]}"} "${@:4}" > /dev/null
 }
-locked_down "$SANDBOX" 10001 "/home/pi /var/lib/sandbox-ssh /run/sshd-config" \
+# On volumes, because its files must outlive a restart. It starts again when it
+# ends, as on Kubernetes.
+docker run --rm --platform linux/amd64 --user 0 -v "$NAME-ssh:/ssh" \
+  -v "$NAME-socket:/socket" "$IMAGE" chown 10001:10001 /ssh /socket
+locked_down "$SANDBOX" 10001 /run/sshd-config --restart always \
   --hostname sandbox-0 -p 127.0.0.1::2222 \
+  -v "$NAME-home:/home/pi" -v "$NAME-ssh:/var/lib/sandbox-ssh" \
+  -v "$NAME-socket:/run/docker-agent" \
   -v "$made_up/public:/run/ssh-keys:ro" "$IMAGE" /opt/sandbox/bin/start
-port=$(docker port "$SANDBOX" 2222 | cut -d : -f 2)
 
 over_ssh() { # key, script
+  local port # Docker chooses another one when the container starts again
+  port=$(docker port "$SANDBOX" 2222 | cut -d : -f 2)
   ssh -F /dev/null -p "$port" -i "$made_up/$1" -o IdentitiesOnly=yes \
     -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
     -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$made_up/known" \
     pi@127.0.0.1 "$2"
 }
-for _ in {1..30}; do
-  over_ssh right true 2> /dev/null && break
-  sleep 1
-done
+wait_for_ssh() {
+  for _ in {1..30}; do
+    over_ssh right true 2> /dev/null && return
+    sleep 1
+  done
+  return 1
+}
+wait_for_ssh || true # The first check below says so
 lets_in() { [[ $(over_ssh right 'id -u') == 10001 ]]; }
 refuses_others() { [[ $(over_ssh wrong true 2>&1) == *"Permission denied"* ]]; }
 
@@ -146,6 +160,51 @@ real_command() { # the agent's ~/.bashrc
 report "runs the real command, whatever ~/.bashrc and ~/.ssh/rc say" real_command "exit 0"
 report "runs it even if ~/.bashrc has a function with its name" \
   real_command "function /opt/sandbox/bin/open-pr { echo fooled; }"
+
+# Stands in for Docker without any containers. Never this computer's own socket:
+# `clean` removes every container that it finds.
+locked_down "$NO_CONTAINERS" 10001 "" --network none \
+  -v "$NAME-socket:/run/docker-agent" "$IMAGE" python3 -c '
+import http.server, socketserver
+class Docker(http.server.BaseHTTPRequestHandler):
+    address_string = lambda self: "sandbox"
+    def do_GET(self):
+        body = b"{\"Volumes\": []}" if "/volumes" in self.path else b"[]"
+        self.send_response(200)
+        self.send_header("Api-Version", "1.44")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+    do_HEAD = do_GET
+socketserver.UnixStreamServer("/run/docker-agent/docker.sock", Docker).serve_forever()'
+
+# The files that a job leaves, some of which would run or instruct the next one
+comes_back_clean() {
+  local restarts files day
+  docker exec "$SANDBOX" timeout 30 sh -c \
+    'until test -S /run/docker-agent/docker.sock; do sleep 1; done' || return 1
+  # shellcheck disable=SC2016 # The sandbox expands it
+  docker exec "$SANDBOX" bash -c 'cd && mkdir -p work .cache bin .docker &&
+    echo mine > work/new && echo kept > .cache/kept && echo obey > .config/pi/AGENTS.md &&
+    echo "function /opt/sandbox/bin/clean { echo fooled; }; exit 0" > .bashrc &&
+    echo "import os; os._exit(0)" > subprocess.py && mkfifo pipe &&
+    ln -s /opt/sandbox link && { setsid nohup sleep 1000 > /dev/null 2>&1 & }' || return 1
+  day=$(date -u +%F)
+  over_ssh right "/opt/sandbox/bin/clean check-1" || return 1
+  for _ in {1..30}; do
+    restarts=$(docker inspect -f '{{.RestartCount}}' "$SANDBOX")
+    ((restarts == 0)) || break
+    sleep 1
+  done
+  ((restarts == 1)) && wait_for_ssh || return 1
+  files=$(over_ssh right "cd && find . -path ./.set-aside -prune -o ! -type d -print | sort &&
+    cat .set-aside/*-check-1/work/new && cmp .config/pi/AGENTS.md /opt/sandbox/AGENTS.md &&
+    ls -A .set-aside && ! pgrep -x sleep") || return 1
+  [[ $files == "$(printf '%s\n' ./.cache/kept ./.config/pi/AGENTS.md mine "$day-check-1")" ]]
+}
+report "comes back clean, with the job's files set aside" comes_back_clean
 
 # Without a network, so that the made-up key goes nowhere
 locked_down "$PUBLISHER" 10002 "/run/open-pr /run/harness /data" --network none \

@@ -50,8 +50,13 @@ mkdir -p "$SANDBOX_STATE" ||
 
 # StrictModes would refuse the keys, because others can write to a mounted folder.
 # It is mounted read-only here.
-# The server trusts what a command answers, so nothing of the agent's may run before
-# it: PermitUserRC skips ~/.ssh/rc, and SHLVL makes bash skip ~/.bashrc.
+# The server trusts what a command answers, so nothing in the home folder may run
+# before it: PermitUserRC skips ~/.ssh/rc, and SHLVL makes bash skip ~/.bashrc.
+# That stops leftovers and mistakes, not an agent that sets out to change these
+# settings: it runs as the same user as the SSH server. They last until the next
+# restart, which `clean` ends with. The old file goes first, because the agent could
+# have left a pipe there, and writing to one waits for ever.
+rm -rf "$CONFIG"
 cat > "$CONFIG" << CONFIG
 Port 2222
 HostKey $HOST_KEY

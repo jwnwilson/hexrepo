@@ -33,6 +33,7 @@
 !openhands/src/harness_helper
 !openhands/apps/task-board/extension.js
 !pi_roam/image/sandbox/start
+!pi_roam/image/sandbox/clean
 !pi_roam/image/sandbox/AGENTS.md
 !pi_roam/image/sandbox/profile.sh
 !pi_roam/sandbox/bin/open-pr

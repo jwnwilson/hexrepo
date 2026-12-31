@@ -1,0 +1,393 @@
+#!/usr/bin/python3 -I
+"""Stops what a job left in this sandbox, and sets its files aside for a week.
+
+    /opt/sandbox/bin/clean <name>
+
+Pi Roam runs it over SSH after a job's session is archived, and gives the sandbox
+to the next one only if it answers 0. The files go to ~/.set-aside/<date>-<name>.
+If it fails or is interrupted, run it again: it does what is left.
+
+In Python, not bash, because the job chose the names of its files and programs.
+Nothing from the home folder is ever run, not even to stop a preview, which is a
+program like any other. Uses only the standard library.
+"""
+
+import fcntl
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import NamedTuple
+
+NAME = re.compile(r"[a-z0-9-]{1,60}")
+SHELF = Path(".set-aside")
+KEPT = (
+    SHELF,
+    Path(".cache"),
+    Path(".local/share/pi/tools"),
+    Path(".local/share/pnpm"),
+    Path(".local/share/uv"),
+)
+SET_ASIDE = re.compile(r"(\d{4}-\d\d-\d\d)-[a-z0-9-]+")
+KEEP_FOR = timedelta(days=7)
+
+# With an empty folder of settings, because the job's own can name programs to run
+DOCKER = (
+    "/usr/bin/docker",
+    "--config=/opt/sandbox",
+    "--host=unix:///run/docker-agent/docker.sock",
+)
+ALPINE = (
+    "alpine:3.23"
+    "@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
+)
+DOCKER_SECONDS = 180  # It may have to download that image
+STOP_SECONDS = 20
+TRIES = 3
+
+
+class Failed(Exception):
+    """Its text says what went wrong."""
+
+
+class Process(NamedTuple):
+    pid: int
+    parent: int
+    name: str
+    state: str
+    started: int
+
+
+@dataclass(frozen=True)
+class Sandbox:
+    """What to clean. It stops only the programs that `find_programs` gives."""
+
+    home: Path
+    docker: tuple[str, ...]
+    server: int
+    find_programs: Callable[[], list[int]]
+    today: date
+    grace_seconds: float = 6  # A preview takes up to 5 to stop its dev server
+    answer_seconds: float = 2  # For its answer to reach Pi Roam before it restarts
+    lock: tuple[int, ...] = ()
+
+    def ask_docker(self, *arguments: str) -> str:
+        try:
+            done = subprocess.run(
+                [*self.docker, *arguments],
+                check=False,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                env={"PATH": "/usr/bin:/bin"},
+                stdin=subprocess.DEVNULL,
+                timeout=DOCKER_SECONDS,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise Failed(f"Docker took too long: {arguments[0]}") from error
+        if done.returncode != 0:
+            raise Failed(f"Docker {arguments[0]} failed: {done.stderr.strip()}")
+        return done.stdout
+
+    def run_as_root(self, folder: Path, *command: str) -> None:
+        """Where only `folder` exists, at the same path. Root there may change files
+        that containers made as other users, which this user may not."""
+        options = ("--rm", "--network=none", f"--volume={folder}:{folder}")
+        self.ask_docker("run", *options, ALPINE, *command)
+
+
+# ---- Programs
+
+
+def read_processes(proc: Path = Path("/proc")) -> dict[int, Process]:
+    found = {}
+    for folder in proc.iterdir():
+        if not folder.name.isdigit():
+            continue
+        try:
+            text = (folder / "stat").read_bytes().decode(errors="replace")
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # It has just ended
+        # 7 (name) S 1 ... and the name can hold anything, brackets too
+        start, rest = text.rsplit(")", 1)
+        values = rest.split()
+        pid = int(folder.name)
+        name = start.split("(", 1)[1]
+        found[pid] = Process(pid, int(values[1]), name, values[0], int(values[19]))
+    return found
+
+
+def find_server(processes: Mapping[int, Process]) -> int:
+    """The SSH server that `start` became. The first, if a job called one the same."""
+    init = processes.get(1)
+    servers = [p for p in processes.values() if p.parent == 1 and p.name == "sshd"]
+    if init is None or init.name != "tini" or not servers:
+        raise Failed("This only runs in a sandbox")
+    return min(servers, key=lambda process: process.started).pid
+
+
+def own_line(processes: Mapping[int, Process], own: int) -> set[int]:
+    """This program, its parent, and so on. The answer goes back through them."""
+    line = set()
+    while own in processes:
+        line.add(own)
+        own = processes[own].parent
+    return line
+
+
+def left_over(processes: Mapping[int, Process], own: int, server: int) -> list[int]:
+    spared = {1, server, *own_line(processes, own)}
+    return [
+        process.pid
+        for process in processes.values()
+        if process.pid not in spared and process.state not in "ZX"  # Already ended
+    ]
+
+
+def send(pids: list[int], number: signal.Signals) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            continue  # It has just ended
+
+
+def stop_programs(sandbox: Sandbox) -> None:
+    send(sandbox.find_programs(), signal.SIGTERM)
+    end = time.monotonic() + sandbox.grace_seconds
+    while sandbox.find_programs() and time.monotonic() < end:
+        time.sleep(0.1)
+    end = time.monotonic() + STOP_SECONDS
+    while left := sandbox.find_programs():
+        if time.monotonic() > end:
+            raise Failed(f"These programs don't stop: {left}")
+        send(left, signal.SIGKILL)
+        time.sleep(0.05)
+
+
+# ---- Containers
+
+
+def remove_all(sandbox: Sandbox, listing: list[str], removal: list[str]) -> bool:
+    """True if there were any. Tries again, because one may be ending by itself."""
+    problem = "more keep coming"
+    for attempt in range(TRIES):
+        names = sandbox.ask_docker(*listing).split()
+        if not names:
+            return attempt > 0
+        try:
+            sandbox.ask_docker(*removal, *names)
+        except Failed as error:
+            problem = str(error)
+            time.sleep(1)
+    if sandbox.ask_docker(*listing).split():
+        raise Failed(f"Couldn't remove everything from Docker: {problem}")
+    return True
+
+
+def empty_docker(sandbox: Sandbox) -> bool:
+    containers = remove_all(
+        sandbox, ["ps", "--all", "--quiet"], ["rm", "--force", "--volumes"]
+    )
+    volumes = remove_all(
+        sandbox, ["volume", "ls", "--quiet"], ["volume", "rm", "--force"]
+    )
+    return containers or volumes
+
+
+# ---- Files
+
+
+def is_own_folder(path: Path) -> bool:
+    """Not a link to one, and not another user's."""
+    info = path.lstat()
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+
+
+def find_files(home: Path, inside: Path = Path()) -> list[Path]:
+    """What the job left: everything but what is kept, as paths in the home folder."""
+    found = []
+    for name in sorted(os.listdir(home / inside)):
+        path = inside / name
+        leads_to_kept = any(path in kept.parents for kept in KEPT)
+        if not (path in KEPT or leads_to_kept) or not is_own_folder(home / path):
+            found.append(path)
+            continue
+        (home / path).chmod(0o700 | stat.S_IMODE((home / path).stat().st_mode))
+        if leads_to_kept:
+            found += find_files(home, path)
+    return found
+
+
+def first_free(path: Path) -> Path:
+    number = 1
+    free = path
+    while os.path.lexists(free):
+        number += 1
+        free = path.with_name(f"{path.name}-{number}")
+    return free
+
+
+def make_shelf(home: Path) -> Path:
+    shelf = home / SHELF
+    if os.path.lexists(shelf) and not is_own_folder(shelf):
+        os.rename(shelf, first_free(shelf))  # Set aside below, like the rest
+    shelf.mkdir(mode=0o700, exist_ok=True)
+    return shelf
+
+
+def move(sandbox: Sandbox, source: Path, target: Path) -> None:
+    """A rename, which never copies: it fails between two filesystems. A folder can
+    only move if its own user may write in it, whoever may write around it."""
+    info = source.lstat()
+    mode = stat.S_IMODE(info.st_mode)
+    is_read_only = is_own_folder(source) and not mode & stat.S_IWUSR
+    if is_read_only:
+        source.chmod(mode | stat.S_IWUSR)
+    try:
+        os.rename(source, target)
+    except PermissionError:
+        sandbox.run_as_root(sandbox.home, "mv", "--", str(source), str(target))
+    if os.path.lexists(source) or not os.path.lexists(target):
+        raise Failed(f"Couldn't move {str(source)!r}")
+    if is_read_only:
+        target.chmod(mode)
+
+
+def set_aside(sandbox: Sandbox, name: str) -> bool:
+    """True if there was anything. Always into a new folder, so that nothing there
+    is ever replaced."""
+    shelf = make_shelf(sandbox.home)
+    paths = find_files(sandbox.home)
+    if not paths:
+        return False
+    folder = first_free(shelf / f"{sandbox.today}-{name}")
+    folder.mkdir(mode=0o700)
+    for path in paths:
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            move(sandbox, sandbox.home / path, target)
+        except (Failed, OSError):
+            if not os.listdir(target.parent):  # Or each new try would leave one
+                os.removedirs(target.parent)
+            raise
+    return True
+
+
+def is_old(folder: Path, today: date) -> bool:
+    """By its name, and by when something was last put in it or taken out."""
+    match = SET_ASIDE.fullmatch(folder.name)
+    if not match or not is_own_folder(folder):
+        return False
+    try:
+        named = date.fromisoformat(match[1])
+    except ValueError:
+        return False
+    changed = datetime.fromtimestamp(folder.lstat().st_mtime, UTC).date()
+    return today - max(named, changed) > KEEP_FOR
+
+
+def delete_old(sandbox: Sandbox) -> None:
+    shelf = sandbox.home / SHELF
+    for folder in sorted(shelf.iterdir()):
+        if not is_old(folder, sandbox.today):
+            continue
+        try:
+            delete(sandbox, folder)
+        except (Failed, OSError) as error:  # It must not stop the next job
+            print(f"Couldn't delete {folder}: {error}", file=sys.stderr)
+
+
+def delete(sandbox: Sandbox, folder: Path) -> None:
+    try:
+        shutil.rmtree(folder)
+    except OSError:
+        sandbox.run_as_root(folder, "find", str(folder), "-mindepth", "1", "-delete")
+        folder.rmdir()
+
+
+# ---- All of it
+
+
+def restart(sandbox: Sandbox) -> subprocess.Popen[bytes]:
+    """Ends the SSH server a moment from now, and Kubernetes starts the container
+    again. That ends whatever hid from this, and `start` writes the SSH settings
+    again and gives the home folder what a new one has."""
+    script = 'sleep "$1"; kill -9 "$2"'
+    return subprocess.Popen(
+        [
+            "/bin/sh",
+            "-c",
+            script,
+            "sh",
+            str(sandbox.answer_seconds),
+            str(sandbox.server),
+        ],
+        env={"PATH": "/usr/bin:/bin"},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        # Pi Roam ends what a command leaves in its own group
+        start_new_session=True,
+        pass_fds=sandbox.lock,
+    )
+
+
+def clean(sandbox: Sandbox, name: str) -> subprocess.Popen[bytes]:
+    sandbox.ask_docker("ps", "--quiet")  # Before anything changes
+    for _ in range(TRIES):
+        stop_programs(sandbox)
+        had_containers = empty_docker(sandbox)
+        had_files = set_aside(sandbox, name)
+        # Somebody may have come in meanwhile, so it looks again until all is gone
+        if not had_containers and not had_files:
+            break
+    else:
+        raise Failed("New files or containers keep coming")
+    delete_old(sandbox)
+    print("Clean. The sandbox restarts now.", flush=True)
+    return restart(sandbox)
+
+
+def take_lock() -> int:
+    """Only one at a time. The next would stop this one halfway."""
+    lock = os.open(__file__, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise Failed("Another cleaning is still running") from error
+    return lock
+
+
+def main(arguments: list[str]) -> int:
+    if len(arguments) != 1 or not NAME.fullmatch(arguments[0]):
+        print("Usage: clean <name>, of a-z, 0-9 and -, up to 60", file=sys.stderr)
+        return 2
+    try:
+        server = find_server(read_processes())
+        sandbox = Sandbox(
+            home=Path("/home/pi"),
+            docker=DOCKER,
+            server=server,
+            find_programs=lambda: left_over(read_processes(), os.getpid(), server),
+            today=datetime.now(UTC).date(),
+            lock=(take_lock(),),
+        )
+        clean(sandbox, arguments[0])
+    except (Failed, OSError) as error:
+        print(f"Not clean: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

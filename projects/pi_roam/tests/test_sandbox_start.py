@@ -160,6 +160,23 @@ def test_starts_with_a_broken_home_folder(sandbox: Sandbox, broken: str) -> None
     assert "home folder" in output
 
 
+@pytest.mark.parametrize("left", ["pipe", "folder"])
+def test_writes_its_settings_whatever_the_agent_left_there(
+    sandbox: Sandbox, left: str
+) -> None:
+    # They outlive a restart, and writing to a pipe waits for ever
+    config = sandbox.root / "config/config"
+    if left == "pipe":
+        os.mkfifo(config)
+    else:
+        (config / "inside").mkdir(parents=True)
+
+    code, output = sandbox.start()
+
+    assert code == 0, output
+    assert "PermitUserRC no" in sandbox.config
+
+
 def test_accepts_only_its_own_machines_key(sandbox: Sandbox) -> None:
     code, output = sandbox.start("sandbox-1")
 
