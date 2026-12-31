@@ -42,14 +42,14 @@ spec:
       containers:
         - name: board
           image: agent-canvas
-          command: [python3, -m, task_board.main]
+          command: [python3, -m, harness_helper.interactor.board_server]
           env:
             - {name: PYTHONPATH, value: /opt/harness/src}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
             - {name: VIEW_DIRECTORY, value: /var/lib/notion-view}
             # As in ingress.yaml. Only a page from here may ask for anything
-            - {name: UI_HOST, value: agents-k3s.jwnwilson.co.uk}
+            - {name: UI_HOST, value: agents.jwnwilson.co.uk}
           ports:
             - {name: http, containerPort: 8010}
           readinessProbe:
@@ -69,25 +69,28 @@ spec:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
           volumeMounts:
-            # Only to see whether the Notion service is switched on
+            # Only to see whether the harness helper is switched on
             - name: state
               mountPath: /var/lib/notion-station
               subPath: notion-station
               readOnly: true
-            # The view the owner chose on the board. The Notion service reads it
+            # The view the owner chose on the board. The harness helper reads it
             - {name: state, mountPath: /var/lib/notion-view, subPath: notion-view}
             - {name: notion, mountPath: /etc/notion, readOnly: true}
-            - {name: notion-src, mountPath: /opt/harness/src/notion_station}
-            - {name: board-src, mountPath: /opt/harness/src/task_board}
+            - {name: helper-domain, mountPath: /opt/harness/src/harness_helper/domain}
+            - {name: helper-adaptor, mountPath: /opt/harness/src/harness_helper/adaptor}
+            - {name: helper-interactor, mountPath: /opt/harness/src/harness_helper/interactor}
       volumes:
         - name: state
           persistentVolumeClaim: {claimName: state-canvas-0}
         - name: notion
           secret: {secretName: notion, optional: true, defaultMode: 0440}
-        - name: notion-src
-          configMap: {name: notion-src}
-        - name: board-src
-          configMap: {name: board-src}
+        - name: helper-domain
+          configMap: {name: helper-domain}
+        - name: helper-adaptor
+          configMap: {name: helper-adaptor}
+        - name: helper-interactor
+          configMap: {name: helper-interactor}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

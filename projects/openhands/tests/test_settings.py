@@ -4,6 +4,8 @@ import pytest
 
 from harness.settings import (
     APP_KEY_FILE,
+    APPROVER,
+    APPROVER_KEY_FILE,
     NOTION,
     REQUIRED,
     SettingsError,
@@ -253,3 +255,29 @@ def test_roam_can_have_notion_too() -> None:
     assert [name for name, text in files.items() if "ntn_1" in text] == ["notion.env"]
     assert "notion.env" not in render_files(ROAM_ENV, "roam")
     assert set(NOTION) <= set(required_names({"NOTION_TOKEN": "x"}, "roam"))
+
+
+APPROVER_ENV = {
+    **ENV,
+    **{name: f"value-{name.lower()}" for name in (*NOTION, *APPROVER)},
+    "GITHUB_REPOSITORIES": "hexrepo,aipet",
+}
+
+
+def test_the_approver_only_reaches_the_repository_with_tasks() -> None:
+    files = render_files(APPROVER_ENV)
+
+    assert "TASK_REPOSITORY=hexrepo\n" in files["approver.env"]
+    others = "".join(text for name, text in files.items() if name != "approver.env")
+    assert "approver" not in others
+    assert "approver.env" not in render_files(ENV)
+
+
+@pytest.mark.parametrize("missing", [APPROVER[2], NOTION[0], APPROVER_KEY_FILE])
+def test_the_approver_needs_all_its_settings(tmp_path: Path, missing: str) -> None:
+    for name in {APP_KEY_FILE, APPROVER_KEY_FILE} - {missing}:
+        (tmp_path / name).write_text("key")
+    env = {name: value for name, value in APPROVER_ENV.items() if name != missing}
+
+    with pytest.raises(SettingsError, match=missing):
+        write_staging(env, tmp_path / APP_KEY_FILE, tmp_path / "out")

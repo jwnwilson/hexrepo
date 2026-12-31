@@ -22,5 +22,5 @@
 !pi_roam/plugin/sign-in-page.ts
 !pi_roam/plugin/store.ts
 !pi_roam/plugin/web.tsx
-!openhands/src/notion_station
+!openhands/src/harness_helper
 !openhands/apps/task-board/extension.js

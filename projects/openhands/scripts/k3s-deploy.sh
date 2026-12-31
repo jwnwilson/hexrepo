@@ -39,6 +39,15 @@ if "$keeps_secrets" && ! kubectl get secret -n "$NAMESPACE" -o name \
   exit 1
 fi
 
+# The login and OpenHands refuse any address but the one in their secrets
+if "$keeps_secrets"; then
+  saved_host=$(kubectl get secret login -n "$NAMESPACE" -o jsonpath='{.data.UI_HOST}' | base64 -d)
+  if [[ "$saved_host" != "$ui_host" ]]; then
+    echo "The cluster's secrets are for another address than $ui_host. Run 'make k3s-deploy' first." >&2
+    exit 1
+  fi
+fi
+
 ./scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(./scripts/kubernetes-api-address.sh)
 
@@ -57,11 +66,18 @@ save_secrets() {
       save_secret github-app --from-env-file="$secrets/github.env" &&
       save_secret github-app-key --from-file="$secrets/github-app.pem"
   )
-  # Needs no restart: the Notion service and the task board read it each time
+  # Needs no restart: the harness helper and the task board read it each time
   if [[ -f "$secrets/notion.env" ]]; then
     save_secret notion --from-env-file="$secrets/notion.env"
   else
     kubectl delete secret notion -n "$NAMESPACE" --ignore-not-found
+  fi
+  # The same goes for the App that records approvals
+  if [[ -f "$secrets/approver.env" ]]; then
+    save_secret approver --from-env-file="$secrets/approver.env"
+    save_secret approver-key --from-file="$secrets/approver-app.pem"
+  else
+    kubectl delete secret approver approver-key -n "$NAMESPACE" --ignore-not-found
   fi
 }
 

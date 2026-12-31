@@ -8,7 +8,7 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,6 +23,7 @@ TOKEN_MODE = 0o640
 CLOCK_DRIFT = timedelta(seconds=60)
 JWT_LIFETIME = timedelta(minutes=9)  # GitHub refuses more than 10
 TIMEOUT_SECONDS = 15
+REFUSALS = (401, 403, 404, 422)  # A wrong key, or the App was removed
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 class TokenError(Exception):
     """No token was issued. Never contains the key, the JWT or a response body."""
+
+
+class TokenRefused(TokenError):
+    """GitHub won't issue one, however often it is asked."""
 
 
 @dataclass(frozen=True)
@@ -55,12 +60,21 @@ def parse_repositories(value: str) -> tuple[str, ...]:
     return names
 
 
+def _is_rate_limited(response: httpx.Response) -> bool:
+    """GitHub also answers 403 for that, but trying again later helps."""
+    headers = response.headers
+    return "retry-after" in headers or headers.get("x-ratelimit-remaining") == "0"
+
+
 def fetch_installation_token(
     app_jwt: str,
     installation_id: str,
     repositories: Sequence[str],
     client: httpx.Client,
+    permissions: Mapping[str, str] | None = None,
 ) -> InstallationToken:
+    """With all the App's permissions, unless `permissions` names fewer."""
+    limits = {"permissions": dict(permissions)} if permissions else {}
     try:
         response = client.post(
             f"{API_URL}/app/installations/{installation_id}/access_tokens",
@@ -68,10 +82,12 @@ def fetch_installation_token(
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {app_jwt}",
             },
-            json={"repositories": list(repositories)},
+            json={"repositories": list(repositories), **limits},
         )
     except httpx.HTTPError as error:
         raise TokenError(f"GitHub is unreachable: {type(error).__name__}") from None
+    if response.status_code in REFUSALS and not _is_rate_limited(response):
+        raise TokenRefused(f"GitHub answered {response.status_code}")
     if response.status_code != httpx.codes.CREATED:
         raise TokenError(f"GitHub answered {response.status_code}")
     try:

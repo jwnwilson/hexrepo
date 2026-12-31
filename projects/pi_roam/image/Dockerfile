@@ -20,11 +20,11 @@ COPY --chmod=644 pi_roam/image/models.json /etc/pi/models.json
 
 # The Notion tasks: the rules, which OpenHands shares, and the plugin that runs
 # them. All root's, so the agent can't change them.
-COPY pi_roam/pyproject.toml pi_roam/uv.lock /opt/notion-station/
+COPY pi_roam/pyproject.toml pi_roam/uv.lock /opt/harness-helper/
 RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
-  --python /usr/bin/python3 --project /opt/notion-station \
-  && rm /opt/notion-station/.venv/.lock
-COPY openhands/src/notion_station /opt/notion-station/src/notion_station
+  --python /usr/bin/python3 --project /opt/harness-helper \
+  && rm /opt/harness-helper/.venv/.lock
+COPY openhands/src/harness_helper /opt/harness-helper/src/harness_helper
 COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
 RUN mkdir -p /opt/pi-plugins/agent-tasks
 COPY --chmod=644 \

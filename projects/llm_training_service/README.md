@@ -109,7 +109,7 @@ make evaluate-gguf             # score the GGUF model
 | Web UI | S3 and CloudFront | `llm.jwnwilson.co.uk` |
 | AWS and DNS | [infra/tf/aws/environment](infra/tf/aws/environment), applied by hand with `make tf-plan` and `make tf-apply` | |
 
-Two workflows test every pull request, and deploy `main` after the owner approves:
+Two workflows test every pull request, and deploy `main` after each merge that changes what they cover:
 
 - [llm_training_service.yaml](../../.github/workflows/llm_training_service.yaml) builds the images, updates the cluster, then trains a small model on each backend to check it. That takes about half an hour and rents GPUs.
 - [llm_ui.yaml](../../.github/workflows/llm_ui.yaml) deploys only the web UI.

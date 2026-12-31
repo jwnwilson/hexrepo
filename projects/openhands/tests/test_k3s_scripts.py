@@ -9,10 +9,16 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
-from harness.settings import APP_KEY_FILE, NOTION, REQUIRED
+from harness.settings import (
+    APP_KEY_FILE,
+    APPROVER,
+    APPROVER_KEY_FILE,
+    NOTION,
+    REQUIRED,
+)
 
 PROJECT = Path(__file__).parents[1]
-UI_HOST = "agents-k3s.jwnwilson.co.uk"
+UI_HOST = "agents.jwnwilson.co.uk"
 HOST_ENV = {name: f"value-{name.lower()}" for name in REQUIRED} | {
     "ALLOWED_EMAIL": "me@example.com,you@example.com",
     "HCLOUD_TOKEN": "hetzner",
@@ -121,6 +127,7 @@ case "$*" in
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
   "exec "*) exit "${EXEC_EXIT:-0}" ;;
+  "get secret login "*) printf %s "${CLUSTER_HOST-UI_HOST}" | base64 ;;
   "get secret "*) exit "${SECRETS_EXIT:-0}" ;;
   "apply -f -")
     content=$(cat)
@@ -136,7 +143,8 @@ def cluster(project: Path) -> Path:
     real = shutil.which("kubectl")
     assert real, "kubectl is needed to render the manifests"
     path = project / "bin/kubectl"
-    path.write_text(f"#!/bin/bash\n{KUBECTL.replace('REAL_KUBECTL', real)}")
+    stand_in = KUBECTL.replace("REAL_KUBECTL", real).replace("UI_HOST", UI_HOST)
+    path.write_text(f"#!/bin/bash\n{stand_in}")
     path.chmod(0o755)
     write_env(project / ".env.k3s", {**HOST_ENV, "UI_HOST": UI_HOST})
     return project
@@ -283,7 +291,24 @@ def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert saved in applied(cluster)
-    assert calls(cluster).count("delete secret") == 1
+    assert calls(cluster).count("delete secret notion") == 1
+
+
+def test_deploy_only_sets_up_the_approver_when_it_has_settings(cluster: Path) -> None:
+    saved = "metadata:\n  name: approver-key\n"
+    run(cluster, "k3s-deploy.sh")
+    gone = "delete secret approver approver-key -n openhands --ignore-not-found"
+    assert gone in calls(cluster)
+    assert saved not in applied(cluster)
+
+    env = {**HOST_ENV, **NOTION_ENV, **dict.fromkeys(APPROVER, "12")}
+    write_env(cluster / ".env.k3s", {**env, "UI_HOST": UI_HOST})
+    (cluster / APPROVER_KEY_FILE).write_text("approver key")
+    result = run(cluster, "k3s-deploy.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert saved in applied(cluster)
+    assert calls(cluster).count(gone) == 1
 
 
 def test_github_deploys_without_the_secrets(cluster: Path) -> None:
@@ -305,10 +330,11 @@ def test_github_deploys_without_the_secrets(cluster: Path) -> None:
     ("option", "env", "message"),
     [
         ("--keep-secrets", {"SECRETS_EXIT": "1"}, "make k3s-deploy"),
+        ("--keep-secrets", {"CLUSTER_HOST": "old.example.com"}, "k3s-deploy"),
         ("--keep-secrets", {"AGENT_ALLOWED": "true"}, "permissions"),
         ("--keep-secret", {}, "Usage"),
     ],
-    ids=["never installed", "agent is an admin", "unknown option"],
+    ids=["never installed", "address changed", "agent is an admin", "unknown option"],
 )
 def test_github_deploy_changes_nothing_when_it_cannot_be_right(
     cluster: Path, option: str, env: dict[str, str], message: str
@@ -401,20 +427,41 @@ def resume(
     return result.returncode, result.stdout
 
 
+def terraform(resources: str = "", address: str = "") -> str:
+    """Answers like Terraform, which prints nothing for an output it has lost."""
+    return f"""case "$*" in
+  *"state list") printf '{resources}' ;;
+  *"output -raw server_ip") printf '{address}' ;;
+esac"""
+
+
+SERVER = r"hcloud_firewall.host\nhcloud_server.host\n"
+
+
 @pytest.mark.parametrize(
-    ("terraform", "has_state", "pauses_hetzner", "switches_on"),
+    ("answers", "has_state", "ssh", "pauses_hetzner", "switches_on"),
     [
-        ("""echo '{"server_ip": {}}'""", True, True, True),
-        ("echo '{}'", True, False, True),
-        ("echo '{}'", False, False, False),
-        ("exit 1", True, False, False),
+        (terraform(SERVER, "192.0.2.1"), True, "echo ssh:", True, True),
+        (terraform(SERVER, "192.0.2.1"), True, "false", False, False),
+        (terraform(SERVER), True, "echo ssh:", False, False),
+        (terraform(), True, "echo ssh:", False, True),
+        ("exit 1", False, "echo ssh:", False, False),
+        ("exit 1", True, "echo ssh:", False, False),
     ],
-    ids=["exists", "was deleted", "no record here", "cannot tell"],
+    ids=[
+        "exists",
+        "cannot be reached",
+        "was half deleted",
+        "was deleted",
+        "no record here",
+        "cannot tell",
+    ],
 )
 def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
     tmp_path: Path,
-    terraform: str,
+    answers: str,
     has_state: bool,
+    ssh: str,
     pauses_hetzner: bool,
     switches_on: bool,
 ) -> None:
@@ -425,7 +472,8 @@ def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
     code, done = resume(
         tmp_path,
         "k3s-notion-resume",
-        terraform=terraform,
+        f"SSH={ssh}",
+        terraform=answers,
         kubectl='echo "kubectl: $*"',
     )
 
@@ -443,7 +491,7 @@ def test_the_cluster_takes_tasks_when_there_was_never_a_hetzner_server(
         tmp_path,
         "k3s-notion-resume",
         "HETZNER=none",
-        terraform="echo '{}'",
+        terraform="exit 1",
         kubectl='echo "kubectl: $*"',
     )
 

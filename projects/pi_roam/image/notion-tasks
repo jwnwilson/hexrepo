@@ -4,7 +4,7 @@
 set -euo pipefail
 
 SETTINGS=/etc/roam-notion
-RULES=/opt/notion-station
+RULES=/opt/harness-helper
 export STATE_DIRECTORY="$HOME/.local/state/agent-tasks"
 SWITCH=$STATE_DIRECTORY/on
 
@@ -18,7 +18,7 @@ run_rules() {
     export "$name=$(< "$SETTINGS/$name")"
   done
   export PYTHONPATH="$RULES/src" PYTHONDONTWRITEBYTECODE=1
-  exec "$RULES/.venv/bin/python" -m notion_station.pi_roam "$@"
+  exec "$RULES/.venv/bin/python" -m harness_helper.interactor.pi_roam "$@"
 }
 
 (umask 077 && mkdir -p "$STATE_DIRECTORY")

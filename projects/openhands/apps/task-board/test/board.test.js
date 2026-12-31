@@ -37,7 +37,8 @@ test("draws the server's columns, with titles as text", async () => {
   assert.equal(world.find("main img"), null);
   assert.match(world.text(), /Agents are taking tasks/);
   assert.match(world.text(), /1 task needs you/);
-  assert.match(column("Needs you").textContent, /Question.*High/);
+  assert.match(column("Needs you").textContent, /HEX-7.*Question.*High/);
+  assert.equal(column("Backlog").querySelector(".task-id"), null);
   assert.deepEqual(world.sentTo, { url: "/board-api/ask", method: "POST", type: "application/json" });
 });
 

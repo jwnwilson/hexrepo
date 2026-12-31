@@ -1,0 +1,58 @@
+"""Merges what the owner approved, and closes the task."""
+
+import logging
+from dataclasses import dataclass
+
+from harness_helper.domain import prompts
+from harness_helper.domain.errors import Refused
+from harness_helper.domain.interfaces import PullRequests, Tasks
+from harness_helper.domain.models import Checks, PullRequest, Status, Task
+from harness_helper.domain.rules import branch_name
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Merger:
+    board: Tasks
+    pull_requests: PullRequests
+
+    def settle(self, task: Task) -> Status:
+        """Moves a task In Review on, if it can. Returns where it is now."""
+        pull = self.pull_requests.latest(branch_name(task.page_id))
+        if pull is None:
+            return Status.IN_REVIEW
+        if pull.is_merged:
+            return self._done(task)
+        if not pull.is_open:
+            return self._block(task, prompts.CLOSED_BY_HAND)
+        if not pull.is_for_main:
+            return self._block(task, prompts.WRONG_BRANCH)
+        if pull.is_draft or not self.pull_requests.is_approved(pull):
+            return Status.IN_REVIEW
+        match self.pull_requests.checks(pull):
+            case Checks.RUNNING:
+                return Status.IN_REVIEW
+            case Checks.FAILED:
+                return self._block(task, prompts.CHECK_FAILED)
+            case Checks.PASSED:
+                return self._merge(task, pull)
+
+    def _merge(self, task: Task, pull: PullRequest) -> Status:
+        try:
+            self.pull_requests.merge(pull)
+        except Refused as error:
+            logger.warning("%s was not merged. %s", pull.url, error)
+            return self._block(task, prompts.REFUSED)
+        logger.info("Merged %s", pull.url)
+        return self._done(task)
+
+    def _done(self, task: Task) -> Status:
+        self.board.update(task.page_id, Status.DONE)
+        return Status.DONE
+
+    def _block(self, task: Task, reason: str) -> Status:
+        # The status first, so a failure here can't repeat the comment every pass
+        self.board.update(task.page_id, Status.BLOCKED)
+        self.board.comment(task.page_id, reason)
+        return Status.BLOCKED

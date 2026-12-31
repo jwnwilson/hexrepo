@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import { activate } from "../extension.js";
 
 export const HOME = "/extensions/task-board/board";
-const card = (id, title, status, note = "") => ({ id, title, status, note, tags: ["High"], canArchive: true });
+const card = (id, title, status, note = "", taskId = "") => ({ id, taskId, title, status, note, tags: ["High"], canArchive: true });
 
 export const LIST = {
   isOn: true,
@@ -14,7 +14,7 @@ export const LIST = {
     { title: "Backlog", drop: "Backlog", cards: [card("t2", "<img src=x onerror=alert(1)>", "Backlog")] },
     { title: "To Do", drop: "To Do", cards: [] },
     { title: "In Progress", drop: null, cards: [] },
-    { title: "Needs you", drop: null, cards: [card("t1", "Date format", "Blocked", "Question")] },
+    { title: "Needs you", drop: null, cards: [card("t1", "Date format", "Blocked", "Question", "HEX-7")] },
     { title: "Done", drop: "Done", cards: [] },
   ],
 };

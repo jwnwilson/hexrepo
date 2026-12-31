@@ -33,7 +33,7 @@ data "aws_iam_policy_document" "github_actions_assume" {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
-        # Only jobs that the owner approved, not every job on main or a pull request
+        # Only jobs in this environment, which GitHub limits to main. Never a pull request
         "repo:${var.github_repo}:environment:production",
       ]
     }

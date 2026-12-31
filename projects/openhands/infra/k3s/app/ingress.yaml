@@ -13,10 +13,10 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts: [agents-k3s.jwnwilson.co.uk]
+    - hosts: [agents.jwnwilson.co.uk]
       secretName: openhands-tls
   rules:
-    - host: agents-k3s.jwnwilson.co.uk
+    - host: agents.jwnwilson.co.uk
       http:
         paths:
           - path: /

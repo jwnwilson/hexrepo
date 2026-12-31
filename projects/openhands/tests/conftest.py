@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from station_world import Service, World
+from helper_world import Service, World
 
 
 @pytest.fixture

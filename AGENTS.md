@@ -5,7 +5,7 @@ For any coding agent, whichever model or tool it uses. For the repo itself, star
 ## Rules that always apply
 
 - **This repo is public.** Never commit secrets, private IP addresses, email addresses, or where a leaked key was found. That includes screenshots.
-- **Ask the owner before changing anything live**: the cluster, servers, AWS, DNS or Auth0. Never approve a waiting deploy job.
+- **Ask the owner before changing anything live**: the cluster, servers, AWS, DNS or Auth0. Merging to `main` deploys the live apps, with no other approval.
 - **Never print secrets**, or show the contents of `.env` files.
 - **Don't run `make test`, `db`, `run` or `down` in `aipet_be`, `fastapi_admin`, `job_finder_9000` or `libs/task`**, or the root `make test_projects`. They stop and remove **every** Docker container on the computer. The `hexrepo-architecture` skill has safe commands.
 - **Never merge a pull request** unless the owner asks for that one.

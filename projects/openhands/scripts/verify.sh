@@ -61,8 +61,8 @@ check "OpenHands still needs its own key" on_server "test \$(curl -s -o /dev/nul
 check "agent has a GitHub token" on_server sudo -u agent test -r /run/harness/github-token
 check "agent has its own Docker" on_server sudo -u agent DOCKER_HOST=unix:///run/user/1100/docker.sock docker info
 check "agent cannot read the server's secrets" agent_cannot "ls /etc/harness"
-check "agent cannot read the Notion service's records" agent_cannot "ls /var/lib/private"
-check "Notion service has not failed" on_server "! systemctl is-failed --quiet notion-station"
+check "agent cannot read the harness helper's records" agent_cannot "ls /var/lib/private"
+check "harness helper has not failed" on_server "! systemctl is-failed --quiet harness-helper"
 if on_server sudo test ! -e /etc/harness/notion.env; then
   echo "skip  task board (Notion is not set up)"
 else

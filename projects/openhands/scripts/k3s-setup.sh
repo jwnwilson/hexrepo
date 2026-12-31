@@ -4,7 +4,7 @@
 # but adds the Notion settings if you filled them in later.
 set -euo pipefail
 
-UI_HOST=${K3S_UI_HOST:-agents-k3s.jwnwilson.co.uk}
+UI_HOST=${K3S_UI_HOST:-agents.jwnwilson.co.uk}
 SHARED=(
   AUTH0_DOMAIN OAUTH2_PROXY_CLIENT_ID OAUTH2_PROXY_CLIENT_SECRET ALLOWED_EMAIL
   ACME_EMAIL GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_REPOSITORIES

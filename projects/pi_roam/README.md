@@ -26,18 +26,18 @@ Put repositories in `/home/pi/projects`. It is the only folder that the agent's 
 
 ## Updates
 
-GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github): approve it in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
+GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github), in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
 
 `make deploy` is for changed settings. It keeps the image that is running, so don't use it for a new version.
 
 ## Start tasks from Notion
 
-Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit on GitHub. See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
+Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit, on GitHub or [with a comment in Notion](../openhands/README.md#approve-with-a-comment-in-notion). See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
 
 1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. A task with no Agent goes to OpenHands.
 2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs only "Agent is Pi Roam". The [task board](#task-board) shows the tasks in that view, with only the latest 10 that are Done.
 3. Create a second Notion connection for Pi Roam that can open **only Agent tasks**. The agent can read its token. To show [who wrote each message](../openhands/README.md#names-on-messages), allow it to read user information **without email addresses**, because the agent could read those too.
-4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view).
+4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view). `NOTION_TOKEN` must be the API token on the Pi Roam connection's own page, not a personal access token: that acts as you and can open everything you can, and Pi Roam's agent can read it.
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
 

@@ -42,7 +42,9 @@ List each mistake a skill could have prevented. Keep it only if all of these are
 
 Look at earlier pull requests, `gh pr list --state all --search "improve skill in:title"`, and don't propose again what the owner closed. If one is still open, leave that skill and its lessons alone.
 
-Sort by harm first, then by how often it happened. **Take the top lesson, and others only if they belong in the same skill.** Report the rest. If nothing is left, say so and stop.
+**If a lint rule, type, test or CI check could catch the mistake, propose that check, and leave the skills alone for that lesson.** Agents miss lines, but not a failing check. Don't write it: report what it would fail on, the file it belongs in, and the past mistakes it would have caught, with links.
+
+Sort the lessons that need judgment by harm first, then by how often it happened. **Take the top lesson, and others only if they belong in the same skill.** Report the rest. If nothing is left, say so and stop.
 
 ## 3. Test, change, test again
 
@@ -70,6 +72,6 @@ OpenHands starts this every week on both servers, with nobody watching. Everythi
 
 ## Limits
 
-- Change only `.agents/skills`, or `AGENTS.md` if the lesson applies to every task. A lesson that needs a code change goes in the report.
+- Change only `.agents/skills`, or `AGENTS.md` if the lesson applies to every task. A lesson that needs a code change or a check goes in the report.
 - Never remove or loosen a safety rule: secrets, asking before live changes, the OpenHands protections, or not merging. If one seems wrong, ask the owner.
 - Never merge it.
