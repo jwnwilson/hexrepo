@@ -84,6 +84,25 @@ def test_signs_a_reply_with_the_name_of_who_is_logged_in(
     assert signature == f"{name} (board)"
 
 
+def test_two_people_can_send_the_same_words(notion: FakeNotion, folder: Path) -> None:
+    page = notion.add(1, "Blocked")
+    request = {"do": "reply", "id": page, "text": "Yes", "after": None}
+
+    def send(user: str) -> Any:
+        headers = {"X-Forwarded-Email": f"{user}@example.com"}
+        client = browser(folder)
+        answer = client.post("/board-api/ask", json=request, headers=headers).json()
+        return [message["author"] for message in answer["ok"]["messages"]]
+
+    assert send("ana") == ["Ana"]
+    assert send("ben") == ["Ana", "Ben"]
+    # A second try is still the same reply, also if the name can't be found this time
+    assert send("ben") == ["Ana", "Ben"]
+    assert send("guest") == ["Ana", "Ben"]
+    searches = [path for _, path, _ in notion.sent if path == "/v1/users"]
+    assert len(searches) == 2 + 3 + 3  # Ana, Ben and the guest. Ben only once
+
+
 def test_a_reply_is_sent_even_if_names_can_not_be_read(
     notion: FakeNotion, folder: Path
 ) -> None:

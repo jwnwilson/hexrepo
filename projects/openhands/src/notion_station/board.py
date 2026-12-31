@@ -17,6 +17,7 @@ from notion_station.attributes import Attribute
 from notion_station.calls import BadRequest, ServiceError
 from notion_station.notion import (
     MAX_TEXT,
+    SOMEONE,
     Board,
     Message,
     Page,
@@ -405,8 +406,8 @@ def _reply(board: Board, request: dict[str, Any], email: str | None) -> Json:
         raise Invalid(RESTORE_TO_REPLY)
     if opened.page.status not in REPLY_HINTS:
         raise Invalid(NO_REPLY)
-    if not _has_arrived(board.messages(page_id), text, after):
-        author = OWNER if email is None else board.name_of_email(email)
+    author = OWNER if email is None else board.name_of_email(email)
+    if not _has_arrived(board.messages(page_id), text, after, author):
         board.reply_from_board(page_id, text, author)
     return _show(board, opened)
 
@@ -438,12 +439,16 @@ def _change_view(
     return {}
 
 
-def _has_arrived(messages: tuple[Message, ...], text: str, after: str | None) -> bool:
-    """Whether an earlier try got through, though its answer was lost."""
+def _has_arrived(
+    messages: tuple[Message, ...], text: str, after: str | None, author: str
+) -> bool:
+    """Whether an earlier try got through, though its answer was lost. The name may
+    have been missing in only one of the two."""
     ids = [message.id for message in messages]
     newer = messages[ids.index(after) + 1 :] if after in ids else messages
     return any(
         "".join(part.text for part in message.parts).strip() == text
         for message in newer
         if not message.is_ours
+        and (message.author == author or SOMEONE in (message.author, author))
     )

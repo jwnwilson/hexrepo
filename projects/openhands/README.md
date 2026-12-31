@@ -305,7 +305,7 @@ Each message shows who wrote it, and the agent is told the names too. It still f
 - **Written in Notion:** shows the person's Notion name. The connection must be allowed to read user information.
 - **Written on the board:** the board looks for a Notion user with the email address you signed in with, and signs your reply with that name. The connection must be allowed to read email addresses too.
 
-Without the permission, or if the person isn't found, the message says **Someone**. An email address is never shown. After you change the permission in Notion, reload the board: nothing needs a restart. Replies sent from the board earlier keep the name they were sent with.
+Without the permission, or if the person isn't found, the message says **Someone**. So does a reply sent while Notion couldn't be asked for the name. An email address is never shown. After you change the permission in Notion, reload the board: nothing needs a restart. Replies sent from the board earlier keep the name they were sent with. If someone changes their name in Notion, OpenHands' board shows the new one after its next restart.
 
 ## Weekly skills review
 
