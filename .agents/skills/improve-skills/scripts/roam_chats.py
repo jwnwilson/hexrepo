@@ -12,7 +12,7 @@ import sqlite3
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -63,8 +63,13 @@ def is_readable(path: Path) -> bool:
 
 
 def changed_at(path: Path) -> float:
-    # A running session writes to a second file first
-    return max(file.stat().st_mtime for file in path.parent.glob(f"{STORE}*"))
+    # A running session writes to a second file first, which goes when the session stops.
+    # Its changes move to the main file then, so that one is last
+    times = [0.0]
+    for file in sorted(path.parent.glob(f"{STORE}*"), reverse=True):
+        with suppress(FileNotFoundError):
+            times = [*times, file.stat().st_mtime]
+    return max(times)
 
 
 def stores(home: Path, since: datetime) -> list[Path]:

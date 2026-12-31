@@ -189,6 +189,12 @@ class RoamChatsTest(unittest.TestCase):
         with mock.patch.object(roam_chats, "connect", connect):
             self.assertEqual(self.found(), ["chat-1"])
 
+    def test_a_file_that_goes_while_it_looks_stops_nothing(self):
+        path = self.save(said("In hexrepo"))
+        gone = path.with_name("store.sqlite-gone")
+        with mock.patch.object(Path, "glob", lambda *_: iter([path, gone])):
+            self.assertEqual(roam_chats.changed_at(path), path.stat().st_mtime)
+
     def test_leaves_out_sessions_without_recent_changes(self):
         self.save(said("In hexrepo"))
         later = datetime.now(timezone.utc) + timedelta(days=1)

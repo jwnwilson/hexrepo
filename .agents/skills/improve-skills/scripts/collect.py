@@ -46,8 +46,9 @@ PRIVATE = [
         r"(?-i:(?<![\w/+])(?=\S*\d)(?=\S*[a-z])(?=\S*[A-Z])[A-Za-z0-9/+]{40}(?![\w/+]))",
     )
 ]
+# A quote without an end was cut, so the secret goes on to the end of the text
 NAMED_SECRET = re.compile(
-    rf"""(\b{SECRET_NAME}["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,}}]+)""", re.IGNORECASE
+    rf"""(\b{SECRET_NAME}["']?\s*[=:]\s*)("[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^\s,}}]+)""", re.IGNORECASE
 )
 SPOKEN_SECRET = re.compile(
     r"""(\b(?:password|passcode|pin) (?:is |was )?)("[^"\n]+"|'[^'\n]+'|`[^`\n]+`|\S*\d\S*)"""

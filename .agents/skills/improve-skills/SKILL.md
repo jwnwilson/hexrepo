@@ -22,7 +22,7 @@ Inside OpenHands or Pi Roam, add `--any-folder`, because chats there start outsi
 
 It can be long, so read one part at a time. It holds, from this repo's chats and pull requests:
 
-- `messages`: what the owner said, with the end of the answer `before` it. On a Notion task, it starts with our own instructions, and a comment can be from an app
+- `messages`: what the owner said, with the end of the answer `before` it. On a Notion task, it starts with our own instructions, and a comment can be from an app. In Pi Roam, a message can also be from someone the owner invited
 - `failures`: commands that failed. Many are harmless, such as a search that found nothing
 - `skills`: what each chat loaded. A skill that was needed but not loaded may have a poor description
 - `review_comments`: from the owner and review bots, with the `answers`. An answer can say the comment was wrong
