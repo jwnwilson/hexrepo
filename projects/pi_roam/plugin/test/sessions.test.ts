@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type KindName, ThingsList, until, Workspace } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	type KindName,
+	ThingsList,
+	until,
+	Workspace,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ConversationStore, type Row } from "../store.ts";
 import { automations, eventually, startWorld, type World } from "./world.ts";
@@ -125,6 +132,22 @@ it("gives a task's agent no way to schedule itself, which would wake a task that
 		return (await until(list, () => true, ctx)).rows;
 	});
 	assert.deepEqual(schedules, []);
+});
+
+it("still sends a message after the owner chose schedule tools for the session", async () => {
+	world = await startWorld(["One", "Two"], [await automations()]);
+	await world.ask(start("c1"));
+	await world.ended("c1");
+	const { session } = await stored();
+	await world.root(async (ctx) => {
+		const place = withTicks(await ctx.get(Workspace, { workspace: session }), "make")!;
+		const kind = "badlogic.automation.tools" as KindName;
+		await place.makeThing({ kind, name: "Mine", input: { disabled: [] } }, ctx);
+	});
+
+	assert.deepEqual(await world.ask(send("Go on")), { ok: null });
+	await world.ended("c1");
+	assert.deepEqual(await answers(), { ok: "Two" });
 });
 
 it("treats an archived session as gone", async () => {

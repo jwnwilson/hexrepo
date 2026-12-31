@@ -211,7 +211,8 @@ async function deliver(row: Row, text: string, ctx: ServerCtx): Promise<void> {
 async function hideSchedules(session: SessionId, ctx: ServerCtx): Promise<void> {
 	const things = await ctx.get(ThingsList, { workspace: session, kind: SCHEDULE_TOOLS, from: "" });
 	const { rows } = await until(things.list, () => true, ctx);
-	const shown = rows.filter(({ hidden }) => !hidden);
+	// Any that live in the session were put there by the owner, and can't be hidden
+	const shown = rows.filter(({ hidden, from }) => !hidden && from !== null);
 	if (shown.length === 0) return;
 	const place = withTicks(await ctx.get(Workspace, { workspace: session }), "hide");
 	if (place === undefined) throw new Error("The server may not hide this session's schedule tools");
