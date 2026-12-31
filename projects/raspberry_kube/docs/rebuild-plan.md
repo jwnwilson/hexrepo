@@ -38,20 +38,20 @@ All in `projects/raspberry_kube`, in the order to run them:
 | `make apps-apply` | OpenHands and Pi Roam, then starts the GitHub deploys of the other apps |
 | `make cluster-verify` | Checks nodes, pods, certificates, sites and both agents |
 
-They stay separate, so a person looks at each result before the next. Each shows which cluster or account it will change, and asks first. `nodes-apply` and `platform-apply` refuse to run on the current cluster.
+They stay separate, so a person looks at each result before the next. Those that change the cluster, the nodes, DNS or DigitalOcean say what they will change, and ask first. `tunnel-server` doesn't ask. `nodes-apply` and `platform-apply` refuse to run on the current cluster.
 
 ## Phases
 
 ### 1. Droplet and DNS (Terraform)
 
 - Create `infra/tf/edge`: droplet (Ubuntu 24.04, smallest x86 size), SSH key, and a firewall that allows ports 22, 80, 443 and 7000. State goes in the S3 bucket the other projects use.
-- Import the live droplet, so nothing is replaced.
+- Import the live droplet, and its firewall if it has one, so nothing is replaced.
 - Add `rancher` to `infra/tf/aws/dns`, and import it.
-- `tunnel-server` and `tunnel-deploy` take the new server's address from Terraform. DNS keeps taking it from the connected tunnel, so it can't move to a server that isn't working.
+- `tunnel-server` and `tunnel-deploy` take the new server's address from Terraform. DNS keeps taking it from the connected tunnel, so it moves only after `tunnel-deploy` succeeds.
 - Move the state of `openhands/infra/k3s/tf` and `pi_roam/infra/tf` to S3.
 - Add `edge-plan`, `edge-apply` and a Terraform test.
 
-**Done when** every plan says "No changes" against what is live.
+**Done when** every plan says "No changes" against what is live, except for adding the firewall if there wasn't one.
 
 ### 2. Nodes (Ansible)
 

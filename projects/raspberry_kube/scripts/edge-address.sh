@@ -9,7 +9,7 @@ creds=$(aws configure export-credentials --format env) ||
 eval "$creds"
 terraform -chdir=infra/tf/edge init -input=false > /dev/null
 address=$(terraform -chdir=infra/tf/edge output -raw address)
-# Terraform prints nothing, and doesn't fail, when it has made nothing
-[[ -n $address ]] ||
+# When it has made nothing, Terraform doesn't fail: it prints nothing, or a warning
+[[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] ||
   { echo "Terraform has no server. Run make edge-apply, or add IP=<address>." >&2; exit 1; }
 echo "$address"

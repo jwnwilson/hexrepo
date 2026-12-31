@@ -51,7 +51,7 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
    make secret NAME=DIGITALOCEAN_TOKEN
    ```
 
-2. Create the server and its firewall. **This costs money every month.** It shows the plan and asks first. If your key isn't `~/.ssh/id_ed25519.pub`, add `SSH_KEY=<file>`:
+2. Create the server and its firewall. **This costs money every month.** It shows the plan and asks first. If your key isn't `~/.ssh/id_ed25519.pub`, add `SSH_KEY=<file>`, and run `ssh-add` on its private key so the next step can sign in:
 
    ```bash
    make edge-apply
@@ -75,7 +75,7 @@ You -> server (frps) <- encrypted tunnel, opened from home <- cluster (frpc) -> 
    curl -I --resolve roam.jwnwilson.co.uk:443:$(./scripts/edge-address.sh) https://roam.jwnwilson.co.uk
    ```
 
-6. Point DNS at it: `make dns-apply` here, `make k3s-apply` in `projects/openhands`, `make apply` in `projects/pi_roam`, and `make tf-apply` in `projects/aipet` and `projects/llm_training_service`. They take the address from the connected tunnel, so DNS can't move to a server that isn't working.
+6. Point DNS at it: `make dns-apply` here, `make k3s-apply` in `projects/openhands`, `make apply` in `projects/pi_roam`, and `make tf-apply` in `projects/aipet` and `projects/llm_training_service`. They take the address from the connected tunnel, so only run them after `tunnel-deploy` succeeds.
 
 For a server that Terraform didn't make, add `IP=<address>` to `tunnel-server` and `tunnel-deploy`.
 
@@ -85,7 +85,7 @@ For a server that Terraform didn't make, add `IP=<address>` to `tunnel-server` a
 |---|---|
 | See whether it is connected | `make tunnel-status` |
 | See what would change on the server | `make edge-plan` |
-| Replace the server | Every site is offline until the last step. Make sure `kubectl` works [over the home network](#change-the-controller). Run `terraform -chdir=infra/tf/edge state rm digitalocean_droplet.tunnel`, so the old server keeps running, then do steps 2 to 6. Delete the old server in DigitalOcean once every site works |
+| Replace the server | Every site is offline until the last step. Make sure `kubectl` works [over the home network](#change-the-controller). Run `make edge-forget`, so the old server keeps running, then do steps 2 to 6. Delete the old server in DigitalOcean once every site works |
 | Upgrade frp | Change the version and checksum in `infra/frp/server/install.sh`, and the version and digest in `infra/frp/app/kustomization.yaml`. Run `make tunnel-check`, then `tunnel-server` and `tunnel-deploy` |
 | Replace the token and certificate | On the server, delete `token`, `server.key` and `server.crt` in `/etc/frp`. Then run `tunnel-server` and `tunnel-deploy`. The certificate lasts 10 years |
 

@@ -9,7 +9,7 @@ ROLLOUT_TIMEOUT ?= 300s
 	tunnel-check tunnel-server tunnel-deploy tunnel-status \
 	traefik-deploy traefik-check traefik-status \
 	agent-access-on agent-access-off agent-access-verify \
-	secret edge-plan edge-apply dns-plan dns-apply tf-test
+	secret edge-plan edge-apply edge-forget dns-plan dns-apply tf-test
 
 DNS_TF := terraform -chdir=infra/tf/aws/dns
 # Terraform can't read an `aws login` session itself
@@ -63,6 +63,11 @@ edge-plan:
 ## Create or change the tunnel's server and firewall. A new server costs money. Asks first
 edge-apply:
 	@$(EDGE_LOGIN); $(EDGE_TF) init -input=false > /dev/null && $(EDGE_TF) apply
+
+## Stop managing the server but leave it running, so edge-apply creates a new one
+edge-forget:
+	@read -p "The next edge-apply will create a second server, which costs money. Type frp-tunnel to go on: " name; [ "$$name" = "frp-tunnel" ]
+	@$(EDGE_LOGIN); $(EDGE_TF) init -input=false > /dev/null && $(EDGE_TF) state rm digitalocean_droplet.tunnel
 
 ## Install or update the tunnel on its server. Add IP=<address> for one Terraform didn't make
 tunnel-server:

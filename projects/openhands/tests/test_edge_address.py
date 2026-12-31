@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 PROJECT = Path(__file__).resolve().parents[2] / "raspberry_kube"
-# Like the real one, prints nothing and succeeds when there is no server
+# Like the real one, succeeds even when there is no server
 TERRAFORM = """[[ "$*" != *" output "* ]] || printf '%s' "$MADE" """
 
 
@@ -56,8 +56,11 @@ def test_uses_the_right_server(
 
 
 @pytest.mark.parametrize("target", ["tunnel-server", "tunnel-deploy"])
-def test_stops_when_there_is_no_server(tmp_path: Path, target: str) -> None:
-    code, output = run(tmp_path, target, made="")
+@pytest.mark.parametrize(
+    "made", ["", "Warning: No outputs found"], ids=["nothing", "a warning"]
+)
+def test_stops_when_there_is_no_server(tmp_path: Path, target: str, made: str) -> None:
+    code, output = run(tmp_path, target, made=made)
 
     assert code != 0
     assert "used" not in output
