@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from html import escape
 
+from harness_helper.domain.models import PullRequest
+
 MAX_QUOTE = 8000
 START_AGAIN = "To try again, update the task and set Status to To Do."
 REPLY_HERE = "Reply here to continue."
@@ -85,12 +87,22 @@ It is posted on the task.
 """
 
 
-def reply_message(replies: Sequence[Said], changed: tuple[str, str] | None) -> str:
-    """`changed` is the task's new title and text, if the agent hasn't seen them."""
+def reply_message(
+    replies: Sequence[Said],
+    changed: tuple[str, str] | None,
+    pull: PullRequest | None = None,
+) -> str:
+    """`changed` is the task's new title and text, if the agent hasn't seen them.
+    `pull` is the pull request that the owner linked, if it isn't the task's own."""
     parts = [f"{REPLIES}\n\n{_quoted(replies)}"]
     if changed:
         parts.append(
             f"The owner also changed the task. It now says:\n\n{_task(*changed)}"
+        )
+    if pull:
+        parts.append(
+            f"The owner linked this task to {pull.url}, on the branch {pull.branch}. "
+            "Work on that one, not on another branch."
         )
     parts.append(
         "Carry on under the same rules as before. If you change code, finish the "

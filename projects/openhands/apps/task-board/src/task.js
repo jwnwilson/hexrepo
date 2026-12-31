@@ -2,7 +2,8 @@
 
 import { openDialog } from "./dialog.js";
 import { EMPTY, changesOf, isOutdated, isSaved, withoutEdit } from "./drafts.js";
-import { button, drawIcon, drawTrouble, drawer, element, iconButton, newTab, rename, troubleNow, unlessSignedOut } from "./dom.js";
+import { button, drawIcon, drawTrouble, drawer, element, iconButton, rename, troubleNow, unlessSignedOut } from "./dom.js";
+import { factsOf } from "./facts.js";
 import { messagesOf, replyOf } from "./messages.js";
 import { keepFresh } from "./server.js";
 import { statusMenu } from "./status.js";
@@ -28,7 +29,7 @@ export function openTask(root, id, memory, { ask, address, navigate }, board) {
     // Words that clash get an explanation of their own
     const isClash = task && changesOf(kept.draft, task) && isOutdated(kept.draft, task);
     // An earlier try had arrived
-    const isDone = request.do === "save" && task && isSaved(kept.draft, task);
+    const isDone = request.do === "save" && !("pullRequest" in request) && task && isSaved(kept.draft, task);
     kept.isBusy = false;
     kept.refusal = "ok" in answer || isClash || isDone ? null : answer;
     return isDone ? { ok: task } : answer;
@@ -39,6 +40,14 @@ export function openTask(root, id, memory, { ask, address, navigate }, board) {
     if ("ok" in answer) kept.draft = finish(kept.draft);
     kept.redraw(answer.ok ?? answer.task);
     if ("ok" in answer) board.refresh();
+    return answer;
+  };
+
+  /** What went wrong shows where the link is typed, so not here too. */
+  const saveLink = async (version, pullRequest) => {
+    const answer = await send({ do: "save", version, pullRequest }, (draft) => draft);
+    kept.refusal = null;
+    kept.redraw();
     return answer;
   };
 
@@ -55,7 +64,7 @@ export function openTask(root, id, memory, { ask, address, navigate }, board) {
     await Promise.all([fresh.refresh(), refreshBoard]);
   };
 
-  const page = drawWindow({ root, kept, memory, setDraft, send, archive, leave });
+  const page = drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, leave });
   const fresh = keepFresh(
     () => ask({ do: "read", id }),
     page.draw,
@@ -77,7 +86,7 @@ export function openTask(root, id, memory, { ask, address, navigate }, board) {
   };
 }
 
-function drawWindow({ root, kept, memory, setDraft, send, archive, leave }) {
+function drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, leave }) {
   let task = null;
   const status = statusMenu((name) => send({ do: "save", version: task.version, status: name }, (draft) => draft));
   const trouble = element("div");
@@ -85,10 +94,9 @@ function drawWindow({ root, kept, memory, setDraft, send, archive, leave }) {
   const waiting = element("p", { className: "waiting" });
   const tools = { kept, setDraft, send };
   const [words, messages, reply] = [wordsOf(tools), messagesOf(), replyOf(tools)];
-  const facts = element("aside", { attributes: { "aria-label": "Details" } });
-  const drawFacts = drawer(facts, factsOf);
+  const facts = factsOf(root, (link) => saveLink(task.version, link));
   const main = element("div", { className: "main" }, ...words.nodes, ...messages.nodes);
-  const body = element("div", { className: "body" }, element("div", { className: "heading-row" }, ...words.heading), facts, main);
+  const body = element("div", { className: "body" }, element("div", { className: "heading-row" }, ...words.heading), facts.node, main);
   const foot = element("footer", {}, words.bar, reply.bar);
 
   const size = iconButton("", "expand", () => {
@@ -133,33 +141,7 @@ function drawWindow({ root, kept, memory, setDraft, send, archive, leave }) {
     // Moving it to To Do first would start an agent on the old text
     status.draw(task, kept.isBusy || isUnsaved || task.isArchived);
     for (const part of [words, messages, reply]) part.draw(task);
-    drawFacts(task.attributes ?? [], task.pullRequest, task.conversation, task.notionUrl);
+    facts.draw(task, kept.isBusy);
   };
   return { draw, stop: status.stop };
-}
-
-/** The task's other columns in Notion. They are changed there. */
-function factsOf(attributes, pullRequest, conversation, notionUrl) {
-  const links = [
-    [pullRequest, "Pull request"],
-    [conversation, "Conversation"],
-    [notionUrl, "Open in Notion"],
-  ].filter(([href]) => href);
-  return [
-    ...(links.length > 0
-      ? [element("div", { className: "links" }, ...links.map(([href, name]) => newTab(href, name, drawIcon("outside"))))]
-      : []),
-    element("dl", {}, ...attributes.map(({ name, values }) =>
-      element("div", { className: values.length === 0 ? "unset" : "" }, element("dt", { textContent: name }), drawValues(values)),
-    )),
-  ];
-}
-
-function drawValues(values) {
-  if (values.length === 0) return element("dd", { className: "quiet", textContent: "Empty" });
-  const drawn = values.map(({ text, link, isTag }) => {
-    if (link) return newTab(link, text);
-    return element("span", { className: isTag ? "tag" : "", textContent: text });
-  });
-  return element("dd", {}, ...drawn);
 }

@@ -1,5 +1,7 @@
+from dataclasses import replace
+
 import pytest
-from helper_world import PASS, PULL, Crash, Service, World
+from helper_world import OTHER, PASS, PULL, Crash, Service, World
 
 from harness_helper.adaptor.files import FileStore
 from harness_helper.domain.errors import Busy, Full
@@ -28,6 +30,19 @@ def test_a_reply_continues_the_conversation_before_any_new_task(
     assert len(world.sessions) == 1
     assert world.status_of("p1") == Status.IN_PROGRESS
     assert world.status_of("p2") == Status.TO_DO
+
+
+def test_a_reply_says_which_pull_request_the_owner_linked(
+    world: World, asked: Service
+) -> None:
+    world.other = OTHER
+    task = world.tasks_by_id["p1"]
+    world.tasks_by_id["p1"] = replace(task, pull_request=OTHER.url)
+    world.owner_says("Carry on with this one")
+
+    asked.run()
+
+    assert f"{OTHER.url}, on the branch {OTHER.branch}" in world.messages[-1]
 
 
 def test_a_reply_can_ask_for_changes_to_the_pull_request(

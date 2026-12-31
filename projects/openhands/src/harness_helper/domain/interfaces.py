@@ -89,8 +89,14 @@ class Pages(Protocol):
     def messages(self, page_id: str) -> tuple[Message, ...]: ...
 
     def edit(
-        self, page_id: str, *, title: str | None = None, status: Status | None = None
-    ) -> None: ...
+        self,
+        page_id: str,
+        *,
+        title: str | None = None,
+        status: Status | None = None,
+        pull_request: str | None = None,
+    ) -> None:
+        """Changes what isn't None. An empty `pull_request` removes the link."""
 
     def replace_text(self, page_id: str, text: str) -> None: ...
 
@@ -117,6 +123,9 @@ class PullRequests(Protocol):
 
     def latest(self, branch: str) -> PullRequest | None:
         """The newest one, open or not."""
+
+    def at(self, number: int) -> PullRequest | None:
+        """The one with this number, unless it comes from a fork."""
 
     def is_approved(self, pull: PullRequest) -> bool:
         """Whether the owner's last word was to approve exactly this commit."""

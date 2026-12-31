@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 import pytest
-from helper_world import PULL, Crash, Service, World
+from helper_world import OTHER, PULL, Crash, Service, World
 
 from harness_helper.domain.errors import Refused, ServiceError
 from harness_helper.domain.models import Checks, Status
@@ -55,6 +55,31 @@ def test_waits_until_it_may_merge(
 
     assert world.merged == []
     assert world.status_of("p1") == Status.IN_REVIEW
+
+
+def test_merges_the_pull_request_that_the_owner_linked(
+    world: World, reviewed: Service
+) -> None:
+    world.pull, world.other = None, OTHER
+    world.add("p1", Status.IN_REVIEW, conversation_id="c", pull_request=OTHER.url)
+
+    reviewed.run()
+
+    assert world.merged == [OTHER.head]
+    assert world.status_of("p1") == Status.DONE
+
+
+def test_a_linked_pull_request_merged_by_hand_closes_the_task_and_nothing_else(
+    world: World, reviewed: Service
+) -> None:
+    """Its own one was approved too, before the owner linked another."""
+    world.other = replace(OTHER, is_open=False, is_merged=True)
+    world.add("p1", Status.IN_REVIEW, conversation_id="c", pull_request=OTHER.url)
+
+    reviewed.run()
+
+    assert world.merged == []
+    assert world.status_of("p1") == Status.DONE
 
 
 def test_never_merges_a_task_that_is_not_in_review(

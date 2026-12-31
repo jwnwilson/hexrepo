@@ -124,9 +124,9 @@ def test_reads_the_settings_where_the_pod_has_them(tmp_path: Path) -> None:
 def test_remembers_what_the_owner_saw_between_passes(tmp_path: Path) -> None:
     """Each pass is a new process."""
     looks = {
-        "p": Look(("link", "url", "sha"), frozenset({"b", "a"})),
+        "p": Look(("link", "url", "sha"), frozenset({"b", "a"}), "link"),
         "q": Look((None, None, None), frozenset()),
-        "r": Look(None, frozenset({"c"})),
+        "r": Look(None, frozenset({"c"}), "link", is_away=True),
     }
     store = FileLooks(tmp_path)
     assert store.load() == {}

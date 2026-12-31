@@ -305,6 +305,7 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - **Move a task:** drag it to **To Do**, **Backlog** or **Done**. A phone shows one column at a time, with tabs to choose, so drag it to a tab, or open the task and choose its status. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
 - **Edit a task or reply to the agent:** click it. It opens over the board, or in full screen if you prefer. Each task has its own address, so you can share or bookmark it. Your reply also appears as a comment in Notion, with your name, where Markdown signs such as `**` stay visible.
 - **Markdown and images:** descriptions and messages are shown as Markdown. Notion's own blocks, such as callouts, toggles and tables, are shown too, without their colours. **Edit** shows the text as Notion sends it, with tags such as `<code>`. **Add an image** takes the `https` link of an image, not a file. If a description holds an image that was uploaded to Notion, the board shows it, but you can only edit that text in Notion. Images load from their own site when you open a task, so that site can see your visit.
+- **Change the pull request:** open the task and choose **Change pull request**, or **Add a pull request**. See [which pull request a task uses](#which-pull-request-a-task-uses).
 - **Other columns** of your database, such as a priority, appear in the task. Change them in Notion.
 - **Archive a task:** use the button on its card or in the task. It leaves the board and agents ignore it, but it stays in Notion. **Archived** lists the latest 50, to restore them. This needs the **Archived** checkbox from step 8. A task in **In Progress** can't be archived.
 - **Show another Notion view:** choose **Change** beside the view's name and paste the view's address. It must be a view of the same database. **Agents on that server then take tasks from it too**, so it must not show tasks that another tool takes, such as Pi Roam's. If you later change `NOTION_VIEW_ID` and deploy, that one is used again.
@@ -312,9 +313,18 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
 - **"This server is paused"** means that this server won't start your tasks. The other one may. Only one takes tasks at a time.
 - It can't approve or merge a pull request, and "approve" written here doesn't count. Write that in Notion, or use the link in the task.
-- It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks, choose another view, or reply as you.
+- It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks or their links, choose another view, or reply as you.
 
 It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/harness_helper`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads. Pi Roam's image includes the same file, so its board changes with the next image.
+
+### Which pull request a task uses
+
+A task normally uses the pull request from its own branch, `agent/notion-` and the page's ID, and the server adds the link when the agent finishes. To use another one, such as one that already existed, change the task's **Pull request** link on the board or in Notion:
+
+- **Before an agent starts, or with your next reply:** it continues on that pull request's branch.
+- **After it stopped:** set the status to **In Review**. Approving and merging then use the linked one.
+- It must be open, go into the default branch and be in the first repository in `GITHUB_REPOSITORIES`, not in a fork. Agents don't work on any other, and it isn't merged.
+- If you change the link of a task that is or was **In Review**, your first **approve** in Notion is answered with a request to look and approve again. That is on purpose, because an agent may be able to change links on the board.
 
 ### Approve with a comment in Notion
 

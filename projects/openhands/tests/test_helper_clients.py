@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from helper_world import LINK
 
 from harness_helper.adaptor.github import APPROVER_LOGIN, GitHubPullRequests
 from harness_helper.adaptor.http import call
@@ -41,6 +42,7 @@ def page(page_id: str, status: str = "To Do", link: str | None = None) -> Any:
             },
             "Status": {"type": "status", "status": {"name": status}},
             "Conversation": {"type": "url", "url": link},
+            "Pull request": {"type": "url", "url": LINK},
         },
     }
 
@@ -175,6 +177,7 @@ def test_reads_a_task(link: str | None, conversation: str | None) -> None:
     assert (task.page_id, task.title, task.status) == ("p1", "Fix it", "In Review")
     assert task.edited_at == datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
     assert task.conversation_id == conversation
+    assert task.pull_request == LINK
 
 
 @pytest.mark.parametrize("answer", [None, {**page("p1"), "in_trash": True}])
@@ -399,7 +402,11 @@ SHA = "sha-1"
 OPEN: dict[str, Any] = {
     "number": 9,
     "html_url": "https://github.com/me/hexrepo/pull/9",
-    "head": {"sha": SHA},
+    "head": {
+        "sha": SHA,
+        "ref": "agent/notion-1",
+        "repo": {"full_name": "me/hexrepo"},
+    },
     "base": {"ref": "main", "repo": {"default_branch": "main"}},
     "draft": False,
     "merged_at": None,
@@ -413,6 +420,7 @@ PULL = PullRequest(
     is_merged=False,
     is_open=True,
     is_for_main=True,
+    branch="agent/notion-1",
 )
 
 
@@ -447,6 +455,35 @@ def test_finds_the_latest_pull_request_for_a_branch(tmp_path: Path) -> None:
 
     assert pull_requests.latest("agent/notion-1") == PULL
     assert pull_requests.latest("agent/notion-2") is None
+
+
+def test_finds_a_pull_request_by_its_number(tmp_path: Path) -> None:
+    pull_requests, _ = github(tmp_path, **{"9": OPEN})
+
+    assert pull_requests.at(9) == PULL
+
+
+@pytest.mark.parametrize("repository", [{"full_name": "eve/hexrepo"}, None])
+def test_leaves_out_a_pull_request_from_a_fork(
+    tmp_path: Path, repository: dict[str, str] | None
+) -> None:
+    """Anyone can open one. Without a repository, the fork was deleted."""
+    fork = {**OPEN, "head": {**OPEN["head"], "repo": repository}}
+
+    assert github(tmp_path, **{"9": fork})[0].at(9) is None
+
+
+def test_a_number_without_a_pull_request_is_not_an_outage(tmp_path: Path) -> None:
+    token = tmp_path / "token"
+    token.write_text("t")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/installation/repositories":
+            names = [{"full_name": "me/hexrepo"}]
+            return httpx.Response(200, json={"repositories": names})
+        return httpx.Response(404)
+
+    assert GitHubPullRequests(client(answer), "hexrepo", token).at(9) is None
 
 
 def test_notices_a_pull_request_into_another_branch(tmp_path: Path) -> None:

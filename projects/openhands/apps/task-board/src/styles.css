@@ -151,6 +151,7 @@
 .task-board .message.mine { margin-left: 2.5rem; border-radius: 12px 4px 12px 12px; background: var(--hover); }
 .task-board .message .by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
 .task-board aside { display: grid; align-content: start; gap: 1.25rem; padding: 0 1.5rem 1.5rem; }
+.task-board aside .change-link { min-height: 2rem; margin-top: 0.75rem; padding-block: 0.125rem; }
 .task-board aside .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 .task-board aside dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 0.5rem 1rem; }
 .task-board aside dl > div { display: contents; }

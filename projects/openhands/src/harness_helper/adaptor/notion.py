@@ -112,6 +112,7 @@ def _task(page: Any) -> Task:
         edited_at=datetime.fromisoformat(page["last_edited_time"]),
         conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
         task_id=task_id(columns),
+        pull_request=columns[PULL_REQUEST]["url"],
     )
 
 
@@ -189,7 +190,7 @@ class NotionBoard:
         rules = [_status_rule("does_not_equal", status) for status in CLOSED]
         columns = self._columns()
         rules += _archive_rules(columns, is_archived=False)
-        asked = (STATUS, CONVERSATION, *id_columns(columns))
+        asked = (STATUS, PULL_REQUEST, CONVERSATION, *id_columns(columns))
         return self._query({"and": rules}, "created_time", *asked)
 
     def tasks(self) -> tuple[Task, ...]:
@@ -365,12 +366,19 @@ class NotionBoard:
         self._change(page_id, properties)
 
     def edit(
-        self, page_id: str, *, title: str | None = None, status: Status | None = None
+        self,
+        page_id: str,
+        *,
+        title: str | None = None,
+        status: Status | None = None,
+        pull_request: str | None = None,
     ) -> None:
+        link = {"url": pull_request or None}  # Notion refuses an empty one
         # "title" is the ID of that column, whatever its name
         properties: dict[str, Any] = {
             **({"title": {"title": [{"text": {"content": title}}]}} if title else {}),
             **({STATUS: {"status": {"name": status}}} if status else {}),
+            **({PULL_REQUEST: link} if pull_request is not None else {}),
         }
         if properties:
             self._change(page_id, properties)

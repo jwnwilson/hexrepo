@@ -1,8 +1,9 @@
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import pytest
-from helper_world import LINK, NOW, PULL, Crash, Service, World
+from helper_world import LINK, NOW, OTHER, PULL, Crash, Service, World
 
 from harness_helper.domain.errors import PageGone, ServiceError
 from harness_helper.domain.models import Status, Tool
@@ -62,6 +63,42 @@ def test_hands_over_the_pull_request_then_takes_the_next_task(
 
     service.run()
     assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+def test_continues_the_pull_request_that_the_owner_linked(
+    world: World, service: Service
+) -> None:
+    world.add("p1", pull_request=OTHER.url)
+    world.other = OTHER
+
+    service.run()
+    service.finish_turn()
+
+    assert f"Work on the branch {OTHER.branch}." in world.messages[0]
+    assert world.status_of("p1") == Status.IN_REVIEW
+    assert world.links["p1"] == OTHER.url
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"is_open": False, "is_merged": True}, {"is_for_main": False, "branch": "main"}],
+    ids=["merged", "into another branch"],
+)
+def test_never_works_on_a_linked_pull_request_that_cannot_be_used(
+    world: World, service: Service, change: dict[str, Any]
+) -> None:
+    """The link is still there when a finished task is started again."""
+    world.add("p1", pull_request=OTHER.url)
+    world.other = replace(OTHER, **change)
+
+    service.run()
+
+    assert "Work on the branch agent/notion-p1." in world.messages[0]
+
+    world.pull = PULL
+    service.finish_turn()
+
+    assert world.links["p1"] == PULL.url
 
 
 @pytest.mark.parametrize(

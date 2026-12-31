@@ -43,6 +43,63 @@ test("shows a task and its messages, as text", () => {
   ]);
 });
 
+const typeLink = (link) => {
+  world.field("Link to a pull request").value = link;
+};
+
+test("changes the pull request, and keeps what I typed", async () => {
+  world.type("Title", "Date formats");
+  await world.click("Change pull request");
+  assert.equal(world.field("Link to a pull request").value, TASK.pullRequest);
+
+  typeLink(" https://github.com/o/r/pull/85/files ");
+  world.answers.save = { ok: { ...TASK, version: "v2", pullRequest: "https://github.com/o/r/pull/85" } };
+  await world.click("Save link");
+
+  assert.deepEqual(world.of("save"), [{ do: "save", id: "t1", version: "v1", pullRequest: "https://github.com/o/r/pull/85/files" }]);
+  assert.equal(world.find("aside a").href, "https://github.com/o/r/pull/85");
+  assert.equal(world.find("dialog.small"), null);
+  assert.equal(world.field("Title").value, "Date formats");
+  assert.equal(world.of("list").length, 2);
+});
+
+test("says why a link was refused, and tries again on the newest version", async () => {
+  await world.click("Change pull request");
+  world.answers.save = { error: "changed", message: "This task changed.", task: { ...TASK, version: "v2", pullRequest: null } };
+  typeLink("https://github.com/o/r/pull/85");
+  await world.click("Save link");
+
+  assert.deepEqual(world.all('[role="alert"]').map(({ textContent }) => textContent), ["This task changed."]);
+  assert.equal(world.field("Link to a pull request").value, "https://github.com/o/r/pull/85");
+
+  world.answers.save = { ok: { ...TASK, version: "v3" } };
+  await world.click("Save link");
+
+  assert.equal(world.of("save")[1].version, "v2");
+  assert.equal(world.find('[role="alert"]'), null);
+});
+
+test("an earlier save that arrived doesn't make a refused link look saved", async () => {
+  world.type("Title", "Mine");
+  world.answers.save = DOWN;
+  await world.click("Save");
+  await world.click("Change pull request");
+  // Only its answer was lost
+  world.answers.save = { error: "changed", message: "This task changed.", task: { ...TASK, title: "Mine", version: "v2" } };
+  typeLink("https://github.com/o/r/pull/99");
+  await world.click("Save link");
+
+  assert.match(world.find("dialog.small").textContent, /This task changed/);
+});
+
+test("offers to add a pull request when there is none", async () => {
+  world.answers.read = { ok: { ...TASK, pullRequest: null } };
+  await world.open("t1");
+  await world.click("Add a pull request");
+
+  assert.equal(world.field("Link to a pull request").value, "");
+});
+
 test("saves only what I changed", async () => {
   assert.equal(world.button("Save").disabled, true);
   world.type("Title", "Date formats ");
