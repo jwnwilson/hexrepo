@@ -1,39 +1,35 @@
 # Raspberry PI Kubernetes
 
-## Cluster Setup
+## Set up the nodes
 
-### Raspberry PI Prep
+[Ansible](infra/nodes) turns fresh machines into a K3s cluster. The [plan](docs/rebuild-plan.md) shows what comes before and after.
 
-1. Insert micro SSD card and run raspberry pi imager
-2. Select default 64 bit OS and select customise OS
-    - Machine name, Set wifi and password auth
-3. Insert micro SSD card into raspberry pi 
-4. Boot up raspberry bi and attemp to ssh into it using it's local network IP
-5. Append "cgroup_memory=1 cgroup_enable=memory" to /boot/firmware/cmdline.txt
-6. Run "sudo apt update && sudo apt install iptables"
-7. Restart raspberry pi
-8. Repeat 1-7. for each node
+1. On each Raspberry Pi, write **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its settings, choose a name, a username, Wi-Fi if you need it, and SSH with your public key. On an x86 machine, install Debian with only the SSH server, add your user to `sudo`, then run `ssh-copy-id <user>@<address>`.
+2. Copy `infra/nodes/inventory.example.yaml` to `infra/nodes/inventory.yaml` and fill in your machines. Git ignores the copy, because it has private addresses.
+3. If a machine asks for a password before admin commands, save it in the Mac's Keychain. The example shows how.
+4. Connect once to each machine with `ssh`, and accept its key.
+5. Run:
 
-### K3 installation 
+   ```bash
+   make nodes-apply
+   ```
 
-1. Install K3 master node:
-    - https://docs.k3s.io/quick-start
-    - `curl -sfL https://get.k3s.io | K3S_NODE_NAME=rasp-kube-master sh -`
-2. Get master node token with:
-    - `sudo cat /var/lib/rancher/k3s/server/node-token`
-2. Install worker K3 nodes (for each worker change node name number):
-    `curl -sfL https://get.k3s.io | K3S_URL=https://<master-ip>:6443 K3S_TOKEN=<master-node-token> K3S_NODE_NAME=rasp-worker-01 sh -`
+6. Use the new cluster. Its login is a file of its own, so your usual one is never replaced:
 
-Confirm nodes are live on master with:
+   ```bash
+   KUBECONFIG=~/.kube/new-cluster.yaml kubectl get nodes
+   ```
 
-`kubectrl get nodes`
+| To | Do |
+|---|---|
+| See what would change, without changing it | `make nodes-check` |
+| Test the files in Docker, without a real node | `make nodes-test` |
+| Add a worker | Add it to `inventory.yaml`, then `make nodes-apply` |
+| Upgrade K3s | Change the version and checksum in `infra/nodes/group_vars/cluster.yaml`, one minor version at a time, then `make nodes-apply`. It does the control plane first |
 
-## Auth
-
-1. Setup ~/.kube/config on master node
-2. Copy master node ~/.kube/config -> local machine ~/.kube/config
-3. Update host to master node ip
-4. Confirm kubectl setup with `kubectrl get nodes`
+- **It refuses a machine that already has K3s, unless it installed that itself.** So it can't break the cluster that was set up by hand. To rebuild such a machine, install a fresh operating system first.
+- Labels and taints only apply when a node first joins. Change them later with `kubectl`.
+- It never touches disks.
 
 ## Ingress - frp
 
@@ -217,13 +213,3 @@ kubectl config set-credentials local \
   --token="$(KUBECONFIG=$NEW kubectl config view --raw -o jsonpath='{.users[0].user.token}')"
 kubectl get nodes
 ```
-
-## Cert Manager setup
-
-## ECR auth setup
-export USERNAME=noelwilson
-export IP=192.168.1.49
-scp ./ecr-credential-provider $USERNAME@$IP:/tmp
-ssh $USERNAME@$IP "chmod +x /tmp/ecr-credential-provider"
-ssh $USERNAME@$IP "mv /tmp/ecr-credential-provider /var/lib/rancher/credentialprovider/bin/ecr-credential-provider" 
-kubectl apply -f ./infra/credential-provider-config.yaml

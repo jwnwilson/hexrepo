@@ -1,0 +1,30 @@
+name: Cluster Nodes Test
+
+# Builds a small K3s cluster in Docker with the playbook for the real machines
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - projects/raspberry_kube/infra/nodes/**
+      - projects/raspberry_kube/scripts/check-nodes.sh
+      - projects/raspberry_kube/Makefile
+      - .github/workflows/cluster_nodes.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@v5
+    - name: Test
+      run: make -C projects/raspberry_kube nodes-test

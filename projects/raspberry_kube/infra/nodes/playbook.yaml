@@ -1,0 +1,139 @@
+# Turns machines with a fresh operating system into a K3s cluster. Safe to run
+# again. Run it with `make nodes-apply`: see README.md.
+- name: Check that this can't break a running cluster
+  hosts: cluster
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Look for K3s
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/usr/local/bin/k3s, "{{ k3s_config }}"]
+      register: found
+
+    # The first cluster was installed by hand, without this file
+    - name: Refuse a node that something else set up
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }} already runs K3s, and this playbook didn't
+          install it. Nothing was changed on any node. To rebuild it, install a
+          fresh operating system first.
+      when: found.results[0].stat.exists and not found.results[1].stat.exists and not ansible_check_mode
+  any_errors_fatal: true
+
+- name: Prepare every node
+  hosts: cluster
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Look for a Raspberry Pi's boot settings
+      ansible.builtin.stat:
+        path: "{{ boot_settings }}"
+      register: boot
+
+    # Raspberry Pi OS leaves this off, and K3s doesn't start without it.
+    # The file must stay a single line.
+    - name: Let Kubernetes limit memory
+      ansible.builtin.replace:
+        path: "{{ boot_settings }}"
+        regexp: '^(?!.*\bcgroup_enable=memory\b)(\S.*?)\s*$'
+        replace: '\1 cgroup_memory=1 cgroup_enable=memory'
+      when: boot.stat.exists
+      notify: Restart the node
+
+    - name: Never sleep
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        masked: true
+      loop: [sleep.target, suspend.target, hibernate.target, hybrid-sleep.target]
+
+    # Otherwise both answer for either address, and a Wi-Fi fault takes the cable
+    # down too. Not for every interface, because pods need the usual behaviour.
+    - name: Keep cable and Wi-Fi addresses apart
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-arp-flux.conf
+        mode: "0644"
+        content: |
+          {% for interface in ['eth0', 'wlan0'] %}
+          net.ipv4.conf.{{ interface }}.arp_ignore = 1
+          net.ipv4.conf.{{ interface }}.arp_announce = 2
+          {% endfor %}
+      when: cable_and_wifi | default(false)
+      notify: Restart the node
+
+    - name: Restart every night
+      ansible.builtin.cron:
+        name: Restart every night
+        cron_file: nightly-restart
+        user: root
+        hour: "4"
+        minute: "0"
+        job: /sbin/reboot
+        state: "{{ 'present' if restart_every_night | default(false) else 'absent' }}"
+  handlers:
+    - name: Restart the node
+      ansible.builtin.reboot:
+        boot_time_command: "{{ boot_time_command }}"
+
+- name: Install the control plane
+  hosts: control_plane
+  gather_facts: false
+  become: true
+  vars:
+    k3s_role: server
+  tasks:
+    - name: Install K3s
+      ansible.builtin.include_tasks: k3s.yaml
+
+    - name: Read the key that lets other nodes join
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: join_key
+      no_log: true
+      # A dry run before the first install
+      failed_when: join_key is failed and not ansible_check_mode
+
+    - name: Read the cluster's login
+      ansible.builtin.slurp:
+        src: /etc/rancher/k3s/k3s.yaml
+      register: login
+      no_log: true
+      failed_when: login is failed and not ansible_check_mode
+
+    # Beside the usual login, never over it
+    - name: Save the login on this computer
+      ansible.builtin.copy:
+        dest: "{{ kubeconfig }}"
+        mode: "0600"
+        content: "{{ login.content | b64decode | replace('127.0.0.1', node_address | default(ansible_host)) }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+      when: not ansible_check_mode
+
+- name: Install the workers
+  hosts: workers
+  gather_facts: false
+  become: true
+  vars:
+    k3s_role: agent
+    control_plane: "{{ hostvars[groups.control_plane[0]] }}"
+  tasks:
+    - name: Install K3s
+      ansible.builtin.include_tasks: k3s.yaml
+
+- name: Check the cluster
+  hosts: control_plane
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Wait until every node is ready
+      ansible.builtin.command: >-
+        k3s kubectl wait --for=condition=Ready --timeout=5s
+        {% for host in groups.cluster %}node/{{ host }} {% endfor %}
+      register: ready
+      until: ready is succeeded
+      retries: 30
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode

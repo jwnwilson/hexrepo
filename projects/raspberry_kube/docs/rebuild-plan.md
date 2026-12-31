@@ -2,7 +2,7 @@
 
 **Goal:** starting from empty machines, a few `make` commands create a fresh cluster with the same apps, a DigitalOcean droplet and the frp tunnel.
 
-**Status:** the files for phase 1 are written, and phases 2 to 4 are not started. Each phase is its own pull request. Checked against the live cluster on 30 December 2026.
+**Status:** the files for phases 1 and 2 are written. Phases 3 and 4 are not started. Each phase is its own pull request. Checked against the live cluster on 30 December 2026.
 
 **The new cluster starts empty.** The owner decided not to back up data. A rebuild loses the llm-api database, Temporal's history, the agents' conversations and any work they didn't push, and monitoring history.
 
@@ -57,7 +57,7 @@ They stay separate, so a person looks at each result before the next. Those that
 
 Terraform is a poor fit for machines that already exist. Ansible can run again safely.
 
-- First, look at each node over SSH without changing it: boot settings, packages, disks, K3s options, and what `desktop-worker-01` needs for rootless Docker. **This plan hasn't checked that.**
+- Each node was read over SSH. What they need beyond K3s: memory limits switched on for the Raspberry Pis, sleep switched off for the desktop, and a network setting on the control plane, which has both cable and Wi-Fi. `desktop-worker-01` needs nothing extra for Docker.
 - Create `infra/nodes`: a playbook and an example inventory. The real inventory has private addresses, so git ignores it.
 - Pin K3s, with the bundled Traefik turned off.
 - Set these, which exist only on the cluster today:
@@ -70,9 +70,10 @@ Terraform is a poor fit for machines that already exist. Ansible can run again s
 | `desktop-worker-01` | `arch=amd64:NoSchedule` | |
 
 - Save K3s' own login on the owner's computer. The usual one goes through Rancher, which doesn't exist yet.
-- Replace the README's manual steps, and `infra/setup_reboot_cron.sh` if its daily restart is still wanted. Both contain private addresses, against this repo's rules. They stay in git history.
+- The first four Raspberry Pis restart together at 4am every night, which takes every site down for a few minutes. The example keeps that. Remove `restart_every_night` to stop it.
+- `nodes-apply` refuses a machine whose K3s it didn't install.
 
-**Done when** the playbook builds a working cluster on throwaway virtual machines, and a dry run on the live nodes shows only differences we expect.
+**Done when** the playbook builds a working cluster on throwaway machines, and a dry run on the live nodes shows only differences we expect.
 
 ### 3. Platform and apps (Kubernetes)
 

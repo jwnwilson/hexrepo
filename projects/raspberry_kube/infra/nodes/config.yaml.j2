@@ -1,0 +1,15 @@
+# Written by projects/raspberry_kube/infra/nodes. Changes here are lost.
+node-name: {{ inventory_hostname }}
+{% if k3s_role == 'server' %}
+# Our own Traefik is in infra/traefik
+disable: [traefik]
+{% else %}
+server: https://{{ control_plane.node_address | default(control_plane.ansible_host) }}:6443
+token: {{ control_plane.join_key.content | default('') | b64decode | trim }}
+{% endif %}
+{% if node_labels is defined %}
+node-label: {{ node_labels | to_json }}
+{% endif %}
+{% if node_taints is defined %}
+node-taint: {{ node_taints | to_json }}
+{% endif %}
