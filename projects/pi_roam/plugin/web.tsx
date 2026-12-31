@@ -1,27 +1,32 @@
-// Puts the task board into Pi Roam's page: an app, and its tile on Home.
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+// Puts the task board into Pi Roam's page. The coding app lists it in its sidebar and shows it beside that, because it
+// is a thing with a view. Its tile on Home opens the same place.
+import { defineFacet, idOf, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
-	type AppProps,
-	appView,
 	BuildIcon,
 	type Held,
-	homePath,
 	NotAvailable,
 	type RouteShape,
+	type ThingViewProps,
+	thingPage,
 	useAction,
 	useHeld,
+	useLinks,
 	useMessages,
+	useThings,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
-import { type Ask, newMemory } from "./board-page.js";
-import { BoardApp, TaskBoard } from "./contract.ts";
+import { type Address, type Ask, newMemory } from "./board-page.js";
+import { BoardKind, BoardView, TaskBoard } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
 
 type Place = { readonly task: string | null };
 const NOTHING = [] as const;
+const INFO = ["info"] as const;
 /** What the owner typed lasts as long as the page, so leaving the board and coming back changes nothing. */
 const memory = newMemory();
 
@@ -45,12 +50,10 @@ const COLUMNS: PixelGlyph = {
 };
 
 export default defineFacet((_host, self) => {
-	appView(self, {
-		id: BoardApp,
+	thingPage(self, BoardKind, {
 		title: messages.message("app"),
 		icon: BuildIcon,
-		component: Board,
-		route: boardRoute,
+		views: [{ id: BoardView, title: messages.message("app"), area: "main", component: Board, route: boardRoute }],
 	});
 	homePart(self, { slot: "tile", part: tasksPlugin.id("tile"), component: BoardTile });
 	self.contribute(Translations, messages.translations);
@@ -58,25 +61,49 @@ export default defineFacet((_host, self) => {
 
 /** Only for the owner: nobody else may hold the board. */
 export function BoardTile({ onTile }: HomeTileProps) {
-	const { t } = useMessages(messages);
-	const mayOpen = useHeld(TaskBoard, {}, NOTHING).kind === "ready";
-	const title = t("app");
+	const isOwner = useHeld(TaskBoard, {}, NOTHING).kind === "ready";
 	useLayoutEffect(() => {
-		onTile(mayOpen ? { title, glyph: COLUMNS, path: homePath([], BoardApp) } : null);
-	}, [onTile, mayOpen, title]);
+		if (!isOwner) onTile(null);
+	}, [onTile, isOwner]);
+	return isOwner ? <OwnersTile onTile={onTile} /> : null;
+}
+
+function OwnersTile({ onTile }: HomeTileProps) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
+	const boards = useThings(PI_WORKSPACE, { kind: BoardKind });
+	const workspace = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
+	const thing = boards.kind === "ready" && boards.rows[0] ? idOf(BoardKind, boards.rows[0]) : undefined;
+	const title = t("app");
+	const path =
+		workspace && thing ? links.href({ kind: "thing", workspace, thing }, { kind: "app", app: CodingApp }) : undefined;
+	useLayoutEffect(() => {
+		onTile(path === undefined ? null : { title, glyph: COLUMNS, path });
+	}, [onTile, title, path]);
 	return null;
 }
 
-function Board({ route }: AppProps<Place>) {
+function Board({ workspace, thing, route }: ThingViewProps<typeof BoardKind, readonly [], Place>) {
 	const hold = useHeld(TaskBoard, {}, NOTHING);
+	const links = useLinks();
+	const address = useCallback(
+		(task: string | null) =>
+			links.href({ kind: "thing", workspace, thing }, { kind: "piece", piece: boardRoute.format({ task }) }),
+		[links, workspace, thing],
+	);
 	if (hold.kind === "loading") return null;
 	if (hold.kind !== "ready") return <NotAvailable />;
-	return <OwnersBoard held={hold.held} task={route.value.task} />;
+	return <OwnersBoard held={hold.held} address={address} task={route.value.task} />;
 }
 
-type OwnersBoardProps = { readonly held: Held<typeof TaskBoard>; readonly task: string | null };
+type OwnersBoardProps = {
+	readonly held: Held<typeof TaskBoard>;
+	readonly address: Address;
+	readonly task: string | null;
+};
 
-function OwnersBoard({ held, task }: OwnersBoardProps) {
+function OwnersBoard({ held, address, task }: OwnersBoardProps) {
 	const { t } = useMessages(messages);
 	// Not `run`, because a refresh may be under way when the owner sends something
 	const { overlap } = useAction(held);
@@ -89,5 +116,5 @@ function OwnersBoard({ held, task }: OwnersBoardProps) {
 		},
 		[overlap, board, lost],
 	);
-	return <BoardPage ask={ask} task={task} memory={memory} />;
+	return <BoardPage ask={ask} address={address} task={task} memory={memory} />;
 }

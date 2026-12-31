@@ -4,6 +4,9 @@
 /** Resolves to what the task rules answer, or to a problem. It never throws. */
 export type Ask = (request: { readonly do: string }) => Promise<unknown>;
 
+/** The address of a task, or of the board for null. */
+export type Address = (task: string | null) => string;
+
 /** What was typed, and the last list. Only the page looks inside. */
 export type Memory = { readonly tasks: Map<string, unknown> };
 export function newMemory(): Memory;
@@ -14,7 +17,7 @@ export type Page = {
 	readonly task: string | null;
 	readonly memory: Memory;
 	readonly ask: Ask;
-	address(task: string | null): string;
+	readonly address: Address;
 	navigate(address: string): void;
 };
 /** Shows the page, and returns how to close it. */
