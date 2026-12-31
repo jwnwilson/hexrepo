@@ -14,6 +14,7 @@ from notion_station.calls import Busy, Full, NotFound, ServiceError, call
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
 SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 CONVERSATIONS = "/api/conversations"
+RENAME_TIMEOUT = 5  # Seconds. It must not hold up the work
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,9 @@ class OpenHandsAgent:
         self._call("POST", f"{CONVERSATIONS}/{conversation_id}/interrupt")
 
     def rename(self, conversation_id: str, title: str) -> None:
-        self._call("PATCH", f"{CONVERSATIONS}/{conversation_id}", json={"title": title})
+        # OpenHands may wait until the agent's current step is done
+        path = f"{CONVERSATIONS}/{conversation_id}"
+        self._call("PATCH", path, json={"title": title}, timeout=RENAME_TIMEOUT)
 
     def last_message(self, conversation_id: str) -> str:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"

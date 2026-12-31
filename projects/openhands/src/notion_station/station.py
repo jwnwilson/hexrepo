@@ -26,6 +26,7 @@ from notion_station.rules import (
 from notion_station.state import Record, State, Store, digest
 
 logger = logging.getLogger(__name__)
+KEEP_NAMES = 500  # Also of tasks that left the board, because they can come back
 
 
 @dataclass(frozen=True)
@@ -62,8 +63,9 @@ class Station:
         """Only when a task's ID or title changed, so that the owner can choose
         another name in the tool."""
         state = self.store.load()
-        wanted = {task.conversation_id: task.name for task in tasks}
-        names = {key: name for key, name in state.names.items() if key in wanted}
+        # The oldest task wins, because a copy in Notion can have the same link
+        wanted = {task.conversation_id: task.name for task in reversed(tasks)}
+        names = state.names
         for conversation, name in wanted.items():
             if conversation is None or names.get(conversation) == name:
                 continue
@@ -76,7 +78,8 @@ class Station:
                 continue  # The next pass tries again
             names = {**names, conversation: name}
         if names != state.names:
-            self.store.save(replace(state, names=names))
+            kept = dict(list(names.items())[-KEEP_NAMES:])
+            self.store.save(replace(state, names=kept))
 
     # Tasks waiting for the owner
 

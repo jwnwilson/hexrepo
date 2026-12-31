@@ -127,3 +127,25 @@ def test_one_that_fails_does_not_stop_the_others(
     named.run()
 
     assert world.names_given[-1] == ("p2", "Task p2")
+
+
+def test_keeps_the_owners_name_when_a_task_comes_back(
+    world: World, named: Service
+) -> None:
+    task = world.tasks_by_id.pop("p1")  # Such as to the backlog, or another view
+    named.run()
+    world.tasks_by_id["p1"] = task
+
+    named.run()
+
+    assert len(world.names_given) == 1
+
+
+def test_a_copy_of_a_task_does_not_rename_its_conversation(
+    world: World, named: Service
+) -> None:
+    world.add("p3", Status.BLOCKED, conversation_id="c", task_id="HEX-3")
+
+    named.run()
+
+    assert world.names_given == [("c", "HEX-1 - Task p1")]
