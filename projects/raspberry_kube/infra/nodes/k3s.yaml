@@ -49,3 +49,9 @@
     name: "{{ k3s_service }}"
     state: restarted
   when: settings is changed and install is skipped and not ansible_check_mode
+
+# An install can also be cut short after that, before K3s has started. This waits until
+# it has, and does nothing if it already runs
+- name: Make sure K3s has started
+  ansible.builtin.command: "timeout {{ k3s_install_limit }} systemctl start {{ k3s_service }}"
+  changed_when: false
