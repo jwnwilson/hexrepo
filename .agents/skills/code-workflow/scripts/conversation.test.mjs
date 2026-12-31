@@ -19,12 +19,13 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(folder, { recursive: true }));
 
-function save(id, session, work) {
+function save(id, session, work, status = "idle") {
   const saved = path.join(folder, "all", id);
   mkdirSync(saved, { recursive: true });
   mkdirSync(path.join(folder, work, "repo"), { recursive: true });
-  writeFileSync(path.join(saved, "base_state.json"), JSON.stringify({ id, agent_state: { acp_session_id: session } }));
-  writeFileSync(path.join(saved, "meta.json"), JSON.stringify({ workspace: { working_dir: path.join(folder, work) } }));
+  const state = { id, execution_status: status, agent_state: { acp_session_id: session } };
+  writeFileSync(path.join(saved, "base_state.json"), JSON.stringify(state));
+  writeFileSync(path.join(saved, "meta.json"), JSON.stringify({ workspace: { working_dir: `${path.join(folder, work)}/` } }));
 }
 
 const run = (cwd = "work") =>
@@ -48,6 +49,20 @@ test("prints no link rather than one that may be wrong", async () => {
   assert.notEqual(code, 0);
   assert.equal(stdout, "");
   assert.match(stderr, /2 conversations/);
+});
+
+test("tells a branched conversation, which keeps the session, from its original by which one is running", async () => {
+  env.CLAUDE_CODE_SESSION_ID = "session-c";
+  save("id-d", "session-c", "other", "running");
+  assert.equal((await run()).stdout, `${HOST}/id-d`);
+  save("id-c", "session-c", "other", "running");
+  assert.equal((await run()).stdout, "");
+});
+
+test("doesn't guess by folder when its own record may be the one it can't read", async () => {
+  writeFileSync(path.join(folder, "all/id-a/base_state.json"), "{");
+  env.CLAUDE_CODE_SESSION_ID = "session-a";
+  assert.equal((await run()).stdout, "");
 });
 
 test("skips a conversation it can't read", async () => {

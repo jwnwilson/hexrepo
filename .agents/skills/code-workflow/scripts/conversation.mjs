@@ -19,23 +19,33 @@ const read = (...parts) => JSON.parse(readFileSync(path.join(FOLDER, ...parts), 
 
 function load(name) {
   try {
-    const { id, agent_state: agent } = read(name, "base_state.json");
-    return [{ id, session: agent?.acp_session_id, folder: read(name, "meta.json").workspace?.working_dir }];
+    const { id, execution_status: status, agent_state: agent } = read(name, "base_state.json");
+    const folder = read(name, "meta.json").workspace?.working_dir;
+    return { id, isRunning: status === "running", session: agent?.acp_session_id, folder };
   } catch (error) {
-    console.error(`Skipped ${name}: ${error.message}`);
-    return [];
+    console.error(`Can't read ${name}: ${error.message}`);
+    return undefined;
   }
 }
 
-const isInside = (folder) => folder && `${process.cwd()}/`.startsWith(`${folder}/`);
+const isInside = (folder) => folder && `${process.cwd()}/`.startsWith(`${path.resolve(folder)}/`);
+
+// A wrong link is worse than none, so this returns every one that it may be
+function candidates(records) {
+  const readable = records.filter(Boolean);
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  const mine = readable.filter((record) => session && record.session === session);
+  // "Branch from here" copies the session's ID to the new conversation
+  const active = mine.filter(({ isRunning }) => isRunning);
+  if (mine.length) return active.length === 1 ? active : mine;
+  // Ours may be the one that can't be read, and another could use this folder
+  if (readable.length < records.length) return [];
+  return readable.filter(({ folder }) => isInside(folder));
+}
 
 if (!process.env.SANDBOX_URLS || !existsSync(FOLDER)) {
   fail("Only OpenHands on the home cluster has these conversations.", NOT_OPENHANDS);
 }
-const all = readdirSync(FOLDER).flatMap(load);
-const session = process.env.CLAUDE_CODE_SESSION_ID;
-const mine = all.find((conversation) => session && conversation.session === session);
-// A folder can have several conversations, and a wrong link is worse than none
-const here = mine ? [mine] : all.filter(({ folder }) => isInside(folder));
-if (here.length !== 1) fail(`Found ${here.length} conversations for this folder, so I can't tell which one this is.`);
-console.log(`${ADDRESS}/${here[0].id}`);
+const found = candidates(readdirSync(FOLDER).map(load));
+if (found.length !== 1) fail(`${found.length} conversations match, so I can't tell which one this is.`);
+console.log(`${ADDRESS}/${found[0].id}`);

@@ -20,7 +20,7 @@ Do the five steps in order. Fix what you find without asking, unless the fix cha
 
 | You are in | Link |
 |---|---|
-| OpenHands | `node .agents/skills/code-workflow/scripts/conversation.mjs` prints it |
+| OpenHands, whichever agent runs in it | `node .agents/skills/code-workflow/scripts/conversation.mjs` prints it |
 | Pi Roam | `https://roam.jwnwilson.co.uk/at/w/<session>?app=pi.coding.app`. Your instructions say "You are in session `<session>`" |
 | Claude Code's desktop app | The `link` that the `get_session` tool of `ccd_session_mgmt` gives for `self`. Put it in backticks, because GitHub removes `claude://` links: the owner pastes it into a browser |
 | Claude Code on the web | The `https://claude.ai/code/...` address of this session |
@@ -132,14 +132,14 @@ No screen? Save the real request and response, or the command and its output, be
 
 ### Start a sandbox
 
-The owner tries the change here before merging. **Every change to something that runs in a browser or answers requests gets an address to try**, including pages inside OpenHands and Pi Roam, such as the task board. Which address depends on where you are:
+The owner tries the change here before merging. **Every change to something that runs in a browser or answers requests gets an address to try**, including pages inside OpenHands and Pi Roam, such as the task board.
+
+A change with nothing to open has no address: documentation, CI, Terraform, manifests or a command. Give the command that shows it working instead, or for CI, the link to its run. For anything else:
 
 - **`SANDBOX_URLS` is set** (OpenHands on the home cluster): start a sandbox as below. Its address needs the owner's login.
-- **It isn't set:** there is no hosting. Leave the app running, and give its `http://localhost:<port>` address, which computer it works on, and the commands that start it again from the branch. In Pi Roam the owner can't reach that address, so give only the commands.
+- **It isn't set:** there is no hosting. Leave the app running with the settings that show the change, and give its `http://localhost:<port>` address, which computer it works on, and the commands that start it again. Begin them with `git worktree add --detach <new folder> origin/<branch>`, because your own worktree may still have the branch. In Pi Roam the owner can't reach that address, so give only the commands.
 
-**If the app needs Notion, a login or another live service, give it made-up data instead of skipping the sandbox.** What you ran for the pictures is what the owner can try: serve that page and its made-up answers from one small server, and pass its port as `--api`. Never use real data or keys for it.
-
-Only a change with nothing to open has no address: documentation, CI, Terraform, manifests or a command. Give the command that shows it working instead.
+**If the app needs Notion or another live service, give it made-up data instead of skipping the sandbox.** What you ran for the pictures is what the owner can try: serve that page and its made-up answers from one small server, and pass its port as `--api`, without `--dir`. Never use real data or keys for it.
 
 Build the frontend so that it calls its own address, then start it. For `aipet_fe`:
 
@@ -153,11 +153,11 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 - For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them. Then give the owner an account, because signing up needs an email that is never sent. See below.
 - You can't open the address yourself: the network rules block it, and it needs the owner's login. Open the port that the script prints instead, such as `http://localhost:8101`, and use the change there.
 - Run it again after every push that changes the app. The address stays the same.
-- There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
+- There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends, their databases and made-up servers don't come back, so tell the owner to ask you for a restart if the address says the backend has stopped.
 
 If it fails, put the error in the pull request, and the commands to start the app. Never use a public tunnel instead.
 
-**Test account.** All sandboxes share one, saved outside the repo. After migrating `aipet_be`, add it to the new database, from that project's folder:
+**Test account.** On the owner's computer, give the command that creates a local account instead. All sandboxes share one, saved outside the repo. After migrating `aipet_be`, add it to the new database, from that project's folder:
 
 ```bash
 F=$SANDBOX_STATE/test-login
@@ -193,7 +193,7 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 <the link to the conversation that made this, and which tool it opens in. If another conversation continues the work, keep this one and add yours>
 
 ## Try it
-<the sandbox's address, or the localhost one and the commands that start it. Then what to click or call there, and the command that shows the test account if the app has its own login> or "Nothing to open: <what kind of change it is, and the command that shows it working>"
+<the sandbox's address, or the localhost one and the commands that start it. Then what to click or call there, and how to get the test account if the app has its own login> or "Nothing to open: <what kind of change it is, and the command that shows it working>"
 
 ## See it
 <demo.gif>
