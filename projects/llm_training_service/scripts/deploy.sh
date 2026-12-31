@@ -12,6 +12,7 @@ VERSION="${2:?Usage: deploy.sh <registry> <version> [--render]}"
 secret_version() {
   kubectl get secret "$1" -o jsonpath='{.metadata.resourceVersion}'
 }
+ui_secret="$(secret_version temporal-ui-auth)"
 secrets="$(secret_version llm-api-secrets)-$(secret_version llm-api-db-secret)"
 
 render() {
@@ -21,6 +22,7 @@ render() {
     -e "s|<ECR_EXPORT_IMAGE>|$REGISTRY/llm-api-export:$VERSION|g" \
     -e "s|<ECR_RUNPOD_IMAGE>|public.ecr.aws/s9x4e5x1/llm-api-runpod:$VERSION|g" \
     -e "s|<TEMPORAL_UI_IMAGE>|$REGISTRY/llm-api-temporal-ui:latest|g" \
+    -e "s|<UI_SECRET_VERSION>|$ui_secret|g" \
     -e "s|<SECRET_VERSION>|$secrets|g" "$1"
 }
 
@@ -35,6 +37,15 @@ if [[ "${3:-}" == --render ]]; then
     render "$file"
   done
   exit
+fi
+
+# A new cluster can't download private images until this job has run, and by itself
+# it only runs every six hours
+if [[ -z $(kubectl get secret ecr-credentials --ignore-not-found -o name) ]]; then
+  kubectl apply -f llm-api/ecr-cred-refresh.yaml
+  kubectl delete job ecr-cred-first --ignore-not-found
+  kubectl create job ecr-cred-first --from=cronjob/ecr-cred-refresh
+  kubectl wait job/ecr-cred-first --for=condition=Complete --timeout=5m
 fi
 
 # The database first: the app's migrations need it when they start

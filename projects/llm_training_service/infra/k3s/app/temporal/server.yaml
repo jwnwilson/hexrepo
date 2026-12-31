@@ -131,6 +131,8 @@ spec:
     metadata:
       labels:
         app: temporal-ui
+      annotations:
+        secret-version: "<UI_SECRET_VERSION>" # Restarts it when its login changes
     spec:
       enableServiceLinks: false
       imagePullSecrets:

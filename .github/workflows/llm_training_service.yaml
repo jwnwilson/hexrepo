@@ -6,6 +6,11 @@ on:
   # Deploys main even if nothing changed, for example to use a new GitHub secret.
   # Still waits for approval. On any other branch it only runs the tests.
   workflow_dispatch:
+    inputs:
+      skip_training:
+        description: Don't train on rented GPUs at the end
+        type: boolean
+        default: false
   push:
     branches: [ main ]
     paths: &paths
@@ -101,7 +106,7 @@ jobs:
       run: |
         mkdir -p ~/.kube
         (umask 077 && base64 -d <<< "$KUBE_CONFIG" > ~/.kube/config)
-        kubectl get deployment llm-api temporal-worker
+        kubectl auth can-i create deployments
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
@@ -157,7 +162,13 @@ jobs:
         LLM_POSTGRES_PASSWORD: ${{ secrets.LLM_POSTGRES_PASSWORD }}
         LLM_POSTGRES_DB: ${{ secrets.LLM_POSTGRES_DB }}
         LLM_DATABASE_URL: ${{ secrets.LLM_DATABASE_URL }}
+        TEMPORAL_UI_PROVIDER_URL: ${{ secrets.TEMPORAL_UI_PROVIDER_URL }}
+        TEMPORAL_UI_CLIENT_ID: ${{ secrets.TEMPORAL_UI_CLIENT_ID }}
+        TEMPORAL_UI_CLIENT_SECRET: ${{ secrets.TEMPORAL_UI_CLIENT_SECRET }}
+        TEMPORAL_UI_CALLBACK_URL: ${{ secrets.TEMPORAL_UI_CALLBACK_URL }}
       run: |
+        ../raspberry_kube/scripts/app-secret.sh to-cluster temporal-ui-auth TEMPORAL_UI \
+          provider-url client-id client-secret callback-url
         ../raspberry_kube/scripts/app-secret.sh to-cluster llm-api-secrets LLM \
           aws-s3-bucket aws-access-key-id aws-secret-access-key \
           kaggle-username kaggle-key kaggle-aws-access-key-id kaggle-aws-secret-access-key \
@@ -168,6 +179,7 @@ jobs:
     - name: Deploy
       run: scripts/deploy.sh "$REGISTRY" "$GITHUB_SHA"
     - name: Train and use a small model on each backend
+      if: ${{ !inputs.skip_training }}
       env:
         API_URL: https://llm-api.jwnwilson.co.uk
         AUTH0_DOMAIN: ${{ secrets.LLM_AUTH0_DOMAIN }}

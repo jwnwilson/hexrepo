@@ -91,7 +91,9 @@ jobs:
       run: |
         mkdir -p ~/.kube
         (umask 077 && base64 -d <<< "$KUBE_CONFIG" > ~/.kube/config)
-        kubectl get deployment aipet-server
+        kubectl auth can-i create deployments
+        # llm_training_service's deploy creates the login for private images
+        kubectl get secret ecr-credentials > /dev/null || { echo "::error::Deploy llm_training_service first."; exit 1; }
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
