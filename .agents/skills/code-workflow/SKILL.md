@@ -31,7 +31,17 @@ Run the tests again. Each project still needs its minimum coverage.
 
 ## 3. Review your own diff
 
-Read `git diff origin/main...HEAD` from top to bottom as if someone else wrote it. If your tool can start a fresh reviewer, use one: it hasn't seen your reasons.
+Read `git diff origin/main...HEAD` from top to bottom as if someone else wrote it, and check a to c below. Then, unless the diff changes only documentation, **have one fresh agent try to break it**, because it hasn't seen your reasons. This is the owner's own request for an agent, on every code change, even a small one:
+
+- **Claude Code:** the `Agent` tool, with `subagent_type: "general-purpose"`.
+- **Pi Roam**, in code mode: `await tools.pi__subagents__tools__spawn({ name: "reviewer", task, context: "fresh", wait: true })`. Its answer is in `text`.
+- **Neither works:** do the same task yourself, and say so in the pull request.
+
+Give it this task, with the gaps filled in, and wait for its answer:
+
+> Break the change in `git diff origin/main...HEAD`, in `<folder>`. It should <what the owner asked for>. Read AGENTS.md first, and keep its rules. Look past the diff too: who calls this, and every setup and first run that the README describes. Prove each finding by running the real code, with stand-ins for anything live. Work in a temporary copy, and don't change this folder, push or post anything. For each finding, give the command, its output, and what it should have done. Leave out what you didn't run, and matters of style. Finding nothing is a fine answer.
+
+Run each finding's command yourself. Drop the ones that don't fail, and rate the rest in b.
 
 **a. Architecture.** Check the diff against `hexrepo-architecture`: right folder, right layer (rules in `domain`, nothing there that reaches a network, file or setting), no duplicate of a library, version raised for a changed library, CI lists updated for a new project.
 
@@ -40,7 +50,7 @@ Read `git diff origin/main...HEAD` from top to bottom as if someone else wrote i
 | Rating | Means | Do |
 |---|---|---|
 | High | Lost or exposed data, broken login, an outage, a migration that can't be undone | Fix now, with a test |
-| Medium | Wrong result in a realistic case, an unhandled failure, a breaking API change | Fix now, with a test |
+| Medium | Wrong result in a realistic case, a documented setup that stops working, an unhandled failure, a breaking API change | Fix now, with a test |
 | Low | Unlikely and harmless, or a matter of style | Mention it in the pull request |
 
 Always consider: input checks, who may call it, secrets in code or logs, old clients, retries and running twice, and undoing the deploy. If the diff changes a secret or setting, check that whatever is already running picks it up: most services read them only when they start, so the deploy must restart them, including when it is run again after failing halfway.
@@ -177,6 +187,7 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 - Tests: <command and result>. Removed or merged: <which, and why>
 - Ran locally: <what you did and saw, including the failure case>
 - Architecture: <anything moved or changed to fit>
+- Fresh reviewer: <each finding that held, with its command and output> or "Found nothing", "Documentation only" or "No tool for it"
 - Risks fixed: <High and Medium ones>. Left: <Low ones>
 - Database: <queries counted, plan, indexes, migration> or "Not touched"
 
