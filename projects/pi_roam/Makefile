@@ -28,9 +28,10 @@ lint: plugin-tools
 	uv run --frozen ruff check .
 	uv run --frozen ruff format --check .
 	uv run --frozen mypy tests
-	cd sandbox && uv run --frozen ruff check .
-	cd sandbox && uv run --frozen ruff format --check .
+	cd sandbox && uv run --frozen ruff check . bin/open-pr
+	cd sandbox && uv run --frozen ruff format --check . bin/open-pr
 	cd sandbox && uv run --frozen mypy src tests
+	cd sandbox && uv run --frozen mypy bin/open-pr
 	shellcheck scripts/*.sh image/notion-tasks
 	cd plugin && npm run check
 

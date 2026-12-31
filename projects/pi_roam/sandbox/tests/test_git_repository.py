@@ -4,12 +4,12 @@ import base64
 import os
 import shutil
 import signal
-import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from git_commands import commit, git
 
 from sandbox_github.adaptor import git_repository
 from sandbox_github.adaptor.git_repository import GitRepository
@@ -18,35 +18,6 @@ from sandbox_github.domain.models import Refused
 TOKEN = "made-up-token"
 ENCODED = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
 BRANCH = "friends/login-fix"
-
-
-@pytest.fixture(autouse=True)
-def own_git_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never this computer's settings, and an identity to commit with."""
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    for role in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
-        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@invalid")
-
-
-def git(folder: Path, *arguments: str, input: str | None = None) -> str:
-    done = subprocess.run(
-        ["git", *arguments],
-        cwd=folder,
-        input=input,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return done.stdout.strip()
-
-
-def commit(folder: Path, name: str) -> str:
-    (folder / name).write_text(name)
-    git(folder, "add", name)
-    git(folder, "commit", "-qm", name)
-    return git(folder, "rev-parse", "HEAD")
 
 
 def script(path: Path, body: str) -> Path:

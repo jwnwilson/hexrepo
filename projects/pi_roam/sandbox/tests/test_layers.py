@@ -36,8 +36,7 @@ def imports(file: Path) -> Iterator[str]:
 def test_every_file_is_in_a_layer() -> None:
     folders = {file.parent.name for file in SOURCE.rglob("*.py")} - {SOURCE.name}
 
-    # The interactor comes with the service that starts all this
-    assert {"domain", "adaptor"} <= folders <= {"domain", "adaptor", "interactor"}
+    assert folders == {"domain", "adaptor", "interactor"}
     assert [file.name for file in SOURCE.glob("*.py")] == ["__init__.py"]
 
 

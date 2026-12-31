@@ -62,7 +62,7 @@ def check_publish(request: PublishRequest) -> PublishRequest:
     title = _check_title(request.title)
     name = _check_name(request.requested_by)
     if branch.startswith(FRIENDS) and not name:
-        raise Refused("Say who asked for this work: requested_by is empty.")
+        raise Refused("Say who asked for this work, with --for <person>.")
     if len(request.body) > MAX_BODY:
         raise Refused(f"The description is over {MAX_BODY} characters. Shorten it.")
     return replace(request, title=title, requested_by=name)
