@@ -26,6 +26,17 @@ post its address in the session. Hexrepo's `code-workflow` skill has the command
 under "To show your work while you do it". There is one address here, so a new
 preview replaces the last.
 
+A project with a Docker Compose file needs no changes. From its folder, with the
+port that its web app has in the Compose file:
+
+```bash
+docker compose pull --ignore-buildable && docker compose build   # first, because a preview has two minutes to start
+node <hexrepo>/.agents/skills/code-workflow/scripts/sandbox.mjs start "$(git branch --show-current)" \
+  --live "docker compose up" --port 3000
+```
+
+Save a file, and the app reloads if its Compose file mounts the source code.
+
 ## Where files go
 
 Files stay when the sandbox restarts. After a session is archived, the sandbox is
