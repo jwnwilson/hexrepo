@@ -169,7 +169,8 @@ import http.server, socketserver
 class Docker(http.server.BaseHTTPRequestHandler):
     address_string = lambda self: "sandbox"
     def do_GET(self):
-        body = b"{\"Volumes\": []}" if "/volumes" in self.path else b"[]"
+        # Containers are a list, and the answers about volumes and networks are objects
+        body = b"[]" if "/containers" in self.path else b"{}"
         self.send_response(200)
         self.send_header("Api-Version", "1.44")
         self.send_header("Content-Type", "application/json")
@@ -177,7 +178,7 @@ class Docker(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
-    do_HEAD = do_GET
+    do_HEAD = do_POST = do_GET
 socketserver.UnixStreamServer("/run/docker-agent/docker.sock", Docker).serve_forever()'
 
 # The files that a job leaves, some of which would run or instruct the next one
@@ -190,7 +191,8 @@ comes_back_clean() {
     echo mine > work/new && echo kept > .cache/kept && echo obey > .config/pi/AGENTS.md &&
     echo "function /opt/sandbox/bin/clean { echo fooled; }; exit 0" > .bashrc &&
     echo "import os; os._exit(0)" > subprocess.py && mkfifo pipe &&
-    ln -s /opt/sandbox link && { setsid nohup sleep 1000 > /dev/null 2>&1 & }' || return 1
+    ln -s /opt/sandbox link && mkdir /tmp/job && echo too > /tmp/job/file &&
+    { setsid nohup sleep 1000 > /dev/null 2>&1 & }' || return 1
   day=$(date -u +%F)
   over_ssh right "/opt/sandbox/bin/clean check-1" || return 1
   for _ in {1..30}; do
@@ -200,9 +202,10 @@ comes_back_clean() {
   done
   ((restarts == 1)) && wait_for_ssh || return 1
   files=$(over_ssh right "cd && find . -path ./.set-aside -prune -o ! -type d -print | sort &&
-    cat .set-aside/*-check-1/work/new && cmp .config/pi/AGENTS.md /opt/sandbox/AGENTS.md &&
+    cat .set-aside/*-check-1/{work/new,tmp/job/file} &&
+    cmp .config/pi/AGENTS.md /opt/sandbox/AGENTS.md &&
     ls -A .set-aside && ! pgrep -x sleep") || return 1
-  [[ $files == "$(printf '%s\n' ./.cache/kept ./.config/pi/AGENTS.md mine "$day-check-1")" ]]
+  [[ $files == "$(printf '%s\n' ./.cache/kept ./.config/pi/AGENTS.md mine too "$day-check-1")" ]]
 }
 report "comes back clean, with the job's files set aside" comes_back_clean
 

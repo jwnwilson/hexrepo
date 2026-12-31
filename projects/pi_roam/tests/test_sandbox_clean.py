@@ -7,6 +7,7 @@ scripts/check-image.sh runs it for real, in a container.
 
 import importlib.util
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -36,6 +37,7 @@ case "$1 $2" in
   "volume ls") cat volumes ;;
   "rm "*) : > containers ;;
   "volume rm") : > volumes ;;
+  "network prune") ;;
   "run "*)
     [[ ! -e offline ]] || { echo "Unable to pull" >&2; exit 125; }
     while [[ "$1" != alpine:*@sha256:* ]]; do shift; done
@@ -70,10 +72,15 @@ class Job:
     server: subprocess.Popen[bytes]
     programs: list[subprocess.Popen[bytes]] = field(default_factory=list)
     restarts: list[subprocess.Popen[bytes]] = field(default_factory=list)
+    open_files: set[Path] = field(default_factory=set)
 
     @property
     def home(self) -> Path:
         return self.root / "home"
+
+    @property
+    def tmp(self) -> Path:
+        return self.root / "tmp"
 
     @property
     def shelf(self) -> Path:
@@ -83,9 +90,11 @@ class Job:
     def sandbox(self) -> Any:
         return self.script.Sandbox(
             home=self.home,
+            tmp=self.tmp,
             docker=(str(self.root / "docker/docker"),),
             server=self.server.pid,
             find_programs=lambda: [p.pid for p in self.programs if p.poll() is None],
+            find_open=lambda: self.open_files,
             today=TODAY,
             grace_seconds=0.3,
             answer_seconds=ANSWER_SECONDS,
@@ -110,6 +119,7 @@ class Job:
 @pytest.fixture
 def job(script: ModuleType, tmp_path: Path) -> Iterator[Job]:
     (tmp_path / "home").mkdir()
+    (tmp_path / "tmp").mkdir()
     (tmp_path / "docker").mkdir()
     docker = tmp_path / "docker/docker"
     docker.write_text(DOCKER)
@@ -276,7 +286,7 @@ def test_refuses_to_run_outside_a_sandbox(script: ModuleType, first: str) -> Non
         script.find_server(processes)
 
 
-def test_removes_containers_and_volumes_but_no_images(job: Job) -> None:
+def test_removes_containers_volumes_and_networks_but_no_images(job: Job) -> None:
     job.set_docker("containers", "c1\nc2\n")
     job.set_docker("volumes", "v1\n")
 
@@ -285,7 +295,13 @@ def test_removes_containers_and_volumes_but_no_images(job: Job) -> None:
     changes = [
         call for call in job.docker_calls() if not call.startswith(("ps", "volume ls"))
     ]
-    assert changes == ["rm --force --volumes c1 c2", "volume rm --force v1"]
+    networks = "network prune --force"  # Fails for none, so it runs in each round
+    assert changes == [
+        "rm --force --volumes c1 c2",
+        "volume rm --force v1",
+        networks,
+        networks,
+    ]
 
 
 def test_changes_nothing_if_docker_cant_be_asked(job: Job) -> None:
@@ -460,6 +476,103 @@ def test_follows_no_links(job: Job) -> None:
     folder = job.shelf / "2027-03-20-fix-login"
     assert sorted(files_in(folder).values()) == [f"-> {outside}"] * len(names)
     assert os.listdir(job.home) == [".set-aside"]
+
+
+def test_copies_temporary_files_aside_and_then_deletes_them(job: Job) -> None:
+    outside = job.root / "outside"
+    outside.mkdir()
+    (outside / "theirs").write_text("untouched")
+    job.write("tmp/work", "from ~/tmp")
+    (job.tmp / "locked/.hidden").mkdir(parents=True)
+    (job.tmp / "locked/.hidden/work").write_text("from /tmp")
+    (job.tmp / "locked/.hidden/work").chmod(0)
+    (job.tmp / "locked").chmod(0o555)
+    (job.tmp / "link").symlink_to(outside)
+    os.mkfifo(job.tmp / "pipe")
+    (job.tmp / "servers").write_text("open")
+    job.open_files.add(job.tmp / "servers")
+
+    job.clean()
+
+    assert files_in(job.tmp) == {"servers": "open"}
+    assert files_in(outside) == {"theirs": "untouched"}
+    folder = job.shelf / "2027-03-20-fix-login"
+    (folder / "tmp-2/locked").chmod(0o755)
+    assert files_in(folder) == {
+        "tmp/work": "from ~/tmp",
+        "tmp-2/locked/.hidden/work": "from /tmp",
+        "tmp-2/link": f"-> {outside}",
+    }
+    assert not os.path.lexists(folder / "tmp-2/pipe")
+
+
+@pytest.mark.parametrize("ending", ["fails", "is killed"])
+def test_a_copy_that_stops_halfway_deletes_nothing(
+    job: Job, ending: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = set_aside_before(job, 8)
+    files = {name: f"text of {name}" for name in ("a", "b", "c")}
+    for name, text in files.items():
+        (job.tmp / name).write_text(text)
+    copy = shutil.copy2
+
+    def stops(source: Path, target: Path, **options: Any) -> None:
+        if source.name != "b":
+            copy(source, target, **options)
+            return
+        target.write_text("text")
+        if ending == "is killed":
+            os.kill(os.getpid(), signal.SIGKILL)
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(job.script.shutil, "copy2", stops)
+        if ending == "fails":
+            with pytest.raises(OSError, match="No space left"):
+                job.clean()
+        elif (child := os.fork()) == 0:
+            try:
+                job.clean()
+            finally:
+                os._exit(1)
+        else:
+            assert os.waitpid(child, 0)[1] == signal.SIGKILL
+
+    assert files_in(job.tmp) == files
+    assert is_running(job.server)
+    assert not old.exists()  # It could be what fills the disk
+    # What was half copied is gone, or says so
+    left = {path.split("/")[1] for path in files_in(job.shelf)}
+    assert left == (set() if ending == "fails" else {"tmp.partial"})
+
+    job.clean()
+
+    assert files_in(job.tmp) == {}
+    (whole,) = job.shelf.glob("*/tmp")
+    assert files_in(whole) == files
+
+
+def test_never_deletes_a_temporary_file_that_came_after_the_copy(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Somebody can come in while it copies
+    (job.tmp / "work").write_text("old")
+    late = iter(["newer"])
+
+    def arrives() -> None:
+        for text in late:
+            (job.tmp / "work").write_text(text)
+            (job.tmp / "new").write_text(text)
+
+    monkeypatch.setattr(job.script.os, "sync", arrives)
+
+    job.clean()
+
+    assert files_in(job.shelf) == {
+        "2027-03-20-fix-login/tmp/work": "old",
+        "2027-03-20-fix-login-2/tmp/work": "newer",
+        "2027-03-20-fix-login-2/tmp/new": "newer",
+    }
 
 
 @pytest.mark.parametrize("name", ["", "../x", "a/b", "A", "x\n", "a" * 61, None])
