@@ -120,16 +120,17 @@ See what a deploy would change on the cluster, without changing it:
 scripts/deploy.sh <registry> <version> --render | kubectl diff -f -
 ```
 
-[infra/k3s/cluster](infra/k3s/cluster) and [infra/k3s/nginx](infra/k3s/nginx) are never deployed. They are for rebuilding the cluster by hand. Applying the nginx Service to a working cluster makes Rancher recreate it, and every site depends on it.
+**On a new cluster,** choose **Run workflow** under **Actions**. Tick **Don't train on rented GPUs at the end** to only install it. The first deploy also creates the login for private images, so `aipet` can only be deployed after it.
 
 The deploy needs these in GitHub's `production` environment, and stops if one is blank:
 
 - `KUBE_CONFIG`: a kubeconfig for the cluster, in base64. It stops working when its Rancher token expires.
-- `LLM_*`: one for each key of the cluster's `llm-api-secrets` and `llm-api-db-secret`. To copy them from the cluster without showing them, from the root of the repo:
+- `LLM_*`: one for each key of the cluster's `llm-api-secrets` and `llm-api-db-secret`. `TEMPORAL_UI_*` is the same for `temporal-ui-auth`, the login of Temporal's page. To copy them from the cluster without showing them, from the root of the repo:
 
 ```bash
 projects/raspberry_kube/scripts/app-secret.sh to-github llm-api-secrets LLM
 projects/raspberry_kube/scripts/app-secret.sh to-github llm-api-db-secret LLM
+projects/raspberry_kube/scripts/app-secret.sh to-github temporal-ui-auth TEMPORAL_UI
 ```
 
 After changing one on GitHub, start the deploy by hand to use it. The database keeps the password it was created with, so changing `LLM_POSTGRES_PASSWORD` and `LLM_DATABASE_URL` alone locks the app out.

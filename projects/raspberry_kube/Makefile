@@ -54,6 +54,16 @@ temporal-status:
 tunnel-check:
 	./scripts/check-frp.sh
 
+.PHONY: secrets-check apps-apply
+## List the secrets that a rebuild needs and can't find. Never shows a value
+secrets-check:
+	@./scripts/check-secrets.sh
+
+## Install OpenHands and Pi Roam on the new cluster. Asks first
+apps-apply:
+	@read -p "This installs OpenHands and Pi Roam on the new cluster. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
+	@CLUSTER_LOGIN="$(NEW_CLUSTER)" ./scripts/deploy-apps.sh
+
 ## Save the clipboard as a secret: make secret NAME=DIGITALOCEAN_TOKEN
 secret:
 	@[ -e .env.edge ] || (umask 077 && cp .env.edge.example .env.edge)

@@ -142,6 +142,31 @@ spec:
 
 `make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make tf-test` tests these files and the server's, and needs no accounts.
 
+## Rebuild the apps
+
+On a new cluster, once its platform, tunnel and DNS work:
+
+1. See which secrets are missing. Do this **before** you erase anything, because some exist only in the running cluster or on your computer:
+
+   ```bash
+   make secrets-check
+   ```
+
+2. Install OpenHands and Pi Roam, and give their agents [access](#let-the-agents-use-the-cluster). It refuses a cluster that `make platform-apply` didn't set up:
+
+   ```bash
+   make apps-apply
+   ```
+
+3. In Rancher, download the new cluster's KubeConfig, and check that its address is `https://rancher.jwnwilson.co.uk`. Save it on GitHub, or the deploys still go to the old cluster:
+
+   ```bash
+   base64 -i ~/Downloads/local.yaml | gh secret set KUBE_CONFIG --env production
+   ```
+
+4. On GitHub, under **Actions**, run the workflow of `llm_training_service` on `main`. When it has finished, run `aipet`'s.
+5. Sign in to Claude in [OpenHands](../openhands/README.md) and [Pi Roam](../pi_roam/README.md).
+
 ## App secrets
 
 `scripts/app-secret.sh to-github <secret> <PREFIX>` copies an app's Kubernetes secret to this repo's `production` environment on GitHub, without showing it. The app's deploy puts it back with `to-cluster`, and stops if a value is blank. See [aipet](../aipet/README.md#deployment).

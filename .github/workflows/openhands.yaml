@@ -2,7 +2,7 @@ name: OpenHands Harness Test
 
 # Also runs when .github changes, because it checks that no workflow leaks secrets,
 # and when the agents' cluster permissions change, because it checks those too.
-# The same goes for the tunnel, its server and its DNS.
+# The same goes for the tunnel, its server and its DNS, and the apps' first deploys.
 on:
   push:
     branches: [ main ]
@@ -13,6 +13,9 @@ on:
       - projects/raspberry_kube/infra/tf/**
       - projects/raspberry_kube/scripts/**
       - projects/raspberry_kube/Makefile
+      - projects/aipet/infra/k3s/**
+      - projects/llm_training_service/infra/k3s/**
+      - projects/llm_training_service/scripts/deploy.sh
       - .github/**
   pull_request:
     branches: [ main ]
@@ -23,6 +26,9 @@ on:
       - projects/raspberry_kube/infra/tf/**
       - projects/raspberry_kube/scripts/**
       - projects/raspberry_kube/Makefile
+      - projects/aipet/infra/k3s/**
+      - projects/llm_training_service/infra/k3s/**
+      - projects/llm_training_service/scripts/deploy.sh
       - .github/**
 
   # To deploy again without a change. "Don't wait" interrupts working agents
