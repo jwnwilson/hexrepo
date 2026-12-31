@@ -11,6 +11,7 @@ TIME_LIMIT = timedelta(minutes=90)  # For each turn
 SETTLE_TIME = timedelta(minutes=3)
 # Until then, the status may still be about the previous turn
 START_GRACE = timedelta(minutes=1)
+APPROVALS = frozenset({"approve", "approved"})
 MINUTES = int(TIME_LIMIT.total_seconds() // 60)
 
 BLOCKED_REASONS = {
@@ -112,18 +113,32 @@ def is_settled(task: Task, now: datetime) -> bool:
     return now - task.edited_at >= SETTLE_TIME
 
 
+def is_approval(text: str) -> bool:
+    """Only the word itself, because anything more may be a condition."""
+    return text.strip().rstrip(".!").casefold() in APPROVALS
+
+
 def new_replies(
-    comments: Iterable[Comment], seen: Collection[str] | None
+    comments: Iterable[Comment], seen: Collection[str] | None, *, is_in_review: bool
 ) -> tuple[Comment, ...]:
     """What the owner wrote and the agent hasn't had. `seen` is None without a record.
 
     Goes by ID, because Notion's times are too coarse to put comments in order.
+    Leaves out approvals, which the approver acts on. The same word after a question
+    from the agent is an answer.
     """
     everything = tuple(comments)
-    if seen is None:
-        ours = [at for at, comment in enumerate(everything) if comment.is_ours]
-        everything, seen = everything[ours[-1] + 1 if ours else 0 :], ()
-    return tuple(c for c in everything if not c.is_ours and c.id not in seen)
+    ours = [at for at, comment in enumerate(everything) if comment.is_ours]
+    after_ours = ours[-1] + 1 if ours else 0
+    first, known = (after_ours, frozenset()) if seen is None else (0, frozenset(seen))
+    return tuple(
+        comment
+        for at, comment in enumerate(everything)
+        if at >= first
+        and not comment.is_ours
+        and comment.id not in known
+        and not (is_approval(comment.text) and (is_in_review or at < after_ours))
+    )
 
 
 def may_start(starts: Iterable[datetime], now: datetime) -> bool:

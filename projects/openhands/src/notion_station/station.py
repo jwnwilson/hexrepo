@@ -106,7 +106,11 @@ class Station:
             conversation = task.conversation_id
             try:
                 comments = self.board.comments(task.page_id)
-                replies = new_replies(comments, known.seen if known else None)
+                replies = new_replies(
+                    comments,
+                    known.seen if known else None,
+                    is_in_review=task.status == Status.IN_REVIEW,
+                )
                 if not replies:
                     continue
                 text = self.board.read(task.page_id)
@@ -268,7 +272,7 @@ class Station:
             self._block(run)
             return
         self.board.update(run.page_id, Status.IN_REVIEW, pull_request=pull.url)
-        self._say(run.page_id, self._last_message(run))
+        self._say(run.page_id, self._last_message(run), prompts.HOW_TO_APPROVE)
         logger.info("Session %s finished %s", run.conversation_id, pull.url)
 
     def _block(self, run: Run, reason: str = "") -> None:

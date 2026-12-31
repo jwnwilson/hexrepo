@@ -21,6 +21,10 @@ WRONG_BRANCH = (
     "The pull request would merge into a branch other than main, so it won't be "
     f"merged. {REPLY_HERE}"
 )
+HOW_TO_APPROVE = (
+    "To merge this, comment **approve** on the task in Notion, or approve the pull "
+    "request on GitHub. The agent gets anything else you write."
+)
 REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
     "it, or set Status to In Review to try again."
@@ -68,7 +72,7 @@ has an open pull request, update that one.
 - The repository is public. Never put secrets or personal details in it, such \
 as the names of the people on the task.
 - Never merge or approve a pull request, and never push to main. Once the owner \
-approves it on GitHub, it is merged for you.
+approves it, on GitHub or with the comment "approve" on the task, it is merged for you.
 - End every turn with a short message to the owner: what you did, or what you need. \
 It is posted on the task.
 """

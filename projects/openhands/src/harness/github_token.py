@@ -8,7 +8,7 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -60,7 +60,10 @@ def fetch_installation_token(
     installation_id: str,
     repositories: Sequence[str],
     client: httpx.Client,
+    permissions: Mapping[str, str] | None = None,
 ) -> InstallationToken:
+    """With all the App's permissions, unless `permissions` names fewer."""
+    limits = {"permissions": dict(permissions)} if permissions else {}
     try:
         response = client.post(
             f"{API_URL}/app/installations/{installation_id}/access_tokens",
@@ -68,7 +71,7 @@ def fetch_installation_token(
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {app_jwt}",
             },
-            json={"repositories": list(repositories)},
+            json={"repositories": list(repositories), **limits},
         )
     except httpx.HTTPError as error:
         raise TokenError(f"GitHub is unreachable: {type(error).__name__}") from None

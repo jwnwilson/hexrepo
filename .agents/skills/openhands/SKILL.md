@@ -40,6 +40,8 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
 | `notion-station` | Holds the Notion token, and starts tasks from Notion when switched on |
 
+The `approver` pod (`src/approver`, `approver.yaml`) looks every 30 seconds for an "approve" comment on tasks In Review, for Pi Roam's too, and records it on GitHub with a second GitHub App. The agents never get that comment. Any other comment goes to the agent.
+
 ## Keep these protections
 
 The agent runs code it wrote itself, so these limit what a mistake or a malicious instruction can do. If one is in the way, explain the problem to the owner. Don't weaken it to make something work.
@@ -53,7 +55,8 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
 - OpenHands' page holds that key, so only the login may load it. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
 - Images are pinned by version and digest.
-- The agent can't approve or merge its own pull requests. The Notion service merges one only after the owner approved that exact commit on GitHub.
+- The agent can't approve or merge its own pull requests. The Notion service merges one only after the owner approved that exact commit, on GitHub or by commenting "approve" on the task in Notion.
+- Only the `approver` pod gets the key that records those comments on GitHub (`approver-key`). No agent runs in it and nothing can connect to it. It trusts comments from the owner's Notion user only, never from a task board, because an agent may be able to use the owner's login there.
 
 `tests/test_k3s_manifests.py` checks most of these. If one fails, fix the manifest, not the test.
 
@@ -89,6 +92,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
+| "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands deploy/approver`. It must be the last comment, only that word, on a task In Review |
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
 | A Notion task stays at To Do | Run `make k3s-notion-check`, or `make notion-check` for Hetzner. Tasks may be paused, or the daily limit reached |

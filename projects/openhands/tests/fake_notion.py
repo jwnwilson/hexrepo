@@ -225,7 +225,9 @@ class FakeNotion:
 
     def _comments(self, request: httpx.Request, body: Any) -> httpx.Response:
         if request.method == "GET":
-            said = self.comments[request.url.params["block_id"]]
+            said = self.comments.get(request.url.params["block_id"])
+            if said is None:
+                return _answer(404)
             return _answer(200, {"results": said, "has_more": False})
         name = body.get("display_name", {}).get("custom", {}).get("name", "")
         content = body["rich_text"][0]["text"]["content"]

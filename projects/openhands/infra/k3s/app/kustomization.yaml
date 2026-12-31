@@ -12,6 +12,7 @@ resources:
   - ingress.yaml
   - sandbox.yaml
   - board.yaml
+  - approver.yaml
 
 images:
   - name: agent-canvas
@@ -59,6 +60,11 @@ configMapGenerator:
       - ../../../src/task_board/__init__.py
       - ../../../src/task_board/api.py
       - ../../../src/task_board/main.py
+  - name: approver-src
+    files:
+      - ../../../src/approver/__init__.py
+      - ../../../src/approver/main.py
+      - ../../../src/approver/watch.py
   - name: notion-run
     files:
       - run.sh=notion-station.sh

@@ -347,18 +347,26 @@ def test_only_the_notion_service_gets_its_settings_and_records(
 
 
 def test_the_notion_services_are_not_the_agent(
-    canvas: Manifest, board: Manifest
+    canvas: Manifest, board: Manifest, approver: Manifest
 ) -> None:
     names = ("canvas", "github-token", "notion-station")
-    services = [*(container(canvas, name) for name in names), *containers(board)]
+    services = [
+        *(container(canvas, name) for name in names),
+        *containers(board),
+        *containers(approver),
+    ]
     users = {item["securityContext"]["runAsUser"] for item in services}
 
-    assert len(users) == 4
+    assert len(users) == 5
 
 
 @pytest.mark.parametrize(
     ("config", "folder"),
-    [("notion-src", "notion_station"), ("board-src", "task_board")],
+    [
+        ("notion-src", "notion_station"),
+        ("board-src", "task_board"),
+        ("approver-src", "approver"),
+    ],
 )
 def test_the_cluster_gets_every_file_of_the_notion_services(
     manifests: list[Manifest], config: str, folder: str
@@ -431,10 +439,10 @@ def test_the_notion_service_reads_the_view_chosen_on_the_board(
 
 
 def test_services_can_read_the_secrets_they_get(
-    canvas: Manifest, board: Manifest
+    canvas: Manifest, board: Manifest, approver: Manifest
 ) -> None:
     """Without an fsGroup, a file with mode 0440 is only for root."""
-    for pod in (canvas, board):
+    for pod in (canvas, board, approver):
         group = pod["securityContext"]["fsGroup"]
         secrets = {
             v["name"]
@@ -559,3 +567,34 @@ def test_sandboxes_are_remembered_on_the_volume(canvas: Manifest) -> None:
     # A hook that fails or waits would keep OpenHands from starting
     assert "restore" in hook
     assert hook.rstrip().endswith("exit 0")
+
+
+@pytest.fixture(scope="module")
+def approver(manifests: list[Manifest]) -> Manifest:
+    spec: Manifest = find(manifests, "Deployment", "approver")["spec"]
+    pod: Manifest = spec["template"]["spec"]
+    return pod
+
+
+def test_only_the_approver_gets_the_key_that_can_approve(
+    manifests: list[Manifest], approver: Manifest
+) -> None:
+    """With it, an agent could approve its own work."""
+    holders = [pod for pod in pod_specs(manifests) if "approver-key" in str(pod)]
+
+    assert holders == [approver]
+    assert len(containers(approver)) == 1
+    assert approver["automountServiceAccountToken"] is False
+
+
+def test_nothing_can_connect_to_the_approver(manifests: list[Manifest]) -> None:
+    policy = find(manifests, "NetworkPolicy", "approver")["spec"]
+    dns, internet = policy["egress"]
+
+    assert policy["podSelector"] == {"matchLabels": {"app": "approver"}}
+    assert "Ingress" in policy["policyTypes"]
+    assert "ingress" not in policy
+    assert {port["port"] for port in dns["ports"]} == {53}
+    (destination,) = internet["to"]
+    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+    assert internet["ports"] == [{"port": 443, "protocol": "TCP"}]

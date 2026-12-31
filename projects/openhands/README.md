@@ -95,7 +95,7 @@ Don't choose **Connect to OpenHands** or **OpenHands Cloud**: that switches the 
 
 ### 8. Start tasks from Notion (optional)
 
-Add a task to one Notion view, and an agent starts on it. It asks you a question or finishes a pull request, then comments on the task. Reply there and the same agent carries on. When you approve the pull request on GitHub, the server merges it.
+Add a task to one Notion view, and an agent starts on it. It asks you a question or finishes a pull request, then comments on the task. Reply there and the same agent carries on. When you approve the pull request, on GitHub or [with a comment](#approve-with-a-comment-in-notion), the server merges it.
 
 | Status | Set by | Means |
 |---|---|---|
@@ -134,7 +134,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 - **Limits:** one task at a time, up to three new ones a day (UTC), and 90 minutes for each turn. Replies come before new tasks and don't count towards the three. Tasks go to the first repository in `GITHUB_REPOSITORIES`.
 - **Replying:** write a normal comment on the task's page. Don't resolve it until the agent has answered, because Notion hides resolved comments from the server. Comments on GitHub don't reach the agent.
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
-- **Approving:** your approval on GitHub is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. To approve, open the pull request on GitHub, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
+- **Approving:** comment **approve** on the task in Notion, once you have [set that up](#approve-with-a-comment-in-notion), or approve on GitHub. Your approval is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. On GitHub, open the pull request, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
 - **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
 - **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes.
 
@@ -162,6 +162,7 @@ Git ignores these, so keep copies somewhere private, such as a password manager:
 |---|---|
 | `.env.host` | Every setting and secret |
 | `github-app.pem` | The GitHub App's key. You can create another |
+| `approver-app.pem` | The key of the App that [records approvals](#approve-with-a-comment-in-notion). You can create another |
 | `infra/tf/terraform.tfvars` | The server's size, location and SSH key |
 | `infra/tf/terraform.tfstate` | Terraform's record of what it created. Without it, delete the server, firewall, SSH key and DNS record by hand before rebuilding |
 | `~/.ssh/id_ed25519` | Access to the server |
@@ -307,10 +308,30 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
 - **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
 - **"This server is paused"** means that this server won't start your tasks. The other one may. Only one takes tasks at a time.
-- It can't approve or merge a pull request. Use the link in the task.
+- It can't approve or merge a pull request, and "approve" written here doesn't count. Write that in Notion, or use the link in the task.
 - It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks, choose another view, or reply as you.
 
 It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads. Pi Roam's image includes the same file, so its board changes with the next image.
+
+### Approve with a comment in Notion
+
+Comment **approve** on a task that is **In Review**, for either OpenHands or Pi Roam. Within about 30 seconds a separate service records it on GitHub. The agent's server then merges the pull request, once its checks pass.
+
+- Write only that word. "Approve once the title is fixed" goes to the agent as feedback.
+- **It covers the code as it was when you wrote it.** If the agent pushed at about the same time, or the service had just restarted, it asks you to look and approve again.
+- Only your own account counts, and only in Notion itself. An agent may be able to use your login on the task boards.
+- **Whoever can use your Notion account can approve code**, so turn on two-step verification there.
+- It needs the home cluster, but also covers tasks of the Hetzner server.
+
+GitHub only accepts an approval from someone other than the author, so this uses a second GitHub App. To set it up, after [Notion on the cluster](#run-it-on-k3s):
+
+1. Create a [GitHub App](https://github.com/settings/apps/new) called `noel-hexrepo-approver`. For another name, first change `APPROVER` in `src/notion_station/github.py`. Turn its webhook off, let only your own account install it, and give it **Contents** and **Pull requests**, both **Read and write**. Without Contents, GitHub doesn't count its approvals.
+2. **Install App**: choose **Only select repositories**, then only the first one in `GITHUB_REPOSITORIES`, which is where tasks go.
+3. **Private keys > Generate a private key**. This downloads a file.
+4. Run `make k3s-approver KEY=~/Downloads/<file>.pem`. It checks the App, finds you in Notion and saves the settings.
+5. Run `make k3s-deploy`, then `make k3s-verify`, and delete the downloaded file.
+
+**To turn it off,** remove the three `APPROVER_` lines from `.env.k3s` and run `make k3s-deploy`, or uninstall the App on GitHub.
 
 ### Names on messages
 
@@ -382,7 +403,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
 | The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
 | A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
-| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review |
+| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. For a comment in Notion, also look at the answer below it, and at `kubectl logs -n openhands deploy/approver` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |
 | **Agent tasks** never appeared on Hetzner | Follow [step 8](#8-start-tasks-from-notion-optional). The deploy leaves it out until the Notion settings are saved |

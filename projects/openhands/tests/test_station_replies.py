@@ -2,7 +2,9 @@ import pytest
 from station_world import PASS, PULL, Crash, Service, World
 
 from notion_station.calls import Busy, Full
+from notion_station.github import Checks
 from notion_station.notion import Status
+from notion_station.prompts import HOW_TO_APPROVE
 from notion_station.rules import MAX_TASKS_PER_DAY, TIME_LIMIT
 from notion_station.state import Store
 
@@ -266,3 +268,64 @@ def test_says_when_there_is_no_conversation_to_continue(
     service.run()
     assert len(world.our_comments) == 1
     assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+@pytest.fixture
+def delivered(world: World, service: Service) -> Service:
+    """p1 is In Review, with a pull request that nobody has approved yet."""
+    service.run()
+    world.pull = PULL
+    service.finish_turn()
+    world.set_status("p2", Status.BACKLOG)
+    assert world.status_of("p1") == Status.IN_REVIEW
+    return service
+
+
+def test_the_agent_never_gets_an_approval(world: World, delivered: Service) -> None:
+    """The approver acts on it. A new turn could change what was approved."""
+    world.owner_says("Approve")
+
+    delivered.run()
+
+    assert world.status_of("p1") == Status.IN_REVIEW
+    assert len(world.messages) == 1
+
+
+def test_feedback_beside_an_approval_still_reaches_the_agent(
+    world: World, delivered: Service
+) -> None:
+    world.owner_says("approve")
+    world.owner_says("Wait, make it blue first")
+
+    delivered.run()
+
+    assert "make it blue" in world.messages[-1]
+    assert ">\napprove\n<" not in world.messages[-1]
+
+
+def test_an_approval_that_failed_a_check_does_not_wake_the_agent(
+    world: World, delivered: Service
+) -> None:
+    world.owner_says("approve")
+    world.approved = True
+    world.check_result = Checks.FAILED
+
+    delivered.run()
+    delivered.run()
+
+    assert world.status_of("p1") == Status.BLOCKED
+    assert len(world.messages) == 1
+
+
+def test_the_same_word_can_answer_a_question(world: World, asked: Service) -> None:
+    world.owner_says("approve")
+
+    asked.run()
+
+    assert ">\napprove\n<" in world.messages[-1]
+
+
+def test_says_how_to_approve_when_the_work_is_ready(
+    world: World, delivered: Service
+) -> None:
+    assert world.our_comments[-1].endswith(HOW_TO_APPROVE)

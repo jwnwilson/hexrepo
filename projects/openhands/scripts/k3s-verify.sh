@@ -120,4 +120,11 @@ check "task board can save the chosen view" kubectl exec -n "$NAMESPACE" deploy/
 board_address=$(kubectl get service board -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
 check_blocked "the task board" "$board_address:8010"
 
+check "approver is running" kubectl rollout status -n "$NAMESPACE" deployment/approver --timeout=10s
+check "approver can read its settings, if it has any" kubectl exec -n "$NAMESPACE" deploy/approver -- \
+  sh -c "! test -e /etc/approver-key/approver-app.pem || test -r /etc/approver-key/approver-app.pem"
+check "agent cannot open the approver" in_pod canvas \
+  "test \"\$(kubectl auth can-i create pods --subresource=exec -n $NAMESPACE)\" = no"
+check "agent cannot see the approver's key" in_pod canvas "! test -e /etc/approver-key"
+
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }

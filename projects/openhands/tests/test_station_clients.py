@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from notion_station.calls import Busy, Refused, ServiceError, call
-from notion_station.github import Checks, PullRequest, PullRequests
+from notion_station.github import APPROVER, Checks, PullRequest, PullRequests
 from notion_station.notion import Board, PageGone, Status
 from notion_station.openhands import OpenHandsAgent
 from notion_station.rules import Comment
@@ -441,8 +441,20 @@ def test_notices_a_pull_request_into_another_branch(tmp_path: Path) -> None:
     assert not pull.is_for_main
 
 
-def review(state: str, commit: str = SHA, by: str = "OWNER") -> dict[str, str]:
-    return {"state": state, "commit_id": commit, "author_association": by}
+def review(
+    state: str, commit: str = SHA, by: str = "OWNER", login: str = "ana"
+) -> dict[str, Any]:
+    return {
+        "state": state,
+        "commit_id": commit,
+        "author_association": by,
+        "user": {"login": login},
+    }
+
+
+def noted(state: str = "APPROVED", commit: str = SHA) -> dict[str, Any]:
+    """By the App that records what the owner approved in Notion."""
+    return review(state, commit, by="NONE", login=APPROVER)
 
 
 @pytest.mark.parametrize(
@@ -458,6 +470,10 @@ def review(state: str, commit: str = SHA, by: str = "OWNER") -> dict[str, str]:
         ([review("APPROVED", commit="older")], False),
         ([review("APPROVED"), review("CHANGES_REQUESTED")], False),
         ([review("DISMISSED")], False),
+        ([noted()], True),
+        ([noted(commit="older")], False),
+        ([noted(), review("CHANGES_REQUESTED")], False),
+        ([review("APPROVED", by="NONE", login="coderabbitai[bot]")], False),
     ],
 )
 def test_only_the_owners_approval_of_this_commit_counts(
@@ -530,6 +546,15 @@ def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
 
     body = {"sha": SHA, "merge_method": "squash"}
     assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
+
+
+def test_approves_only_the_commit_it_was_given(tmp_path: Path) -> None:
+    pull_requests, sent = github(tmp_path)
+
+    pull_requests.approve(PULL, "Approved in Notion.")
+
+    body = {"commit_id": SHA, "event": "APPROVE", "body": "Approved in Notion."}
+    assert sent == [("POST", "/repos/me/hexrepo/pulls/9/reviews", body)]
 
 
 @pytest.mark.parametrize("status", [403, 405, 422])

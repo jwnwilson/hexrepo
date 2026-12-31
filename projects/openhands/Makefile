@@ -1,7 +1,7 @@
 .PHONY: test lint check-canvas setup secret protect-main check-settings up plan apply deploy verify \
 	status logs ssh claude-login claude-status destroy \
 	notion-check notion-resume notion-pause \
-	k3s-setup k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
+	k3s-setup k3s-approver k3s-plan k3s-apply k3s-deploy k3s-verify k3s-status k3s-logs \
 	k3s-notion-check k3s-notion-resume k3s-notion-pause \
 	k3s-shell k3s-claude-login k3s-claude-status k3s-destroy
 
@@ -142,6 +142,11 @@ K3S_CLAUDE = /acp-node/lib/node_modules/@agentclientprotocol/claude-agent-acp/no
 K3S_LOGIN = TF_VAR_ui_host=$$(ENV_FILE=.env.k3s ./scripts/setting.sh UI_HOST) || exit 1; \
 	TF_VAR_ingress_ip=$$(../raspberry_kube/scripts/tunnel-address.sh) || exit 1; \
 	export TF_VAR_ui_host TF_VAR_ingress_ip; $(AWS_LOGIN)
+
+# Lets you approve with a comment in Notion: make k3s-approver KEY=~/Downloads/x.pem
+# If several people can write in your Notion, add OWNER="Your Name"
+k3s-approver:
+	@PYTHONPATH=src uv run --frozen python -m harness.approver_setup . "$(KEY)" --owner "$(OWNER)"
 
 k3s-setup:
 	@./scripts/k3s-setup.sh

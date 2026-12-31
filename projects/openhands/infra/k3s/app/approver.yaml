@@ -1,0 +1,98 @@
+# Records on GitHub what the owner approved with a comment in Notion. Its key can
+# approve pull requests, so it is in a pod of its own: no agent runs here, nothing can
+# connect to it, and no other pod gets the key.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: approver
+spec:
+  # Never two at once, or an answer could be posted twice
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: approver}
+  template:
+    metadata:
+      labels: {app: approver}
+    spec:
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The only node with this image
+      nodeSelector:
+        kubernetes.io/hostname: desktop-worker-01
+      tolerations:
+        - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      # Or only root could read the settings
+      securityContext:
+        fsGroup: 10005
+      containers:
+        - name: approver
+          image: agent-canvas
+          command: [python3, -m, approver.main]
+          env:
+            - {name: PYTHONPATH, value: /opt/harness/src}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          securityContext:
+            runAsUser: 10005
+            runAsGroup: 10005
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - {name: token, mountPath: /run/approver}
+            - {name: notion, mountPath: /etc/notion, readOnly: true}
+            - {name: approver, mountPath: /etc/approver, readOnly: true}
+            - {name: approver-key, mountPath: /etc/approver-key, readOnly: true}
+            - {name: harness-src, mountPath: /opt/harness/src/harness}
+            - {name: notion-src, mountPath: /opt/harness/src/notion_station}
+            - {name: approver-src, mountPath: /opt/harness/src/approver}
+      volumes:
+        - name: token
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: notion
+          secret: {secretName: notion, optional: true, defaultMode: 0440}
+        # Without these, it answers an approval with how to approve on GitHub
+        - name: approver
+          secret: {secretName: approver, optional: true, defaultMode: 0440}
+        - name: approver-key
+          secret: {secretName: approver-key, optional: true, defaultMode: 0440}
+        - name: harness-src
+          configMap: {name: harness-src}
+        - name: notion-src
+          configMap: {name: notion-src}
+        - name: approver-src
+          configMap: {name: approver-src}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: approver
+spec:
+  podSelector:
+    matchLabels: {app: approver}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    # Notion and GitHub
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - {port: 443, protocol: TCP}

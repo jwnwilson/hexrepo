@@ -118,7 +118,9 @@ OWNER_LAST = Comment("c", "Navy", is_ours=False)
 def test_finds_replies_the_agent_has_not_had(
     seen: set[str] | None, expected: tuple[Comment, ...]
 ) -> None:
-    assert new_replies((OWNER_FIRST, OURS, OWNER_LAST), seen) == expected
+    comments = (OWNER_FIRST, OURS, OWNER_LAST)
+
+    assert new_replies(comments, seen, is_in_review=True) == expected
 
 
 @pytest.mark.parametrize(

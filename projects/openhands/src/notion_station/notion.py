@@ -248,6 +248,13 @@ class Board:
             _task(page) for page in self._open_pages() if page["id"] in in_view
         )
 
+    def in_review(self) -> tuple[Task, ...]:
+        """In any view, because each agent has its own."""
+        rules = [_status_rule("equals", Status.IN_REVIEW)]
+        rules += _archive_rules(self._columns(), is_archived=False)
+        found = self._query({"and": rules}, "created_time", STATUS, CONVERSATION)
+        return tuple(map(_task, found))
+
     def pages(self) -> tuple[Page, ...]:
         """The tasks in the view, but only the Done ones edited last, and none that
         are archived."""
@@ -362,13 +369,15 @@ class Board:
     def _comment(self, comment: Any) -> Comment:
         name = comment.get("display_name") or {}
         user = comment["created_by"]["id"]
-        # Only we choose this name, so an agent can't pass as a person
+        # Only a connection can choose a name, so an agent can't pass as a person
+        is_named = name.get("type") == "custom"
         shown = name.get("resolved_name") or ""
-        is_from_board = name.get("type") == "custom" and shown.endswith(FROM_BOARD)
+        is_from_board = is_named and shown.endswith(FROM_BOARD)
         return Comment(
             comment["id"],
             plain(comment["rich_text"]),
-            is_ours=user == self._our_id and not is_from_board,
+            # The approver names itself, and may use another agent's connection
+            is_ours=(user == self._our_id or is_named) and not is_from_board,
             user_id=user,
             signed=shown.removesuffix(FROM_BOARD) if is_from_board else "",
         )
@@ -440,7 +449,10 @@ class Board:
             self._post_comment(page_id, {"markdown": part + count})
 
     def reply_from_board(self, page_id: str, text: str, author: str) -> None:
-        name = {"type": "custom", "custom": {"name": f"{author}{FROM_BOARD}"}}
+        self.comment_as(page_id, text, f"{author}{FROM_BOARD}")
+
+    def comment_as(self, page_id: str, text: str, author: str) -> None:
+        name = {"type": "custom", "custom": {"name": author}}
         content = {"rich_text": [{"text": {"content": text}}], "display_name": name}
         self._post_comment(page_id, content)
 

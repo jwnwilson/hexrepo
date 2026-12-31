@@ -18,6 +18,9 @@ from notion_station.calls import ServiceError, call
 API_URL = "https://api.github.com"
 PAGE_SIZE = 100  # GitHub's maximum
 ACTIONS = "github-actions"
+# The second GitHub App, which only records what the owner approved in Notion. No
+# agent can use it. If you give yours a different name, change it here
+APPROVER = "noel-hexrepo-approver[bot]"
 PASSED = frozenset({"success", "neutral", "skipped"})
 
 
@@ -36,6 +39,10 @@ class Checks(Enum):
     PASSED = auto()
     RUNNING = auto()
     FAILED = auto()
+
+
+def _is_by_approver(review: Any) -> bool:
+    return (review["user"] or {}).get("login") == APPROVER  # None once deleted
 
 
 class PullRequests:
@@ -104,8 +111,8 @@ class PullRequests:
         verdicts = [
             review
             for review in self._all(f"{self._path}/pulls/{pull.number}/reviews")
-            if review["author_association"] == "OWNER"
-            and review["state"] != "COMMENTED"
+            if review["state"] != "COMMENTED"
+            and (review["author_association"] == "OWNER" or _is_by_approver(review))
         ]
         if not verdicts:
             return False
@@ -137,6 +144,11 @@ class PullRequests:
         if state != "success":
             return Checks.RUNNING
         return Checks.PASSED
+
+    def approve(self, pull: PullRequest, body: str) -> None:
+        # On an older commit than the latest, it doesn't count
+        review = {"commit_id": pull.head, "event": "APPROVE", "body": body}
+        self._call("POST", f"{self._path}/pulls/{pull.number}/reviews", json=review)
 
     def merge(self, pull: PullRequest) -> None:
         # With the commit named, GitHub refuses if anything was pushed since
