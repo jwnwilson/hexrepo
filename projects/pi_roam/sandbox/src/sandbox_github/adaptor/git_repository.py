@@ -8,6 +8,7 @@ One publish runs at a time.
 import base64
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -27,6 +28,7 @@ BUNDLE_HEADERS = (b"# v2 git bundle\n", b"# v3 git bundle\n")
 WORKFLOW_REFUSAL = "refusing to allow a GitHub App to create or update workflow"
 BEHIND_REFUSALS = ("non-fast-forward", "fetch first")
 MAX_REASON = 1000
+MAX_DISK = 200 * 1024 * 1024  # A fresh copy of hexrepo takes 30 MB
 # Tidying up in the background would leave the group, and outlive a timeout
 IN_FOREGROUND = ("-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false")
 
@@ -95,6 +97,23 @@ def _why_not_pushed(branch: str, said: str) -> Refused:
     if any(words in said for words in BEHIND_REFUSALS):
         return _behind(branch)
     return Refused(f"GitHub refused the push: {said}")
+
+
+def discard(folder: Path) -> None:
+    """Delete the copy, which the next publish fetches again.
+
+    Never while one is running.
+    """
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
+def discard_if_large(folder: Path) -> None:
+    """Refused bundles leave their objects behind, which would fill the disk."""
+    used = sum(path.lstat().st_size for path in folder.rglob("*"))
+    if used > MAX_DISK:
+        logger.warning("Starting from a fresh copy: %s bytes were used", used)
+        discard(folder)
 
 
 class _TooLong(Refused):
@@ -255,35 +274,37 @@ class GitRepository:
 
     def _push(self, branch: str, commit: str, token: str) -> None:
         refspec = f"refs/incoming/{branch}:refs/heads/{branch}"
+        push = ("push", "--no-follow-tags", self.url, refspec)
         try:
-            pushed = self._git(
-                "push", "--no-follow-tags", self.url, refspec, token=token
-            )
-        except _TooLong:
-            self._confirm_push(branch, commit, token)
-            return
-        if pushed.returncode != 0:
+            pushed = self._git(*push, token=token)
+        except _TooLong as error:
+            refusal: Refused = error
+        else:
+            if pushed.returncode == 0:
+                return
             logger.warning("The push of %s failed: %r", branch, pushed.stderr)
-            raise _why_not_pushed(branch, pushed.stderr[-MAX_REASON:].strip())
+            refusal = _why_not_pushed(branch, pushed.stderr[-MAX_REASON:].strip())
+        if not self._arrived(branch, commit, token):
+            raise refusal
 
-    def _confirm_push(self, branch: str, commit: str, token: str) -> None:
-        """A push that was stopped may have arrived all the same."""
+    def _arrived(self, branch: str, commit: str, token: str) -> bool:
+        """A push that was stopped or cut off may have arrived all the same."""
         try:
-            head = self._remote_head(branch, token)
-        except Refused:
+            return self._remote_head(branch, token) == commit
+        except Exception as error:  # noqa: BLE001
+            # Not even whether Git can start is sure here
+            logger.warning("Could not check a push: %s", type(error).__name__)
             raise Refused(
-                f"The push took too long, and GitHub couldn't be asked whether it "
+                f"The push didn't finish, and GitHub couldn't be asked whether it "
                 f"arrived. {branch} may have been published: check it on GitHub."
             ) from None
-        if head != commit:
-            raise Refused("Git took too long. Try again.")
 
     def _forget(self, ref: str) -> None:
-        """Clean up, without replacing the publish's own result."""
+        """Clean up, without ever replacing the publish's own result."""
         try:
             done = self._git("update-ref", "-d", ref)
-        except _TooLong:
-            logger.warning("Could not clean up %s: Git took too long", ref)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Could not clean up %s: %s", ref, type(error).__name__)
             return
         if done.returncode != 0:
             logger.warning("Could not clean up %s: %r", ref, done.stderr)

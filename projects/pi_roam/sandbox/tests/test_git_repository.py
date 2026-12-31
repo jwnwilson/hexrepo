@@ -4,9 +4,11 @@ import base64
 import os
 import shutil
 import signal
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from git_commands import commit, git
@@ -93,6 +95,20 @@ def wrap_git(
     )
     monkeypatch.setenv("PATH", f"{folder / 'bin'}{os.pathsep}{os.environ['PATH']}")
     return arguments, environment
+
+
+def cannot_start(
+    monkeypatch: pytest.MonkeyPatch, command: str, after: Path | None = None
+) -> None:
+    """Git's `command` can't be started, once the file `after` is there."""
+    start = subprocess.Popen
+
+    def refuse(arguments: list[str], **options: Any) -> subprocess.Popen[str]:
+        if command in " ".join(arguments) and (after is None or after.exists()):
+            raise BlockingIOError("no more processes")
+        return start(arguments, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
 
 
 def test_publishes_a_new_branch(world: World) -> None:
@@ -420,22 +436,57 @@ def test_a_push_that_arrived_although_it_timed_out_is_published(
         stop(hook)
 
 
-def test_says_a_push_may_have_arrived_when_github_cannot_be_asked(
-    world: World, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("asked", ["exit 128", "can't start"])
+@pytest.mark.parametrize("pushed", ["exit 128", "exec sleep 30"])
+def test_never_calls_a_push_failed_when_github_cannot_be_asked(
+    world: World, monkeypatch: pytest.MonkeyPatch, pushed: str, asked: str
 ) -> None:
-    world.work()
+    sha = world.work()
     bundle = world.bundle(f"origin/main..{BRANCH}")
-    pushed = world.folder / "pushed"
+    done, real = world.folder / "done", shutil.which("git")
+    unanswered = f'*ls-remote*) [ -f "{done}" ] && exit 128;;'
     wrap_git(
         world.folder,
         monkeypatch,
-        f'case "$*" in *" push "*) touch "{pushed}"; exec sleep 30;;\n'
-        f'*ls-remote*) [ -f "{pushed}" ] && exit 128;; esac',
+        f'case "$*" in *" push "*) "{real}" "$@"; touch "{done}"; {pushed};;\n'
+        f"{unanswered if asked == 'exit 128' else ''} esac",
     )
+    if asked != "exit 128":
+        cannot_start(monkeypatch, "ls-remote", after=done)
     monkeypatch.setattr(git_repository, "GIT_SECONDS", 2)
 
     with pytest.raises(Refused, match="may have been published"):
         world.repository.publish(BRANCH, bundle)
+
+    assert world.head(BRANCH) == sha
+
+
+def test_a_push_that_arrived_although_it_failed_is_published(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such as when the connection drops just after GitHub took it."""
+    sha = world.work()
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    real = shutil.which("git")
+    lost = "echo 'fatal: the remote end hung up unexpectedly' >&2; exit 128"
+    wrap_git(
+        world.folder,
+        monkeypatch,
+        f'case "$*" in *" push "*) "{real}" "$@"; {lost};; esac',
+    )
+
+    assert world.repository.publish(BRANCH, bundle) == sha
+
+
+def test_a_clean_up_that_cannot_start_keeps_the_result(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    sha = world.work()
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    cannot_start(monkeypatch, "update-ref -d")
+
+    assert world.repository.publish(BRANCH, bundle) == sha
+    assert "BlockingIOError" in caplog.text
 
 
 @pytest.mark.parametrize("failure", ["exit 128", "exec sleep 30"])

@@ -19,6 +19,7 @@ import httpx
 import pytest
 from git_commands import commit, git
 
+from sandbox_github.adaptor import git_repository
 from sandbox_github.interactor import server, tokens
 from sandbox_github.interactor.server import Server, Service
 
@@ -239,6 +240,26 @@ def test_publishes_only_what_is_committed(world: World) -> None:
     assert git(world.github, "show", f"{BRANCH}:readme") == "readme"
     names = git(world.github, "ls-tree", "--name-only", BRANCH)
     assert names.split() == ["change", "readme"]
+
+
+def test_starts_from_a_fresh_copy_when_it_has_grown_too_large(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refused bundles leave their objects, which would fill the disk."""
+    world.work()
+    world.publish()
+    left = world.data / "repository/objects/left"
+    left.write_bytes(os.urandom(2 * MEGABYTE))
+    commit(world.clone, "second")
+    assert world.publish().returncode == 0
+    assert left.exists()
+
+    monkeypatch.setattr(git_repository, "MAX_DISK", MEGABYTE)
+    sha = commit(world.clone, "third")
+
+    assert world.publish().returncode == 0
+    assert world.branches()[BRANCH] == sha
+    assert not left.exists()
 
 
 def test_sends_images_and_prints_markdown_for_each(world: World) -> None:
@@ -521,7 +542,9 @@ def test_starts_from_its_settings_and_stops_when_told(
     """The process that stage 2 starts. Without a key, it never asks GitHub."""
     path, data = short_folder / "socket", tmp_path / "data"
     data.mkdir()
-    (data / "bundle-left").touch()  # By a service that was killed
+    # By a service that was killed
+    (data / "bundle-left").touch()
+    (data / "repository/incoming-left").mkdir(parents=True)
     source = f"{SANDBOX / 'src'}{os.pathsep}{SANDBOX.parents[1] / 'openhands/src'}"
     settings = {
         "PATH": os.environ["PATH"],

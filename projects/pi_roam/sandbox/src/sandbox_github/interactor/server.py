@@ -25,7 +25,11 @@ from typing import IO
 import httpx
 
 from harness.github_token import TokenError
-from sandbox_github.adaptor.git_repository import GitRepository
+from sandbox_github.adaptor.git_repository import (
+    GitRepository,
+    discard,
+    discard_if_large,
+)
 from sandbox_github.adaptor.github import GitHub
 from sandbox_github.domain.models import MediaRequest, PublishRequest, Refused
 from sandbox_github.domain.publisher import Publisher
@@ -126,6 +130,11 @@ class Service:
     client: httpx.Client
     git_url: str
 
+    @property
+    def copy(self) -> Path:
+        """What GitRepository keeps of GitHub, and can fetch again."""
+        return self.data / "repository"
+
     def answer(self, connection: socket.socket) -> dict[str, str]:
         try:
             return {"ok": self._do(Incoming(connection))}
@@ -159,6 +168,7 @@ class Service:
         size = _size(message, MAX_BUNDLE)
         if not size:
             return self._publisher().publish(request, None)
+        discard_if_large(self.copy)  # Before the bundle, which needs room too
         with tempfile.NamedTemporaryFile(dir=self.data, prefix=BUNDLE_PREFIX) as bundle:
             incoming.save(size, bundle)
             return self._publisher().publish(request, bundle.name)
@@ -178,7 +188,7 @@ class Service:
     def _publisher(self) -> Publisher:
         """With a token of its own, which goes when the request is done."""
         token = write_token_for(self.client)
-        git = GitRepository(self.data / "repository", self.git_url, lambda: token)
+        git = GitRepository(self.copy, self.git_url, lambda: token)
         github = GitHub(self.client, self.full_name, lambda: token)
         return Publisher(git, github, github, self.full_name)
 
@@ -200,6 +210,7 @@ class Server(socketserver.UnixStreamServer):
         service.data.mkdir(parents=True, exist_ok=True)
         for left_behind in service.data.glob(f"{BUNDLE_PREFIX}*"):
             left_behind.unlink()
+        discard(service.copy)  # It may be half written, or full
         path.unlink(missing_ok=True)
         # From the start, and not by changing whatever has that name afterwards
         previous = os.umask(SOCKET_UMASK)
