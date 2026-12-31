@@ -1,0 +1,173 @@
+"""The publisher's calls to GitHub's API. GitHub's own words stay in the log."""
+
+import base64
+import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from harness.github_token import API_URL
+from sandbox_github.domain.models import PullRequest, Refused
+from sandbox_github.domain.rules import check_branch
+
+MAIN = "main"
+MEDIA_BRANCH = "pr-media"
+MEDIA_ATTEMPTS = 3
+MAX_LOGGED = 1000
+JSON_TYPE = "application/vnd.github+json"
+# The only type that gives the sha of a file over 1 MB
+OBJECT_TYPE = "application/vnd.github.object+json"
+MARK_READY = """mutation($id: ID!) {
+  markPullRequestReadyForReview(input: {pullRequestId: $id}) { clientMutationId }
+}"""
+
+logger = logging.getLogger(__name__)
+
+
+def _failed(what: str, why: str) -> Refused:
+    return Refused(
+        f"GitHub couldn't {what}: {why}. "
+        "Try again, and tell the owner if it keeps happening."
+    )
+
+
+@contextmanager
+def _reading(what: str) -> Iterator[None]:
+    """For taking an answer apart, which may not be what was expected."""
+    try:
+        yield
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+        logger.warning("Could not %s: odd answer, %s", what, type(error).__name__)
+        raise _failed(what, "its answer made no sense") from None
+
+
+def _pull_request(pull: Any) -> PullRequest:
+    return PullRequest(
+        number=int(pull["number"]),
+        node_id=str(pull["node_id"]),
+        url=str(pull["html_url"]),
+        is_draft=bool(pull["draft"]),
+    )
+
+
+@dataclass(frozen=True)
+class GitHub:
+    """One repository's pull requests, and the images on its pr-media branch."""
+
+    client: httpx.Client
+    full_name: str
+    token: Callable[[], str] = field(repr=False)
+
+    def find_open(self, branch: str) -> PullRequest | None:
+        what = "look for the pull request"
+        # Naming the owner leaves out forks, where anyone can use the same branch
+        owner = self.full_name.split("/")[0]
+        params = {"head": f"{owner}:{branch}", "base": MAIN, "state": "open"}
+        response = self._send("GET", self._url("pulls"), what, params=params)
+        with _reading(what):
+            found = response.json()
+            if not isinstance(found, list):
+                raise TypeError("not a list")
+            return _pull_request(found[0]) if found else None
+
+    def create(self, branch: str, title: str, body: str, is_draft: bool) -> PullRequest:
+        what = "open the pull request"
+        wanted = {
+            "head": check_branch(branch),  # Again here, because this is what opens
+            "base": MAIN,
+            "title": title,
+            "body": body,
+            "draft": is_draft,
+        }
+        response = self._send("POST", self._url("pulls"), what, json=wanted)
+        with _reading(what):
+            return _pull_request(response.json())
+
+    def update(self, pull: PullRequest, title: str, body: str) -> None:
+        url = self._url(f"pulls/{pull.number}")
+        wanted = {"title": title, "body": body}
+        self._send("PATCH", url, "update the pull request", json=wanted)
+
+    def mark_ready(self, pull: PullRequest) -> None:
+        """Only GraphQL can do this."""
+        what = "mark the pull request ready"
+        query = {"query": MARK_READY, "variables": {"id": pull.node_id}}
+        response = self._send("POST", f"{API_URL}/graphql", what, json=query)
+        with _reading(what):
+            answer = response.json()
+            # A failure is a 200 too
+            if answer.get("errors"):
+                self._log(what, response)
+                raise _failed(what, "it reported an error")
+            if not answer["data"]["markPullRequestReadyForReview"]:
+                raise ValueError("nothing was marked")
+
+    def add(self, path: str, content: bytes) -> str:
+        """Add or replace a file on pr-media, and return the commit that has it."""
+        what = "add the image"
+        url = self._url(f"contents/{quote(path)}")
+        wanted = {
+            "message": f"chore: add images for {path.rsplit('/', 1)[0]}",
+            "content": base64.b64encode(content).decode(),
+            "branch": MEDIA_BRANCH,
+        }
+        for _ in range(MEDIA_ATTEMPTS):
+            sha = self._sha(url, what)
+            replaced = {"sha": sha} if sha else {}
+            response = self._send(
+                "PUT", url, what, allowed=httpx.codes.CONFLICT, json=wanted | replaced
+            )
+            if response.status_code != httpx.codes.CONFLICT:
+                with _reading(what):
+                    return str(response.json()["commit"]["sha"])
+            self._log(what, response)
+        raise _failed(what, "other changes to the images kept getting there first")
+
+    def _sha(self, url: str, what: str) -> str:
+        """The file's on pr-media, which replacing it needs, or "" if it is new."""
+        response = self._send(
+            "GET",
+            url,
+            what,
+            allowed=httpx.codes.NOT_FOUND,
+            accept=OBJECT_TYPE,
+            params={"ref": MEDIA_BRANCH},
+        )
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return ""
+        with _reading(what):
+            return str(response.json()["sha"])
+
+    def _url(self, rest: str) -> str:
+        return f"{API_URL}/repos/{self.full_name}/{rest}"
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        what: str,
+        allowed: int | None = None,
+        accept: str = JSON_TYPE,
+        **options: Any,
+    ) -> httpx.Response:
+        """A successful answer, or one with the `allowed` status."""
+        headers = {"Accept": accept, "Authorization": f"Bearer {self.token()}"}
+        try:
+            response = self.client.request(method, url, headers=headers, **options)
+        except httpx.HTTPError as error:
+            # Only the type, because the text can quote the request's headers
+            logger.warning("Could not %s: %s", what, type(error).__name__)
+            raise _failed(what, "it didn't answer") from None
+        if not response.is_success and response.status_code != allowed:
+            self._log(what, response)
+            raise _failed(what, f"it answered {response.status_code}")
+        return response
+
+    def _log(self, what: str, response: httpx.Response) -> None:
+        sent = response.request.headers["authorization"].removeprefix("Bearer ")
+        said = response.text.replace(sent, "***")[:MAX_LOGGED]
+        logger.warning("Could not %s: %s %r", what, response.status_code, said)
