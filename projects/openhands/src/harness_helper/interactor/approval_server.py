@@ -10,6 +10,7 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
@@ -39,7 +40,10 @@ from harness_helper.interactor.connections import notion_client
 
 PORT = 8011
 APPROVER_FOLDER = Path("/etc/approver")
-TIMEOUT_SECONDS = 5  # For each call. The boards wait 12 for all of them
+TIMEOUT_SECONDS = 5  # For each call
+# Nothing is approved after this. With the call that approves, it is less than the
+# boards wait, so what they gave up on doesn't happen later
+GIVE_UP_SECONDS = 6
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +71,13 @@ def create_app(desk: Callable[[], ApprovalDesk]) -> FastAPI:
 
     @app.post("/approvals/approve")
     def approve(asked: Approval) -> dict[str, object]:
+        end = monotonic() + GIVE_UP_SECONDS
+
         def act() -> dict[str, object]:
             try:
-                desk().approve(str(asked.id), asked.commit, asked.email)
+                desk().approve(
+                    str(asked.id), asked.commit, asked.email, lambda: monotonic() >= end
+                )
             except NotApproved as error:
                 return {"refused": str(error)}
             return {}

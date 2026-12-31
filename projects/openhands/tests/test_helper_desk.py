@@ -1,6 +1,9 @@
 """The Approve button: what it offers, and what it then does on GitHub and Notion."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from pathlib import Path
+from time import sleep
 from typing import Any
 
 import httpx
@@ -9,11 +12,17 @@ from fake_notion import NOW, FakeNotion, Memory, id_of
 from fastapi.testclient import TestClient
 from helper_world import OTHER, PULL, World
 
+from harness.settings import APPROVER, APPROVER_KEY_FILE
 from harness_helper.adaptor.approval_desk import RemoteDesk
-from harness_helper.domain.approval_desk import CLOSED_OFFER, ApprovalDesk
+from harness_helper.domain.approval_desk import (
+    CLOSED_OFFER,
+    NOTHING_READY,
+    ApprovalDesk,
+)
 from harness_helper.domain.errors import Refused, ServiceError
-from harness_helper.domain.models import PullRequest
+from harness_helper.domain.models import Offer, PullRequest
 from harness_helper.domain.task_board import DESK_DOWN, handle
+from harness_helper.interactor import approval_server
 from harness_helper.interactor.approval_server import create_app
 
 ANA = "ana@example.com"
@@ -92,7 +101,9 @@ def test_approves_a_draft_while_the_agent_waits_for_an_answer(
     """The task then goes In Review, or nothing would merge it."""
     github.pull = replace(PULL, is_draft=True)
     page = notion.add(1, "Blocked")
-    assert "as it is" in offer(notion, github, page)["hint"]
+    hint = offer(notion, github, page)["hint"]
+    assert "as it is" in hint
+    assert "sha-1" in hint
 
     task = approve(notion, github, page)["ok"]
 
@@ -232,6 +243,117 @@ def test_a_second_try_finishes_what_the_first_one_could_not(
     assert notion.status_of(page) == "In Review"
 
 
+def test_two_clicks_at_once_approve_once(notion: FakeNotion, github: GitHub) -> None:
+    page = notion.add(1, "In Review", pull=PULL.url)
+    record = github.approve
+
+    def slowly(pull: PullRequest, reason: str) -> None:
+        sleep(0.2)
+        record(pull, reason)
+
+    services: Any = github
+    github.approve = slowly  # type: ignore[method-assign]
+    desk = ApprovalDesk(notion.board(), services, services, "ana")
+    http = TestClient(create_app(lambda: desk))
+    body = {"id": page, "commit": "sha-1", "email": None}
+
+    with ThreadPoolExecutor() as pool:
+        clicks = [
+            pool.submit(http.post, "/approvals/approve", json=body) for _ in range(2)
+        ]
+
+    assert [click.result().json() for click in clicks] == [{}, {}]
+    assert github.approved_commits == ["sha-1"]
+
+
+def test_never_approves_after_the_board_gave_up(
+    notion: FakeNotion, github: GitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner may have changed their mind by then."""
+    monkeypatch.setattr(approval_server, "GIVE_UP_SECONDS", 0)
+    page = notion.add(1, "Blocked", pull=PULL.url)
+
+    answer = approve(notion, github, page)
+
+    assert answer["message"] == DESK_DOWN
+    assert (github.approved_commits, notion.writes) == ([], [])
+
+
+def test_does_not_ask_a_service_again_that_just_failed(
+    notion: FakeNotion, github: GitHub
+) -> None:
+    """Pi Roam gives each request of the board 30 seconds in all."""
+    page = notion.add(1, "In Review", pull=PULL.url)
+    asked: list[str] = []
+
+    class Down:
+        def look(self, page_id: str) -> Offer:
+            asked.append("look")
+            raise ServiceError("down")
+
+        def approve(self, page_id: str, commit: str, email: str | None) -> None:
+            asked.append("approve")
+            raise ServiceError("down")
+
+    request = {"do": "approve", "id": page, "commit": "sha-1"}
+    answer: Any = handle(
+        request, notion.board(), Memory(), NOW, "x", lambda _: None, None, Down()
+    )
+
+    assert asked == ["approve"]
+    assert answer["task"]["approve"]["isOpen"] is False
+
+
+def test_leaves_a_task_alone_that_went_on_meanwhile(
+    notion: FakeNotion, github: GitHub
+) -> None:
+    """Such as when the owner replied just before, and the agent works again."""
+    page = notion.add(1, "Blocked", pull=PULL.url)
+    record = github.approve
+
+    def meanwhile(pull: PullRequest, reason: str) -> None:
+        record(pull, reason)
+        notion.pages[page]["properties"]["Status"]["status"]["name"] = "In Progress"
+
+    github.approve = meanwhile  # type: ignore[method-assign]
+
+    answer = approve(notion, github, page)
+
+    assert "status changed" in answer["message"]
+    assert notion.status_of(page) == "In Progress"
+
+
+def test_says_when_newer_code_arrived_during_the_approval(
+    notion: FakeNotion, github: GitHub
+) -> None:
+    page = notion.add(1, "In Review", pull=PULL.url)
+    record = github.approve
+
+    def meanwhile(pull: PullRequest, reason: str) -> None:
+        record(pull, reason)
+        github.pull = replace(PULL, head="sha-2")
+
+    github.approve = meanwhile  # type: ignore[method-assign]
+
+    answer = approve(notion, github, page)
+
+    assert "code changed" in answer["message"]
+    assert notion.comments.get(page, []) == []
+
+
+@pytest.mark.parametrize(
+    "pull", [None, replace(PULL, is_for_main=False), replace(PULL, is_open=False)]
+)
+def test_says_why_a_task_in_review_has_no_button(
+    notion: FakeNotion, github: GitHub, pull: PullRequest | None
+) -> None:
+    github.pull = pull
+
+    shown = offer(notion, github, notion.add(1, "In Review"))
+
+    assert shown["hint"] == NOTHING_READY
+
+
 def test_a_comment_that_fails_does_not_undo_an_approval(
     notion: FakeNotion, github: GitHub
 ) -> None:
@@ -292,3 +414,28 @@ def test_an_unexpected_answer_is_a_service_error(content: str) -> None:
 
 def test_nothing_to_offer_says_nothing() -> None:
     assert (CLOSED_OFFER.is_open, CLOSED_OFFER.hint) == (False, "")
+
+
+def test_connects_with_the_settings_in_its_folders(tmp_path: Path) -> None:
+    """They can be saved while it runs, so they are read each time."""
+    notion_folder, approver_folder = tmp_path / "notion", tmp_path / "approver"
+    with pytest.raises(ServiceError):
+        approval_server.desk_from(notion_folder, approver_folder)
+
+    notion_folder.mkdir()
+    for name in ("NOTION_TOKEN", "NOTION_DATABASE_ID", "NOTION_VIEW_ID"):
+        (notion_folder / name).write_text(name)
+    assert approval_server.desk_from(notion_folder, approver_folder).approver is None
+
+    for name in ("settings", "key"):
+        (approver_folder / name).mkdir(parents=True)
+    for name in (*APPROVER, "TASK_REPOSITORY"):
+        (approver_folder / "settings" / name).write_text(name)
+    (approver_folder / "key" / APPROVER_KEY_FILE).write_text("key")
+
+    desk = approval_server.desk_from(notion_folder, approver_folder)
+
+    assert desk.approver is not None
+    assert desk.owner == "APPROVER_OWNER"
+    # The same one, or each request would ask GitHub for a new token
+    assert approval_server.desk_from(notion_folder, approver_folder) is desk

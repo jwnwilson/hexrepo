@@ -94,7 +94,8 @@ spec:
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
           ports:
             - {name: approvals, containerPort: 8011}
-          # Not ready would take the board away too, so only a restart
+          # No readiness check, or a slow moment here would take the board away too. If
+          # this container can't start at all, the board is still unreachable
           livenessProbe:
             httpGet: {path: /approvals/health, port: approvals}
             initialDelaySeconds: 10

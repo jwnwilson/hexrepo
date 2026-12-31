@@ -554,9 +554,24 @@ test("says why an approval didn't work, and shows the task as it is now", async 
 
   await world.click("Approve");
   assert.deepEqual(alerts(), ["It wasn't approved."]);
+  await world.click("I looked again");
   await world.click("Approve");
 
   assert.deepEqual(world.of("approve").map(({ commit }) => commit), ["sha-1", "sha-2"]);
+});
+
+test("never moves the button to newer code while the task is open", async () => {
+  world.answers.read = { ok: REVIEW };
+  await world.open("t1");
+  world.answers.read = { ok: { ...REVIEW, approve: { ...REVIEW.approve, commit: "sha-2" } } };
+  await pass(15_000);
+
+  assert.equal(world.button("Approve").hidden, true);
+  assert.match(approving().textContent, /code changed/);
+  await world.click("I looked again");
+  await world.click("Approve");
+
+  assert.deepEqual(world.of("approve").map(({ commit }) => commit), ["sha-2"]);
 });
 
 test("offers to approve only what is ready, and not over unsaved changes", async () => {

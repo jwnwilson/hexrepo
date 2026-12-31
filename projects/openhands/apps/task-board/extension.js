@@ -683,23 +683,30 @@ function isOutdated({ base, title, text }, task) {
 }
 
 // src/approve.js
+var CHANGED = "The code changed while this task was open. Look at the pull request again.";
 function approveOf({ kept, send }) {
-  let commit = null;
+  let task = null;
+  let seen = null;
   const hint = element("p");
-  const approve = button("Approve", () => send({ do: "approve", commit }, (draft) => draft), "primary");
-  const bar = element("div", { className: "bar approve" }, hint, approve);
-  return {
-    bar,
-    draw(task) {
-      const offer = task.approve ?? { isOpen: false, hint: "" };
-      const isOpen = offer.isOpen && Boolean(offer.commit);
-      commit = offer.commit;
-      bar.hidden = offer.hint === "" || changesOf(kept.draft, task) !== null;
-      hint.textContent = offer.hint;
-      approve.hidden = !isOpen;
-      approve.disabled = !isOpen || kept.isBusy;
-    }
-  };
+  const approve = button("Approve", () => send({ do: "approve", commit: seen }, (draft) => draft), "primary");
+  const look = button("I looked again", () => {
+    seen = task.approve.commit;
+    draw2(task);
+  });
+  const bar = element("div", { className: "bar approve" }, hint, look, approve);
+  function draw2(now) {
+    task = now;
+    const offer = task.approve ?? { isOpen: false, hint: "" };
+    const isOpen = offer.isOpen && Boolean(offer.commit);
+    if (isOpen) seen ??= offer.commit;
+    const isNewer = isOpen && offer.commit !== seen;
+    bar.hidden = offer.hint === "" || changesOf(kept.draft, task) !== null;
+    hint.textContent = isNewer ? CHANGED : offer.hint;
+    look.hidden = !isNewer;
+    approve.hidden = !isOpen || isNewer;
+    for (const each of [look, approve]) each.disabled = each.hidden || kept.isBusy;
+  }
+  return { bar, draw: draw2 };
 }
 
 // src/facts.js

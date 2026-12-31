@@ -331,9 +331,9 @@ A task normally uses the pull request from its own branch, `agent/notion-` and t
 
 Open a task on the task board of OpenHands or Pi Roam, and choose **Approve**. That approves the pull request on GitHub at once, and the board shows whether it worked. The agent's server then merges it, once its checks pass.
 
-- **In Review:** the button names the pull request and the commit. If newer code arrives before you click, nothing is approved and you are asked to look again.
+- **In Review:** the button names the pull request and the commit. If newer code arrives while the task is open, the button goes away until you say that you looked again.
 - **Blocked:** the agent waits for an answer. If it already opened a pull request, you can approve that as it is instead of answering. The task goes to In Review, and a draft is marked as ready before it is merged. If you approved it before but a check failed, approve again to retry.
-- **No button?** The board says why. You can always approve on GitHub.
+- **No button?** On a task In Review, the board says why. You can always approve on GitHub.
 
 You can also comment **approve** on a task that is **In Review** in Notion. The [harness helper](#the-harness-helper) records that on GitHub within about 30 seconds.
 

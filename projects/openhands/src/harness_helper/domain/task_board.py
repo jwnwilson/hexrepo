@@ -69,7 +69,10 @@ STATUS_HINTS: dict[str, str] = {
 }
 NO_DESK = "Approve the pull request on GitHub."
 NO_OFFER = "Can't tell right now what can be approved. You can approve on GitHub."
-DESK_DOWN = "GitHub or Notion didn't answer in time. Try again, or approve on GitHub."
+DESK_DOWN = (
+    "GitHub or Notion didn't answer in time. The approval may still have worked, so "
+    "look at the task again before you retry."
+)
 RELOAD = "The board has changed. Reload the page, then approve again."
 RESTORE_TO_REPLY = "Restore the task to reply."
 RESTORE_FIRST = "Restore the task before you change its status."
@@ -531,12 +534,16 @@ def _approve(
         raise Changed(_show(board, _open(board, page_id)), str(error)) from None
     except ServiceError as error:
         logger.warning("Could not approve. %s", error)
-        raise Changed(_show(board, _open(board, page_id)), DESK_DOWN) from None
+        task = _show(board, _open(board, page_id))
+        # Not asked again now, because it would be just as slow
+        raise Changed(_offering(task, Offer(False, NO_OFFER)), DESK_DOWN) from None
     return _show(board, _open(board, page_id))
 
 
 def _with_offer(task: Json, desk: Desk | None) -> Json:
     """Asks each time, so that the button always fits what is on GitHub."""
+    if "approve" in task:
+        return task
     if task["status"] not in WAITING or task["isArchived"]:
         offer = Offer(is_open=False)
     elif desk is None:
@@ -547,6 +554,10 @@ def _with_offer(task: Json, desk: Desk | None) -> Json:
         except ServiceError as error:
             logger.warning("Could not ask what can be approved. %s", error)
             offer = Offer(False, NO_OFFER)
+    return _offering(task, offer)
+
+
+def _offering(task: Json, offer: Offer) -> Json:
     shown = {"isOpen": offer.is_open, "hint": offer.hint, "commit": offer.commit}
     return {**task, "approve": shown}
 
