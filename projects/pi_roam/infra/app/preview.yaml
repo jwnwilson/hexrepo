@@ -55,11 +55,14 @@ spec:
             # The app doesn't need to know who is visiting
             - {name: OAUTH2_PROXY_PASS_USER_HEADERS, value: "false"}
             - {name: OAUTH2_PROXY_PASS_BASIC_AUTH, value: "false"}
+            # Many apps have a /ping or /ready of their own
+            - {name: OAUTH2_PROXY_PING_PATH, value: /__preview-login/ping}
+            - {name: OAUTH2_PROXY_READY_PATH, value: /__preview-login/ready}
           # Through the filter, because this only listens inside the pod
           readinessProbe:
-            httpGet: {path: /ping, port: 4180}
+            httpGet: {path: /__preview-login/ping, port: 4180}
           livenessProbe:
-            httpGet: {path: /ping, port: 4180}
+            httpGet: {path: /__preview-login/ping, port: 4180}
             periodSeconds: 30
           securityContext: &locked
             runAsUser: 65532

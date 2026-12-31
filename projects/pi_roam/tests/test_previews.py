@@ -22,6 +22,8 @@ APP = RENDER.parents[1] / "infra/app"
 OPENHANDS = RENDER.parents[2] / "openhands/infra/k3s/app/sandbox.yaml"
 LOGIN_PORT = 4180
 PREVIEW_PORT = 8101
+# The login's own. Many apps have a /ping or /ready
+PING = "/__preview-login/ping"
 LOGINS_OWN = ["__Host-sandbox", "__Host-sandbox_0", "__Host-sandbox_12"]
 LOGINS_OWN += ["__Host-sandbox_csrf"]
 
@@ -126,6 +128,9 @@ def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> 
         "OAUTH2_PROXY_REDIRECT_URL",
         # The nginx in front of it, in the same pod
         "OAUTH2_PROXY_TRUSTED_PROXY_IPS",
+        # Out of the app's way
+        "OAUTH2_PROXY_PING_PATH",
+        "OAUTH2_PROXY_READY_PATH",
     }
     expected = settings(openhands)
     for deployment in previews(three, "Deployment").values():
@@ -133,6 +138,11 @@ def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> 
 
         assert ours["OAUTH2_PROXY_HTTP_ADDRESS"] == "127.0.0.1:4181"
         assert ours["OAUTH2_PROXY_TRUSTED_PROXY_IPS"] == "127.0.0.1"
+        assert ours["OAUTH2_PROXY_PING_PATH"] == PING
+        assert ours["OAUTH2_PROXY_READY_PATH"] == "/__preview-login/ready"
+        for probe in ("readinessProbe", "livenessProbe"):
+            request = container(pod(deployment), "oauth2-proxy")[probe]["httpGet"]
+            assert request == {"path": PING, "port": LOGIN_PORT}
 
         assert {n for n in expected | ours if expected.get(n) != ours.get(n)} == (
             addresses
@@ -177,8 +187,37 @@ def test_a_page_cannot_ask_the_login_who_visits() -> None:
     # The login needs these. The last one is an app's own
     for path in ("start", "callback", "sign_in", "static/x.css", "authorization/x"):
         assert not re.search(closed, f"/oauth2/{path}", re.IGNORECASE), path
-    # The login adds the email address to every answer
-    assert "proxy_hide_header GAP-Auth;" in config
+
+
+def test_every_way_to_the_login_is_filtered() -> None:
+    """A location with a line of its own of either kind loses all the server's."""
+    config = (APP / "preview.conf").read_text()
+    config = re.sub(r"^ *#.*\n", "", config, flags=re.MULTILINE)
+    front = config[config.index("listen 4180;") : config.index("listen 127.0.0.1:8080")]
+    locations = re.findall(r"location (.*?) \{(.*?)\}", front, re.DOTALL)
+    for_all = re.sub(r"location .*? \{.*?\}", "", front, flags=re.DOTALL)
+
+    assert set(re.findall(r"proxy_(?:set|hide)_header (.*);", for_all)) == {
+        # The login adds the email address to every answer
+        "GAP-Auth",
+        "Host $http_host",
+        "Upgrade $http_upgrade",
+        "Connection $connection_header",
+        # One line, even if there were more, or preview.js would miss some
+        "Cookie $http_cookie",
+        'X-Auth-Request-Redirect ""',
+        'X-Forwarded-Uri ""',
+    }
+    assert not [name for name, body in locations if "_header" in body]
+    # nginx compares the decoded path but passes on the original, which the login could
+    # read as another one. So the exact path is written out.
+    assert {
+        name: re.findall(r"proxy_pass (.*);", body) for name, body in locations
+    } == {
+        "~* ^/oauth2/(auth|sign_out|userinfo)/*$": [],
+        f"= {PING}": [f"http://127.0.0.1:4181{PING}"],
+        "/": ["http://127.0.0.1:4181"],
+    }
 
 
 @pytest.mark.parametrize(
@@ -279,7 +318,6 @@ def test_only_the_login_reaches_a_preview(three: list[Manifest]) -> None:
         str(LOGIN_PORT),
         "127.0.0.1:8080",
     ]
-    assert re.findall(r"proxy_pass (.*);", front) == ["http://127.0.0.1:4181"] * 2
     assert re.findall(r"proxy_pass (.*);", after_login) == ["http://$sandbox:8101"]
     assert re.findall(r"(?:allow|deny) .*;", front) == [
         "allow 10.42.0.0/16;",
@@ -288,22 +326,23 @@ def test_only_the_login_reaches_a_preview(three: list[Manifest]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("site_and_mode", "is_refused"),
+    ("request_", "is_refused"),
     [
-        ("same-site cors", True),
-        ("same-site no-cors", True),
-        ("same-site navigate", False),
-        ("same-origin cors", False),
-        (" ", False),
+        ("same-site cors GET", True),
+        ("same-site no-cors GET", True),
+        ("same-site navigate GET", False),
+        # A form
+        ("same-site navigate POST", True),
+        ("same-origin navigate POST", False),
+        ("same-origin cors GET", False),
+        ("  POST", False),
     ],
 )
-def test_other_previews_may_only_link_here(
-    site_and_mode: str, is_refused: bool
-) -> None:
+def test_other_previews_may_only_link_here(request_: str, is_refused: bool) -> None:
     config = (APP / "preview.conf").read_text()
     (refused,) = re.findall(r'"~(.*)" 1;', config)
 
-    assert bool(re.search(refused, site_and_mode)) is is_refused
+    assert bool(re.search(refused, request_)) is is_refused
 
 
 @pytest.mark.parametrize(
