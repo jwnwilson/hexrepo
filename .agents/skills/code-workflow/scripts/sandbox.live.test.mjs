@@ -356,6 +356,42 @@ test("restore starts the dev server again", async () => {
   assert.match(await (await get("/?sandbox=a")).text(), new RegExp(`host: localhost:${port}`));
 });
 
+// Another program on the sandbox's port, until the test ends
+async function occupy(t, onConnection) {
+  const server = net.createServer(onConnection);
+  await new Promise((done) => server.listen(FIRST_PORT, "127.0.0.1", done));
+  t.after(() => server.close());
+  return server;
+}
+
+const startBuild = (branch) => {
+  writeFileSync(path.join(app, "index.html"), "<h1>app</h1>");
+  return run("start", branch, "--dir", app);
+};
+
+test("a program that never answers on the sandbox's port doesn't hang a start", async (t) => {
+  await occupy(t, (socket) => {
+    const hangUp = setTimeout(() => socket.destroy(), 15_000);
+    socket.on("close", () => clearTimeout(hangUp)).on("error", () => {});
+  });
+  const began = Date.now();
+  const { code, stderr } = await startBuild("a");
+  assert.equal(code, 1);
+  assert.match(stderr, new RegExp(`^Something else is using port ${FIRST_PORT}$`, "m"));
+  assert.ok(Date.now() - began < 12_000, `It took ${Date.now() - began} ms`);
+});
+
+test("a start that finds its port taken keeps the record of a crashed sandbox", async (t) => {
+  await startBuild("a");
+  await crash();
+  const other = await occupy(t, (socket) => socket.destroy());
+  const { code, stderr } = await startBuild("b");
+  assert.equal(code, 1, stderr);
+  assert.match(stderr, /Something else is using port/);
+  await new Promise((done) => other.close(done));
+  assert.match((await run("restore")).stderr, /Restored a/);
+});
+
 test("restore forgets a live sandbox whose folder is gone", async () => {
   await startLive();
   await crash();

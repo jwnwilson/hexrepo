@@ -32,6 +32,7 @@ const NO_HOSTING = 3;
 const START_ATTEMPTS = 50;
 const LIVE_START_SECONDS = 120;
 const STOP_SECONDS = 5;
+const ANSWER_SECONDS = 5; // plenty for a sandbox, even on a busy computer
 const LOG_LINES = 20;
 const IDENTITY = "/__sandbox";
 const TYPES = {
@@ -104,10 +105,11 @@ function removeRecord(record) {
 }
 
 // Asks the sandbox itself, because after a restart a saved process number can
-// belong to something else
+// belong to something else. That may accept a connection and never answer.
 async function askSandbox(port) {
   try {
-    const answer = await fetch(`http://127.0.0.1:${port}${IDENTITY}`);
+    const signal = AbortSignal.timeout(ANSWER_SECONDS * 1000);
+    const answer = await fetch(`http://127.0.0.1:${port}${IDENTITY}`, { signal });
     return await answer.json();
   } catch {
     return undefined;
@@ -355,6 +357,7 @@ const logEnd = (slot) =>
 async function devServerStarted({ port, live, started }) {
   for (let attempts = LIVE_START_SECONDS * 10; attempts > 0; attempts--) {
     const sandbox = await askSandbox(port);
+    if (!sandbox && (await canConnect(port))) continue; // only slow to answer
     if (sandbox?.started !== started) return false;
     if (await canConnect(live.port, LOCALHOST)) return true;
     if (sandbox.failed) return false;
@@ -464,6 +467,17 @@ function liveOf({ live: command, port, route = [], dir }) {
   return { command, cwd: process.cwd(), port: Number(port), routes };
 }
 
+// The port, if any, that another program has. One of our sandboxes there doesn't
+// count, as "launch" ends it. Its dev server stops first, so look at that again.
+async function findTaken({ port, live }) {
+  const isLiveTaken = live && (await canConnect(live.port, LOCALHOST));
+  if (await canConnect(port)) {
+    if ((await askSandbox(port))?.state === STATE) return undefined;
+    if (await canConnect(port)) return port;
+  }
+  return isLiveTaken && (await canConnect(live.port, LOCALHOST)) ? live.port : undefined;
+}
+
 // Or every visit would make the sandbox call itself, without end
 function refuseOwnPorts({ port, routes }, api) {
   const last = FIRST_PORT + URLS.length - 1;
@@ -498,6 +512,9 @@ async function start(branch, values) {
   const previous = others.find((other) => other.slot === slot);
   const port = FIRST_PORT + slot;
   const record = { slot, branch, port, dir: folder, api: api && Number(api), live, started: Date.now() };
+  // Before the slot's record is replaced, as "restore" may still need it
+  const taken = !previous && (await findTaken(record));
+  if (taken) fail(`Something else is using port ${taken}`);
   // Saved first, so that "stop" can find it if this command is interrupted, and
   // so that a start which still waits for the previous one sees it was replaced
   saveRecord(record);
