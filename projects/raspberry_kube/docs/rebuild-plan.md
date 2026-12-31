@@ -118,7 +118,8 @@ Rehearse it on virtual machines, with test certificates, no public DNS and made-
 
 | Steps | Result |
 |---|---|
-| 4 to 6: nodes, platform, tunnel | Work. A visitor reached Rancher through the tunnel |
+| 4 and 6: nodes, tunnel | Work. A visitor reached Rancher through the tunnel |
+| 5: platform | Only worked when run a second time. The causes are fixed, but it needs another rehearsal |
 | 9: apps | Everything is created in the right order. The apps can't start with made-up secrets |
 | 7, 8, 10 and 12: DNS, Rancher's login, sign-ins, Notion | Not tried: they need the real accounts |
 
