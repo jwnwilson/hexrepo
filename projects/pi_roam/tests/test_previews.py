@@ -124,10 +124,15 @@ def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> 
         "OAUTH2_PROXY_HTTP_ADDRESS",
         "OAUTH2_PROXY_UPSTREAMS",
         "OAUTH2_PROXY_REDIRECT_URL",
+        # The nginx in front of it, in the same pod
+        "OAUTH2_PROXY_TRUSTED_PROXY_IPS",
     }
     expected = settings(openhands)
     for deployment in previews(three, "Deployment").values():
         ours = settings(container(pod(deployment), "oauth2-proxy"))
+
+        assert ours["OAUTH2_PROXY_HTTP_ADDRESS"] == "127.0.0.1:4181"
+        assert ours["OAUTH2_PROXY_TRUSTED_PROXY_IPS"] == "127.0.0.1"
 
         assert {n for n in expected | ours if expected.get(n) != ours.get(n)} == (
             addresses
@@ -138,34 +143,71 @@ def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> 
 
 def test_a_preview_never_learns_who_visits(three: list[Manifest]) -> None:
     config = (APP / "preview.conf").read_text()
-    removed = set(re.findall(r'^ *proxy_set_header (\S+) "";$', config, re.MULTILINE))
+    after_login = config[config.index("listen 127.0.0.1:8080;") :]
+    removed = re.findall(r'^ *proxy_set_header (\S+) "";$', after_login, re.MULTILINE)
 
-    # What oauth2-proxy, ingress-nginx and Traefik can add
-    assert removed >= {
-        "Authorization",
-        "Forwarded",
-        *(f"X-Auth-Request-{n}" for n in ("User", "Email", "Groups", "Access-Token")),
-        *(f"X-Forwarded-{n}" for n in ("User", "Email", "Groups", "Access-Token")),
-        *(f"X-Forwarded-{n}" for n in ("For", "Host", "Port", "Proto", "Server")),
-        "X-Forwarded-Preferred-Username",
-        "X-Original-Forwarded-For",
-        "X-Real-IP",
-    }
-    assert "proxy_set_header Cookie $app_cookies;" in config
+    # What oauth2-proxy, ingress-nginx and Traefik can add about the visitor. Nothing
+    # else: many apps use Authorization, or build links from X-Forwarded-Proto.
+    names = ("Access-Token", "Email", "Groups", "Preferred-Username", "User")
+    assert sorted(removed) == sorted(
+        [
+            "Forwarded",
+            *(f"X-Auth-Request-{name}" for name in names),
+            *(f"X-Forwarded-{name}" for name in names),
+            "X-Forwarded-For",
+            "X-Original-Forwarded-For",
+            "X-Real-IP",
+        ]
+    )
+    assert "proxy_set_header Cookie $app_cookies;" in after_login
     for deployment in previews(three, "Deployment").values():
         login = settings(container(pod(deployment), "oauth2-proxy"))
         assert login["OAUTH2_PROXY_PASS_USER_HEADERS"] == "false"
         assert login["OAUTH2_PROXY_PASS_BASIC_AUTH"] == "false"
 
 
+def test_a_page_cannot_ask_the_login_who_visits() -> None:
+    """Its scripts run in the visitor's browser, so they have the visitor's session."""
+    config = (APP / "preview.conf").read_text()
+    (closed,) = re.findall(r"location ~\* (\S+) \{ return 404; \}", config)
+
+    # nginx decodes and tidies the path before it compares
+    for path in ("userinfo", "UserInfo", "userinfo/", "auth", "sign_out"):
+        assert re.search(closed, f"/oauth2/{path}", re.IGNORECASE), path
+    # The login needs these. The last one is an app's own
+    for path in ("start", "callback", "sign_in", "static/x.css", "authorization/x"):
+        assert not re.search(closed, f"/oauth2/{path}", re.IGNORECASE), path
+    # The login adds the email address to every answer
+    assert "proxy_hide_header GAP-Auth;" in config
+
+
+@pytest.mark.parametrize(
+    ("query", "is_refused"),
+    [
+        ("allowed_emails=me@example.com", True),
+        ("a=1&allowed%5Femail_%64omains=example.com", True),
+        ("a=%zz;allowed_groups", True),
+        ("allowed+emails=1&q=allowed_emails&my_allowed_emails=1", False),
+        (None, False),
+    ],
+)
+def test_a_page_cannot_guess_who_visits(query: str | None, is_refused: bool) -> None:
+    """At any address, the login answers 403 if the visitor isn't in these."""
+    request = {"headersIn": {}, "headersOut": {}, "variables": {"args": query}}
+
+    assert run_filter(request)["guesses"] == ("1" if is_refused else "")
+
+
 def run_filter(request: Manifest) -> Manifest:
-    """Calls both functions of the real file, as nginx does."""
+    """Calls the functions of the real file, as nginx does."""
     script = f"""
       const {{ default: filter }} = await import({json.dumps(str(APP / "preview.js"))});
       const r = {json.dumps(request)};
       const cookies = filter.appCookies(r);
       filter.keepLoginCookies(r);
-      console.log(JSON.stringify({{ cookies, set: r.headersOut["Set-Cookie"] }}));
+      const set = r.headersOut["Set-Cookie"];
+      const guesses = r.variables && filter.guessesVisitor(r);
+      console.log(JSON.stringify({{ cookies, set, guesses }}));
     """
     done = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -225,11 +267,62 @@ def test_only_the_login_reaches_a_preview(three: list[Manifest]) -> None:
         assert set(auth0["to"][0]["ipBlock"]["except"]) == PRIVATE_NETWORKS
     for deployment in previews(three, "Deployment").values():
         item = container(pod(deployment), "filter")
-        assert "ports" not in item
+        assert item["ports"] == [{"name": "http", "containerPort": LOGIN_PORT}]
         assert mounts(item)["/etc/nginx/templates/nginx.conf.template"]
-    # Not from the network, or a visitor could go round the login
+        # Only what is in front of it can reach the login
+        assert "ports" not in container(pod(deployment), "oauth2-proxy")
+    # What passes on to the sandbox isn't open to the network, or a visitor could go
+    # round the login. What is in front of the login takes only pods, like the login did
     config = (APP / "preview.conf").read_text()
-    assert re.findall(r"^ *listen (.*);$", config, re.MULTILINE) == ["127.0.0.1:8080"]
+    front, after_login = re.split(r"listen 127\.0\.0\.1:8080;", config)
+    assert re.findall(r"^ *listen (.*);$", config, re.MULTILINE) == [
+        str(LOGIN_PORT),
+        "127.0.0.1:8080",
+    ]
+    assert re.findall(r"proxy_pass (.*);", front) == ["http://127.0.0.1:4181"] * 2
+    assert re.findall(r"proxy_pass (.*);", after_login) == ["http://$sandbox:8101"]
+    assert re.findall(r"(?:allow|deny) .*;", front) == [
+        "allow 10.42.0.0/16;",
+        "deny all;",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("site_and_mode", "is_refused"),
+    [
+        ("same-site cors", True),
+        ("same-site no-cors", True),
+        ("same-site navigate", False),
+        ("same-origin cors", False),
+        (" ", False),
+    ],
+)
+def test_other_previews_may_only_link_here(
+    site_and_mode: str, is_refused: bool
+) -> None:
+    config = (APP / "preview.conf").read_text()
+    (refused,) = re.findall(r'"~(.*)" 1;', config)
+
+    assert bool(re.search(refused, site_and_mode)) is is_refused
+
+
+@pytest.mark.parametrize(
+    ("origin", "is_refused"),
+    [
+        ("https://sandbox-pi-1.example.com", False),
+        ("https://sandbox-pi-2.example.com", True),
+        ("null", True),
+        ("", True),
+    ],
+)
+def test_only_its_own_pages_open_a_websocket(origin: str, is_refused: bool) -> None:
+    config = (APP / "preview.conf").read_text()
+    ordinary, own = re.findall(r'"~(.*)" "";', config)
+    socket = f"websocket|{origin}|https://sandbox-pi-1.example.com"
+
+    assert re.search(ordinary, socket[len("websocket") :])
+    assert not re.search(ordinary, socket)
+    assert bool(re.search(own, socket)) is not is_refused
 
 
 def test_a_quiet_page_keeps_its_connection(three: list[Manifest]) -> None:

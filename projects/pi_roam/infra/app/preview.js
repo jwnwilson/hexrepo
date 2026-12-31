@@ -18,4 +18,16 @@ function keepLoginCookies(r) {
   if (cookies) r.headersOut["Set-Cookie"] = cookies.filter(isApps);
 }
 
-export default { appCookies, keepLoginCookies };
+// At any address, oauth2-proxy answers 403 if the visitor isn't in one of these, so a
+// page could guess the email address. It decodes the names, so this does too.
+const GUESSES = ["allowed_emails", "allowed_email_domains", "allowed_groups"];
+
+const decoded = (text) =>
+  text.replace(/%([0-9a-f]{2})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
+
+function guessesVisitor(r) {
+  const names = (r.variables.args || "").split(/[&;]/).map((one) => one.split("=")[0]);
+  return names.some((name) => GUESSES.includes(decoded(name))) ? "1" : "";
+}
+
+export default { appCookies, keepLoginCookies, guessesVisitor };
