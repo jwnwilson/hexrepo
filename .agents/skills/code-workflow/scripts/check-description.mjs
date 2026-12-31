@@ -6,16 +6,17 @@ import { readFileSync } from "node:fs";
 
 const LINK = /https?:\/\/\w/;
 const COMMANDS = /^ *(`{3,}|~{3,}).*\n(?=[^]*?\S[^]*?^ *\1)(?!\s*\1)/m;
+// Quotes, bold or a bullet may surround it. The reason can't be the template's own <placeholder>
+const reasonAfter = (words) => new RegExp(`^[\\s>*_"'\`-]*${words}:[\\s*_]*[^\\s<*_"'\`]`, "im");
 const RULES = [
   {
     title: "Conversation",
-    // The reason can't be the template's own <placeholder>
-    accepts: [LINK, /claude:\/\/\w/, /claude --resume \w/, /^No link:\s*[^\s<]/i],
+    accepts: [LINK, /claude:\/\/\w/, /claude --resume \w/, reasonAfter("No link")],
     needs: 'the link to the conversation that made this, or "No link: <what you tried>"',
   },
   {
     title: "Try it",
-    accepts: [LINK, COMMANDS, /^Nothing to open:\s*[^\s<]/i],
+    accepts: [LINK, COMMANDS, reasonAfter("Nothing to open")],
     needs: 'an address, a code block with the commands that start it, or "Nothing to open: <what kind of change it is>"',
   },
 ];
@@ -25,7 +26,7 @@ function sectionsOf(description) {
   const lines = description.replaceAll("\r\n", "\n").replace(/<!--[^]*?-->/g, "").split("\n");
   const { sections } = lines.reduce(
     ({ sections, title, fence }, line) => {
-      const mark = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+      const mark = line.match(/^ {0,3}(`{3,}(?!.*`)|~{3,})/)?.[1];
       const heading = !fence && line.match(/^## +(.+?)\s*$/)?.[1].toLowerCase();
       if (heading) return { sections: { ...sections, [heading]: "" }, title: heading };
       const isEnd = fence && mark?.startsWith(fence);

@@ -24,6 +24,9 @@ for (const [name, parts] of Object.entries({
   "a conversation that can't be found": { conversation: "No link: the script found 2 conversations" },
   "commands instead of an address": { tryIt: `Run this:\n${FENCE}bash\n## start it\npnpm dev\n${FENCE}` },
   "nothing to open": { tryIt: "Nothing to open: documentation only" },
+  "reasons in the skill's own quotes": { conversation: "`No link: it found 2`", tryIt: '"Nothing to open: CI"' },
+  "a reason in bold after another line": { tryIt: "It has no screen.\n\n- **Nothing to open:** CI" },
+  "backticks that open and close on one line": { conversation: `${FENCE}claude --resume 1a2b${FENCE}` },
 })) {
   test(`accepts ${name}`, () => assert.equal(check(describe(parts)).status, 0));
 }
