@@ -11,7 +11,7 @@ Do the five steps in order. Fix what you find without asking, unless the fix cha
 
 ## 1. Build it and open a draft
 
-1. Read the `hexrepo-architecture` skill to see where the code goes. For `openhands`, `pi_roam` or the cluster, read their skill too.
+1. Read the `hexrepo-architecture` skill to see where the code goes, and decide the layer of each part before you write it. For `openhands`, `pi_roam` or the cluster, read their skill too.
 2. Branch from an updated `origin/main`. Use a separate worktree if other work is in the checkout.
 3. Write a failing test, then the code. Run the project's tests and lint.
 4. Commit only when both pass. Push, then `gh pr create --draft`.
@@ -33,7 +33,7 @@ Run the tests again. Each project still needs its minimum coverage.
 
 Read `git diff origin/main...HEAD` from top to bottom as if someone else wrote it. If your tool can start a fresh reviewer, use one: it hasn't seen your reasons.
 
-**a. Architecture.** Check the diff against `hexrepo-architecture`: right folder, right layer, no duplicate of a library, version raised for a changed library, CI lists updated for a new project.
+**a. Architecture.** Check the diff against `hexrepo-architecture`: right folder, right layer (rules in `domain`, nothing there that reaches a network, file or setting), no duplicate of a library, version raised for a changed library, CI lists updated for a new project.
 
 **b. Risk.** List what could go wrong and rate each one:
 

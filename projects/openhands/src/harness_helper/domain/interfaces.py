@@ -1,0 +1,149 @@
+"""What the rules need from the outside. The adaptors provide it."""
+
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from typing import Protocol
+
+from harness_helper.domain.models import (
+    Checks,
+    Comment,
+    Look,
+    Message,
+    Page,
+    PullRequest,
+    Status,
+    Task,
+    View,
+)
+from harness_helper.domain.state import State
+
+
+class Agent(Protocol):
+    """A tool that runs agents, such as OpenHands."""
+
+    def status(self, conversation_id: str) -> str | None:
+        """In OpenHands' words, or None if there is no such session."""
+
+    def start(
+        self, conversation_id: str, folder: str, prompt: str, title: str
+    ) -> None: ...
+
+    def send(self, conversation_id: str, text: str) -> None: ...
+
+    def resume(self, conversation_id: str) -> None:
+        """Runs the agent on messages that were saved but not answered."""
+
+    def has_message(self, conversation_id: str, text: str, since: datetime) -> bool: ...
+
+    def stop(self, conversation_id: str) -> None: ...
+
+    def rename(self, conversation_id: str, title: str) -> None: ...
+
+    def last_message(self, conversation_id: str) -> str: ...
+
+
+class Tasks(Protocol):
+    """The tasks in the chosen view, for the service that runs them."""
+
+    def tasks(self) -> tuple[Task, ...]: ...
+
+    def task(self, page_id: str) -> Task: ...
+
+    def read(self, page_id: str) -> str | None:
+        """The whole text, or None if only part of it can be read."""
+
+    def comments(self, page_id: str) -> tuple[Comment, ...]: ...
+
+    def names(self, comments: Iterable[Comment]) -> dict[str, str]:
+        """Who wrote each comment that isn't ours, by the comment's ID."""
+
+    def update(
+        self,
+        page_id: str,
+        status: Status,
+        *,
+        pull_request: str | None = None,
+        conversation: str | None = None,
+    ) -> None: ...
+
+    def comment(self, page_id: str, text: str) -> None: ...
+
+
+class Pages(Protocol):
+    """The same tasks as their owner sees them, for the task board's page."""
+
+    @property
+    def view(self) -> View: ...
+
+    def offers(self, view_id: str) -> bool:
+        """Whether tasks can come from this view instead."""
+
+    def pages(self) -> tuple[Page, ...]: ...
+
+    def archived(self) -> tuple[Page, ...]: ...
+
+    def page(self, page_id: str) -> Page: ...
+
+    def read(self, page_id: str) -> str | None: ...
+
+    def messages(self, page_id: str) -> tuple[Message, ...]: ...
+
+    def edit(
+        self, page_id: str, *, title: str | None = None, status: Status | None = None
+    ) -> None: ...
+
+    def replace_text(self, page_id: str, text: str) -> None: ...
+
+    def set_archived(self, page_id: str, is_archived: bool) -> None: ...
+
+    def name_of_email(self, email: str) -> str: ...
+
+    def reply_from_board(self, page_id: str, text: str, author: str) -> None: ...
+
+
+class Reviews(Protocol):
+    """The tasks that wait for an approval, in any view."""
+
+    def in_review(self) -> tuple[Page, ...]: ...
+
+    def comments(self, page_id: str) -> tuple[Comment, ...]: ...
+
+    def comment_as(self, page_id: str, text: str, author: str) -> None: ...
+
+
+class PullRequests(Protocol):
+    def repository(self) -> str:
+        """With its owner, such as me/hexrepo."""
+
+    def latest(self, branch: str) -> PullRequest | None:
+        """The newest one, open or not."""
+
+    def is_approved(self, pull: PullRequest) -> bool:
+        """Whether the owner's last word was to approve exactly this commit."""
+
+    def checks(self, pull: PullRequest) -> Checks: ...
+
+    def merge(self, pull: PullRequest) -> None: ...
+
+
+class Approver(Protocol):
+    def approve(self, pull: PullRequest, reason: str) -> None:
+        """Approves only the commit in `pull`."""
+
+
+class Store(Protocol):
+    """What the service that runs tasks remembers between passes."""
+
+    def is_switched_on(self) -> bool: ...
+
+    def load(self) -> State: ...
+
+    def save(self, state: State) -> None: ...
+
+
+class LookStore(Protocol):
+    """The same, for approvals."""
+
+    def load(self) -> Mapping[str, Look]: ...
+
+    def save(self, looks: Mapping[str, Look]) -> None: ...

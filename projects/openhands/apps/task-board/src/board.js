@@ -185,6 +185,7 @@ function drawCard(card, { unsaved, address, navigate, drag, archive }) {
   const isUnsaved = unsaved.includes(card.id);
   const properties = { className: "card", draggable: true, dataset: { card: card.id } };
   const details = [
+    ...(card.taskId ? [element("span", { className: "task-id", textContent: card.taskId })] : []),
     ...(card.note ? [element("span", { className: "note", textContent: card.note })] : []),
     ...(isUnsaved ? [element("span", { className: "note", textContent: "Unsaved changes" })] : []),
     ...(card.tags ?? []).map((tag) => element("span", { className: "tag", textContent: tag })),

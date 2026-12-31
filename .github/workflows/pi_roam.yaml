@@ -7,10 +7,10 @@ on:
     paths:
       - projects/pi_roam/**
       - projects/openhands/src/harness/**
-      - projects/openhands/src/notion_station/**
+      - projects/openhands/src/harness_helper/**
       - projects/openhands/apps/task-board/extension.js
       - projects/openhands/tests/fake_notion.py
-      - projects/openhands/tests/station_world.py
+      - projects/openhands/tests/helper_world.py
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
@@ -20,10 +20,10 @@ on:
     paths:
       - projects/pi_roam/**
       - projects/openhands/src/harness/**
-      - projects/openhands/src/notion_station/**
+      - projects/openhands/src/harness_helper/**
       - projects/openhands/apps/task-board/extension.js
       - projects/openhands/tests/fake_notion.py
-      - projects/openhands/tests/station_world.py
+      - projects/openhands/tests/helper_world.py
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
@@ -49,7 +49,7 @@ env:
     projects/openhands/infra/host
     projects/openhands/infra/k3s/app
     projects/openhands/src/harness
-    projects/openhands/src/notion_station
+    projects/openhands/src/harness_helper
     projects/pi_roam/scripts/deploy.sh
     :!projects/pi_roam/plugin/test
 

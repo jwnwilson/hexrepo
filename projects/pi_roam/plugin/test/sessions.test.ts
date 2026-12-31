@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ConversationStore, type Row } from "../store.ts";
 import { eventually, startWorld, type World } from "./world.ts";
@@ -142,4 +142,20 @@ it("refuses a question it can't read", async () => {
 
 	for (const question of bad) assert.deepEqual(await world.ask(question), { error: "failed" });
 	assert.deepEqual(await world.ask(send("Hi")), { error: "not_found" });
+});
+
+it("renames a session, unless it is gone", async () => {
+	world = await startWorld(["Done."]);
+	await world.ask(start("c1"));
+	await world.ended("c1");
+	const { session } = await stored();
+
+	assert.deepEqual(await world.ask({ ask: "rename", conversation: "c1", title: "HEX-7 - Footer" }), { ok: null });
+
+	const { name } = await world.root(async (ctx) => {
+		const place = await ctx.get(Workspace, { workspace: session });
+		return until(place.info, () => true, ctx);
+	});
+	assert.equal(name, "HEX-7 - Footer");
+	assert.deepEqual(await world.ask({ ask: "rename", conversation: "c2", title: "Any" }), { error: "not_found" });
 });

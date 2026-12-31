@@ -57,7 +57,7 @@ check "has the agent's tools" \
 check "loads the task plugin" \
   "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
 check "can run the task rules" \
-  "PYTHONPATH=/opt/notion-station/src /opt/notion-station/.venv/bin/python -c 'import notion_station.pi_roam'"
+  "PYTHONPATH=/opt/harness-helper/src /opt/harness-helper/.venv/bin/python -c 'import harness_helper.interactor.pi_roam'"
 check "says when Notion isn't set up" \
   "notion-tasks check 2>&1 | grep -q 'No Notion settings'"
 check "says on the board when Notion isn't set up" \

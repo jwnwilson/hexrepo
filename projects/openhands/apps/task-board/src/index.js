@@ -1,5 +1,5 @@
 // The task board's page inside OpenHands. It draws what /board-api/ answers. Columns,
-// labels, hints and errors about tasks are decided there, in src/notion_station/board.py.
+// labels, hints and errors about tasks are decided there, in src/harness_helper/domain/task_board.py.
 
 import { element } from "./dom.js";
 import { newMemory, openPage } from "./page.js";

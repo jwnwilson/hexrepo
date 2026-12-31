@@ -1,5 +1,5 @@
 // Answers the task rules' questions about sessions. It decides nothing about a task: the rules are in Python, in
-// projects/openhands/src/notion_station.
+// projects/openhands/src/harness_helper.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
@@ -15,7 +15,9 @@ import {
 	sessionOf,
 	ThingsList,
 	until,
+	Workspace,
 	withAbortSignal,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
@@ -60,6 +62,7 @@ const STATUSES: Record<RunState["kind"], string> = {
 const KINDS = new Map<unknown, Kind>([
 	["status", { needs: [], answer: async ({ conversation }, ctx) => ({ ok: await status(conversation!, ctx) }) }],
 	["start", { needs: ["folder", "text", "title"], answer: start }],
+	["rename", { needs: ["title"], answer: rename }],
 	["send", { needs: ["text"], answer: send }],
 	["has_message", { needs: ["text", "since"], answer: hasMessage }],
 	["stop", { needs: [], answer: stop }],
@@ -158,13 +161,26 @@ async function makeSession(folder: string, title: string, ctx: ServerCtx): Promi
 		SessionWorkspace,
 		{
 			workspace: await things.pi({}, ctx),
-			name: title.trim().slice(0, NAME_MAX) || UNTITLED,
+			name: nameOf(title),
 			by: BY,
 			input: { location: { kind: "folder", location: { machine, folder } } },
 		},
 		ctx,
 	);
 	return sessionOf(workspace);
+}
+
+async function rename({ conversation, title }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const row = await liveRow(conversation!, ctx);
+	if (row === undefined) return NOT_FOUND;
+	const place = withTicks(await ctx.get(Workspace, { workspace: row.session }), "rename");
+	if (place === undefined) throw new Error("The server may not rename this session");
+	await place.setName({ name: nameOf(title!) }, ctx);
+	return DONE;
+}
+
+function nameOf(title: string): string {
+	return title.trim().slice(0, NAME_MAX) || UNTITLED;
 }
 
 async function send({ conversation, text }: Fields, ctx: ServerCtx): Promise<Answer> {
