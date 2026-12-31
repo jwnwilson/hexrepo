@@ -32,6 +32,13 @@ def test_other_peoples_code_is_pinned() -> None:
         )
 
 
+def test_tests_the_automations_plugin_that_the_image_has() -> None:
+    package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
+    tested = package["devDependencies"]["pi-roam-automation"].rsplit("/", 1)[-1]
+
+    assert f"pi-roam-automation.git#{tested} " in DOCKERFILE
+
+
 def test_installs_the_official_package() -> None:
     # The package called plain "pi-roam" is somebody else's
     assert re.search(

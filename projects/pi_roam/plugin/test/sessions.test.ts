@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type KindName, ThingsList, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ConversationStore, type Row } from "../store.ts";
-import { eventually, startWorld, type World } from "./world.ts";
+import { automations, eventually, startWorld, type World } from "./world.ts";
 
 let world: World;
 afterEach(() => world.close());
@@ -109,6 +109,22 @@ it("counts a helper agent's work as the task's, and stops it too", async () => {
 
 	assert.deepEqual(await world.ask({ ask: "stop", conversation: "c1" }), { ok: null });
 	assert.notDeepEqual(await world.ask(status), { ok: "running" });
+});
+
+it("gives a task's agent no way to schedule itself, which would wake a task that waits for the owner", async () => {
+	const code = `return await tools.badlogic__automation__tools__schedule({ name: "CI", prompt: "Check CI", every: "1d" });`;
+	const attempt = callAnswer("codemode", { code });
+	world = await startWorld([attempt, "Done"], [await automations()]);
+	await world.ask(start("c1"));
+	await world.ended("c1");
+
+	const { session } = await stored();
+	const schedules = await world.root(async (ctx) => {
+		const kind = "badlogic.automation.schedule" as KindName;
+		const { list } = await ctx.get(ThingsList, { workspace: session, kind, from: "" });
+		return (await until(list, () => true, ctx)).rows;
+	});
+	assert.deepEqual(schedules, []);
 });
 
 it("treats an archived session as gone", async () => {
