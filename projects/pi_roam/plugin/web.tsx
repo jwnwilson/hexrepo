@@ -16,6 +16,7 @@ import {
 	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
@@ -23,6 +24,7 @@ import { type Address, type Ask, newMemory } from "./board-page.js";
 import { BoardKind, BoardView, TaskBoard } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
+import { PLUGINS_SECTION } from "./rail-plugins.tsx";
 
 type Place = { readonly task: string | null };
 const NOTHING = [] as const;
@@ -55,6 +57,7 @@ export default defineFacet((_host, self) => {
 		icon: BuildIcon,
 		views: [{ id: BoardView, title: messages.message("app"), area: "main", component: Board, route: boardRoute }],
 	});
+	self.contribute(CodingRailSections, [PLUGINS_SECTION]);
 	homePart(self, { slot: "tile", part: tasksPlugin.id("tile"), component: BoardTile });
 	self.contribute(Translations, messages.translations);
 });

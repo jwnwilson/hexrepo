@@ -1,0 +1,12 @@
+.end {
+	inline-size: 100%;
+	margin-block: var(--semantic-dimension-space-gap-small) 0;
+	border: 0;
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+/* Nothing to show: no line either */
+.plugins:empty,
+.plugins:empty + .end {
+	display: none;
+}

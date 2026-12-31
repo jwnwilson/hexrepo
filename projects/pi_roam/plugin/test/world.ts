@@ -81,7 +81,7 @@ export async function eventually<T>(attempt: () => Promise<T>): Promise<T> {
 	}
 }
 
-function worldOn(server: TestServer, folder: string): World {
+export function worldOn(server: TestServer, folder: string): World {
 	const root: Root = (fn) => server.host.root(fn, context);
 	const ask = (question: unknown) => answerQuestion(question, server.host, context);
 	return {

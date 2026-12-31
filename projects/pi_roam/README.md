@@ -74,7 +74,7 @@ The board works while tasks are paused.
 
 ## Run tasks on a schedule
 
-**Automations** in the sidebar lists every schedule and when it runs next. It appears once there is one. This is the plugin [pi-roam-automation](https://github.com/badlogic/pi-roam-automation).
+**Automations** in the sidebar, below **Agent tasks**, lists every schedule and when it runs next. It appears once there is one. This is the plugin [pi-roam-automation](https://github.com/badlogic/pi-roam-automation).
 
 1. Start a session for the schedule, and choose its project and model. Each run adds to this same conversation, so give each schedule its own.
 2. In the session, open **+ > New… > Automation**. Write the task, choose how often it repeats and when it first runs. Or ask the agent, such as "every Monday at 6:00 London time, check for outdated dependencies". Say the time zone, because the agent's clock is UTC, and check **Next run** afterwards.
