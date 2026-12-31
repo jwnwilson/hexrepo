@@ -77,7 +77,7 @@ LIMIT_REACHED = (
     f"Today's limit of {MAX_TASKS_PER_DAY} new tasks is reached. "
     "The next one starts after midnight UTC."
 )
-HELD_BACK = "After midnight UTC"
+HELD_BACK = "Starts after midnight UTC"
 
 CHANGED = "This task changed in Notion. Your text is still here."
 NOT_MOVED = "This task changed in Notion, so it wasn't moved. Try again."
@@ -224,29 +224,38 @@ def _new_status(request: dict[str, Any], name: str) -> Status:
 # The requests
 
 
-def _is_limit_reached(progress: Progress, now: datetime) -> bool:
+def _held_back(
+    pages: tuple[Page, ...], progress: Progress, now: datetime
+) -> frozenset[str]:
+    """The tasks that the daily limit keeps waiting."""
+    waiting = frozenset(page.page_id for page in pages if page.status == Status.TO_DO)
+    if not waiting or not progress.is_switched_on():
+        return frozenset()
     try:
-        return not may_start(progress.load().starts, now)
+        state = progress.load()
     except StateError as error:
         # The tasks matter more than this hint
         logger.warning("Can't tell whether the daily limit is reached. %s", error)
-        return False
+        return frozenset()
+    if may_start(state.starts, now):
+        return frozenset()
+    # Counted already, but Notion may not say In Progress yet
+    return waiting - {state.current.page_id} if state.current else waiting
 
 
 def _list(board: Pages, progress: Progress, now: datetime) -> Json:
     pages = board.pages()
     is_on = progress.is_switched_on()
-    has_waiting = any(page.status == Status.TO_DO for page in pages)
-    is_held_back = is_on and has_waiting and _is_limit_reached(progress, now)
+    held_back = _held_back(pages, progress, now)
 
     def card(page: Page) -> Json:
-        is_waiting = is_held_back and page.status == Status.TO_DO
-        return _card(page, HELD_BACK if is_waiting else _note(page, now))
+        is_held_back = page.page_id in held_back
+        return _card(page, HELD_BACK if is_held_back else _note(page, now))
 
     known = {status for _, statuses, _ in COLUMNS for status in statuses}
     return {
         "isOn": is_on,
-        "notice": LIMIT_REACHED if is_held_back else "" if is_on else PAUSED,
+        "notice": LIMIT_REACHED if held_back else "" if is_on else PAUSED,
         "view": {"name": board.view.name, "url": board.view.link},
         "columns": [
             {

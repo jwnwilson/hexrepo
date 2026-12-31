@@ -9,6 +9,7 @@ from uuid import UUID
 import httpx
 
 from harness_helper.adaptor.notion import NotionBoard
+from harness_helper.domain.models import Run
 from harness_helper.domain.state import State
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
@@ -40,12 +41,13 @@ class Memory:
 
     is_on: bool = True
     starts: tuple[datetime, ...] = ()
+    current: Run | None = None
 
     def is_switched_on(self) -> bool:
         return self.is_on
 
     def load(self) -> State:
-        return State(starts=self.starts)
+        return State(self.current, self.starts)
 
 
 class FakeNotion:

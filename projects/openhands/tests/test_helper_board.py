@@ -8,6 +8,7 @@ import pytest
 from fake_notion import NOW, FakeNotion, Memory, id_of, text
 
 from harness_helper.domain.errors import StateError
+from harness_helper.domain.models import Run
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY
 from harness_helper.domain.state import State
 from harness_helper.domain.task_board import handle
@@ -124,6 +125,18 @@ def test_says_when_the_daily_limit_holds_a_task_back(
     noted = {card["title"] for card in cards if "midnight UTC" in card["note"]}
     assert noted == ({"To Do"} if is_full else set())
     assert (f"limit of {MAX_TASKS_PER_DAY}" in answer["notice"]) is is_full
+
+
+def test_does_not_hold_back_the_last_task_while_it_starts() -> None:
+    """It counts before Notion says In Progress, which can fail for a while."""
+    notion = FakeNotion()
+    last = notion.add(1, "To Do", "Last")
+    current = Run(last, "Last", "c", NOW, is_launched=False)
+
+    answer = ask(notion, Memory(starts=FULL, current=current), do="list")["ok"]
+
+    assert answer["notice"] == ""
+    assert answer["columns"][1]["cards"][0]["note"] == ""
 
 
 def test_the_limit_is_no_news_while_nothing_waits() -> None:
