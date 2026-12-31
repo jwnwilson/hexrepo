@@ -183,6 +183,7 @@
 /* A finger needs more room than a mouse */
 @media (pointer: coarse) {
   .task-board :is(button, .tools button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
+  .task-board :is(input:not([type="checkbox"]), textarea.title) { min-height: 2.75rem; }
   .task-board button.icon { width: 2.75rem; }
   .task-board :is(aside .links, .source, .archive li) a { padding-block: 0.75rem; }
   .task-board aside .links { row-gap: 0; margin-block: -0.75rem; }
@@ -210,7 +211,8 @@
   /* The tab says the same. Screen readers still get the heading */
   .task-board .columns h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .task-board .nothing { display: block; padding: 2.5rem 1rem; text-align: center; }
-  .task-board .card { padding: 0.875rem 1rem; }
+  /* Room for the tabs above a card that gets the keyboard */
+  .task-board .card { padding: 0.875rem 1rem; scroll-margin-top: 5.75rem; }
   .task-board .card .name { font-size: 0.9375rem; }
   /* Side by side, so that the description comes sooner */
   .task-board aside { gap: 0.875rem; }

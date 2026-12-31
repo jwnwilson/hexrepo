@@ -156,7 +156,7 @@ export function openBoard(root, memory, app) {
       const focused = document.activeElement?.dataset.card;
       const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
       const drawn = columnsNow(list.columns, moving);
-      drawColumns(drawn, tabs.draw(drawn), unsaved);
+      drawColumns(drawn, tabs.draw(drawn, at !== null), unsaved);
       if (focused) focusCard(focused);
     },
     () => {
@@ -164,7 +164,12 @@ export function openBoard(root, memory, app) {
     },
     memory.list,
   );
-  const focusCard = (id) => [...columns.querySelectorAll("a")].find(({ dataset }) => dataset.card === id)?.focus();
+  const focusCard = (id) => {
+    const card = [...columns.querySelectorAll("a")].find(({ dataset }) => dataset.card === id);
+    card?.focus();
+    // On a small screen it may be in a column that isn't shown, where nothing can have the keyboard
+    if (card && document.activeElement !== card) tabs.node.querySelector('[aria-pressed="true"]')?.focus();
+  };
   fresh.draw();
   const stop = () => {
     fresh.stop();

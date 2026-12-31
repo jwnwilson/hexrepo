@@ -25,17 +25,26 @@ export function columnTabs(memory, choose, receive) {
     receive(tab, column);
     return tab;
   };
+  // Not in the memory, or the board would open there again although something else needs the owner
+  let first = null;
+  let isSettled = false;
   const drawTabs = drawer(node, (columns, shown) => columns.map((column) => drawTab(column, column.title === shown)));
 
   return {
     node,
-    /** Returns the title of the column to show. It only changes when the owner chooses another. */
-    draw(columns) {
-      if (!columns.some(({ title }) => title === memory.column)) memory.column = firstOf(columns);
+    /**
+     * Returns the title of the column to show. While the board is open, it only changes when
+     * the owner chooses another, or when the first fresh list replaces an old one.
+     */
+    draw(columns, isFresh) {
+      const has = (name) => columns.some(({ title }) => title === name);
+      if (!isSettled || !has(first)) first = firstOf(columns);
+      isSettled ||= isFresh;
+      const shown = has(memory.column) ? memory.column : first;
       const focused = [...node.children].indexOf(document.activeElement);
-      drawTabs(columns, memory.column);
+      drawTabs(columns, shown);
       node.children[focused]?.focus();
-      return memory.column;
+      return shown;
     },
   };
 }

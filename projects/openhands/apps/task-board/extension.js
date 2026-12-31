@@ -309,16 +309,24 @@ function columnTabs(memory, choose, receive) {
     receive(tab, column);
     return tab;
   };
+  let first = null;
+  let isSettled = false;
   const drawTabs = drawer(node, (columns, shown) => columns.map((column) => drawTab(column, column.title === shown)));
   return {
     node,
-    /** Returns the title of the column to show. It only changes when the owner chooses another. */
-    draw(columns) {
-      if (!columns.some(({ title }) => title === memory.column)) memory.column = firstOf(columns);
+    /**
+     * Returns the title of the column to show. While the board is open, it only changes when
+     * the owner chooses another, or when the first fresh list replaces an old one.
+     */
+    draw(columns, isFresh) {
+      const has = (name) => columns.some(({ title }) => title === name);
+      if (!isSettled || !has(first)) first = firstOf(columns);
+      isSettled ||= isFresh;
+      const shown = has(memory.column) ? memory.column : first;
       const focused = [...node.children].indexOf(document.activeElement);
-      drawTabs(columns, memory.column);
+      drawTabs(columns, shown);
       node.children[focused]?.focus();
-      return memory.column;
+      return shown;
     }
   };
 }
@@ -491,7 +499,7 @@ function openBoard(root, memory, app) {
       const focused = document.activeElement?.dataset.card;
       const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
       const drawn = columnsNow(list.columns, moving);
-      drawColumns(drawn, tabs.draw(drawn), unsaved);
+      drawColumns(drawn, tabs.draw(drawn, at2 !== null), unsaved);
       if (focused) focusCard(focused);
     },
     () => {
@@ -499,7 +507,11 @@ function openBoard(root, memory, app) {
     },
     memory.list
   );
-  const focusCard = (id) => [...columns.querySelectorAll("a")].find(({ dataset }) => dataset.card === id)?.focus();
+  const focusCard = (id) => {
+    const card = [...columns.querySelectorAll("a")].find(({ dataset }) => dataset.card === id);
+    card?.focus();
+    if (card && document.activeElement !== card) tabs.node.querySelector('[aria-pressed="true"]')?.focus();
+  };
   fresh.draw();
   const stop = () => {
     fresh.stop();
@@ -3633,6 +3645,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 /* A finger needs more room than a mouse */
 @media (pointer: coarse) {
   .task-board :is(button, .tools button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
+  .task-board :is(input:not([type="checkbox"]), textarea.title) { min-height: 2.75rem; }
   .task-board button.icon { width: 2.75rem; }
   .task-board :is(aside .links, .source, .archive li) a { padding-block: 0.75rem; }
   .task-board aside .links { row-gap: 0; margin-block: -0.75rem; }
@@ -3660,7 +3673,8 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
   /* The tab says the same. Screen readers still get the heading */
   .task-board .columns h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .task-board .nothing { display: block; padding: 2.5rem 1rem; text-align: center; }
-  .task-board .card { padding: 0.875rem 1rem; }
+  /* Room for the tabs above a card that gets the keyboard */
+  .task-board .card { padding: 0.875rem 1rem; scroll-margin-top: 5.75rem; }
   .task-board .card .name { font-size: 0.9375rem; }
   /* Side by side, so that the description comes sooner */
   .task-board aside { gap: 0.875rem; }
