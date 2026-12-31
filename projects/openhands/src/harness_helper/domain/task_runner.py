@@ -14,12 +14,13 @@ from harness_helper.domain.models import (
     CLOSED,
     WAITING,
     Comment,
+    PullRequest,
     Run,
     Status,
     Task,
     Tool,
 )
-from harness_helper.domain.pulls import find_pull
+from harness_helper.domain.pulls import pull_to_work_on
 from harness_helper.domain.rules import (
     Step,
     branch_name,
@@ -148,12 +149,13 @@ class TaskRunner:
                 if not replies:
                     continue
                 text = self.board.read(task.page_id)
+                pull = self._other_pull(task)
                 if conversation and self.agent.status(conversation) is None:
                     conversation = None
             except ServiceError as error:
                 logger.warning("Could not read a task's replies. %s", error)
                 continue
-            self._reply(state, task, comments, replies, text, conversation)
+            self._reply(state, task, comments, replies, text, conversation, pull)
             return True
         return False
 
@@ -165,6 +167,7 @@ class TaskRunner:
         replies: Sequence[Comment],
         text: str | None,
         conversation: str | None,
+        pull: PullRequest | None,
     ) -> None:
         known = state.records.get(task.page_id)
         old = known.digest if known else ""
@@ -176,7 +179,7 @@ class TaskRunner:
             self.store.save(state.remember(task.page_id, record))
             return
         changed = (task.title, text) if text and known and new != old else None
-        message = prompts.reply_message(self._said(replies), changed)
+        message = prompts.reply_message(self._said(replies), changed, pull)
         run = Run(
             task.page_id,
             task.title,
@@ -235,11 +238,17 @@ class TaskRunner:
         self._launch(started, run)
 
     def _branch(self, task: Task) -> str:
-        """Without a link, a new task starts even if GitHub is down."""
+        pull = self._other_pull(task)
+        return pull.branch if pull else branch_name(task.page_id)
+
+    def _other_pull(self, task: Task) -> PullRequest | None:
+        """The one that the owner linked, if it isn't the task's own."""
+        # Without a link, work starts even if GitHub is down
         if not task.pull_request:
-            return branch_name(task.page_id)
-        pull = find_pull(self.pull_requests, task.page_id, task.pull_request)
-        return pull.branch if pull and pull.is_open else branch_name(task.page_id)
+            return None
+        pull = pull_to_work_on(self.pull_requests, task.page_id, task.pull_request)
+        is_own = pull is None or pull.branch == branch_name(task.page_id)
+        return None if is_own else pull
 
     # The current turn
 
@@ -309,7 +318,7 @@ class TaskRunner:
 
     def _deliver(self, run: Run) -> None:
         link = self.board.task(run.page_id).pull_request
-        pull = find_pull(self.pull_requests, run.page_id, link)
+        pull = pull_to_work_on(self.pull_requests, run.page_id, link)
         if pull is None or not pull.is_open or pull.is_draft:
             self._block(run)
             return

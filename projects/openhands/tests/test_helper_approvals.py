@@ -243,6 +243,43 @@ def test_another_link_needs_another_look(seen: World) -> None:
     assert seen.pulls.approved == [OTHER.head]
 
 
+def move(world: World, status: str) -> None:
+    columns = world.notion.pages[world.page]["properties"]
+    columns["Status"]["status"] = {"name": status}
+    world.look()
+
+
+@pytest.mark.parametrize("is_noticed_first", [True, False])
+def test_leaving_review_and_coming_back_does_not_hide_another_link(
+    seen: World, is_noticed_first: bool
+) -> None:
+    """The task boards can move a task too."""
+    seen.pulls.other = OTHER
+    seen.link(OTHER.url)
+    if is_noticed_first:
+        seen.look()
+    move(seen, "Backlog")
+    move(seen, "In Review")
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+
+    assert seen.pulls.approved == []
+    assert seen.answers == [approvals.LOOK_AGAIN]
+
+
+def test_one_approval_is_enough_after_the_agent_changed_the_code(seen: World) -> None:
+    seen.pulls.pull = replace(PULL, head="sha-2")
+    seen.look()
+    move(seen, "In Progress")
+    move(seen, "In Review")
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+
+    assert seen.pulls.approved == ["sha-2"]
+
+
 def test_an_old_approval_does_not_cover_a_later_push(seen: World) -> None:
     seen.notion.say(seen.page, "approve", by="ana")
     seen.look()

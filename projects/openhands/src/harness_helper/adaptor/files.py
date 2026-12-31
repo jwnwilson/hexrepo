@@ -146,10 +146,16 @@ class FileStore:
 
 def _decode_look(look: Any) -> Look:
     version = look["version"]
+    link = version[0] if version else None  # For files from before it was saved
     if version is not None:
-        link, url, head = version
-        version = (link, url, head)
-    return Look(version, frozenset(map(str, look["comments"])))
+        shown, url, head = version
+        version = (shown, url, head)
+    return Look(
+        version,
+        frozenset(map(str, look["comments"])),
+        link=look.get("link", link),
+        is_away=bool(look.get("is_away", False)),
+    )
 
 
 class FileLooks:
@@ -172,7 +178,12 @@ class FileLooks:
 
     def save(self, looks: Mapping[str, Look]) -> None:
         content = {
-            page: {"version": look.version, "comments": sorted(look.comments)}
+            page: {
+                "version": look.version,
+                "comments": sorted(look.comments),
+                "link": look.link,
+                "is_away": look.is_away,
+            }
             for page, look in looks.items()
         }
         try:

@@ -69,6 +69,19 @@ def test_merges_the_pull_request_that_the_owner_linked(
     assert world.status_of("p1") == Status.DONE
 
 
+def test_a_linked_pull_request_merged_by_hand_closes_the_task_and_nothing_else(
+    world: World, reviewed: Service
+) -> None:
+    """Its own one was approved too, before the owner linked another."""
+    world.other = replace(OTHER, is_open=False, is_merged=True)
+    world.add("p1", Status.IN_REVIEW, conversation_id="c", pull_request=OTHER.url)
+
+    reviewed.run()
+
+    assert world.merged == []
+    assert world.status_of("p1") == Status.DONE
+
+
 def test_never_merges_a_task_that_is_not_in_review(
     world: World, reviewed: Service
 ) -> None:

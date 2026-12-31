@@ -154,3 +154,5 @@ class Look:
     # That lasts until they were told to look again
     version: Version | None
     comments: frozenset[str]
+    link: str | None = None  # On the task, when the owner could last read it
+    is_away: bool = False  # Whether the task left In Review since

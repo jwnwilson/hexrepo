@@ -3371,7 +3371,7 @@ function openTask(root, id, memory, { ask: ask2, address: address2, navigate }, 
     const answer = await fresh.change(() => ask2({ ...request, id }));
     const task = answer.ok ?? answer.task;
     const isClash = task && changesOf(kept.draft, task) && isOutdated(kept.draft, task);
-    const isDone = request.do === "save" && task && isSaved(kept.draft, task);
+    const isDone = request.do === "save" && !("pullRequest" in request) && task && isSaved(kept.draft, task);
     kept.isBusy = false;
     kept.refusal = "ok" in answer || isClash || isDone ? null : answer;
     return isDone ? { ok: task } : answer;

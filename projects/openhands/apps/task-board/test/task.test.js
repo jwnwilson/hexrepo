@@ -79,6 +79,19 @@ test("says why a link was refused, and tries again on the newest version", async
   assert.equal(world.find('[role="alert"]'), null);
 });
 
+test("an earlier save that arrived doesn't make a refused link look saved", async () => {
+  world.type("Title", "Mine");
+  world.answers.save = DOWN;
+  await world.click("Save");
+  await world.click("Change pull request");
+  // Only its answer was lost
+  world.answers.save = { error: "changed", message: "This task changed.", task: { ...TASK, title: "Mine", version: "v2" } };
+  typeLink("https://github.com/o/r/pull/99");
+  await world.click("Save link");
+
+  assert.match(world.find("dialog.small").textContent, /This task changed/);
+});
+
 test("offers to add a pull request when there is none", async () => {
   world.answers.read = { ok: { ...TASK, pullRequest: null } };
   await world.open("t1");

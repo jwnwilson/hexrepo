@@ -6,9 +6,9 @@ import pytest
 from helper_world import LINK, OTHER, PULL, World
 
 from harness_helper.domain.models import PullRequest
-from harness_helper.domain.pulls import clean_link, find_pull
+from harness_helper.domain.pulls import clean_link, find_pull, pull_to_work_on
+from harness_helper.domain.rules import branch_name
 
-CLOSED = replace(PULL, is_open=False)
 MERGED = replace(OTHER, is_open=False, is_merged=True)
 
 
@@ -46,28 +46,32 @@ def test_anything_else_is_not_a_pull_request(link: str) -> None:
     assert clean_link(link) is None
 
 
+MINE = replace(OTHER, branch=branch_name("p1"), is_open=False)
+
+
 @pytest.mark.parametrize(
-    ("own", "other", "link", "expected"),
+    ("own", "other", "link", "in_review", "to_work_on"),
     [
-        (PULL, OTHER, None, PULL),
-        (PULL, OTHER, OTHER.url, OTHER),
-        (None, OTHER, OTHER.url.replace("me/hexrepo", "Me/HexRepo"), OTHER),
-        (None, OTHER, OTHER.url.replace("me/hexrepo", "me/other"), None),
-        (PULL, None, OTHER.url, PULL),
-        # A task that was started again after its link was merged
-        (PULL, MERGED, OTHER.url, PULL),
-        # Closed by hand, so the link tells more than an abandoned attempt
-        (CLOSED, MERGED, OTHER.url, MERGED),
-        (None, MERGED, OTHER.url, MERGED),
-        (CLOSED, None, OTHER.url, CLOSED),
+        (PULL, OTHER, None, PULL, PULL),
+        (PULL, OTHER, OTHER.url, OTHER, OTHER),
+        (None, OTHER, OTHER.url.replace("me/", "Me/"), OTHER, OTHER),
+        (None, OTHER, OTHER.url.replace("me/hexrepo", "me/other"), None, None),
+        (PULL, None, OTHER.url, PULL, PULL),
+        # Merged by hand, or the task was started again after that
+        (PULL, MERGED, OTHER.url, MERGED, PULL),
+        (None, MERGED, OTHER.url, MERGED, None),
+        # An older one from the task's own branch
+        (PULL, MINE, MINE.url, PULL, PULL),
     ],
 )
 def test_the_link_wins_while_it_can_be_used(
     own: PullRequest | None,
     other: PullRequest | None,
     link: str | None,
-    expected: PullRequest | None,
+    in_review: PullRequest | None,
+    to_work_on: PullRequest | None,
 ) -> None:
     world = World(pull=own, other=other)
 
-    assert find_pull(world, "p1", link) == expected
+    assert find_pull(world, "p1", link) == in_review
+    assert pull_to_work_on(world, "p1", link) == to_work_on

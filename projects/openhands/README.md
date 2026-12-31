@@ -321,10 +321,10 @@ It is an OpenHands App in `apps/task-board`, turned off and on like the one abov
 
 A task normally uses the pull request from its own branch, `agent/notion-` and the page's ID, and the server adds the link when the agent finishes. To use another one, such as one that already existed, change the task's **Pull request** link on the board or in Notion:
 
-- **Before an agent starts:** it continues on that pull request's branch.
+- **Before an agent starts, or with your next reply:** it continues on that pull request's branch.
 - **After it stopped:** set the status to **In Review**. Approving and merging then use the linked one.
-- It must be open, go into the default branch and be in the first repository in `GITHUB_REPOSITORIES`, not in a fork. Otherwise the server looks at the task's own branch, and refuses an approval in Notion.
-- If you change the link of a task that is already **In Review**, your first **approve** in Notion is answered with a request to look and approve again. That is on purpose, because an agent may be able to change links on the board.
+- It must be open, go into the default branch and be in the first repository in `GITHUB_REPOSITORIES`, not in a fork. Agents don't work on any other, and it isn't merged.
+- If you change the link of a task that is or was **In Review**, your first **approve** in Notion is answered with a request to look and approve again. That is on purpose, because an agent may be able to change links on the board.
 
 ### Approve with a comment in Notion
 

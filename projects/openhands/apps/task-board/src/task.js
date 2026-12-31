@@ -29,7 +29,7 @@ export function openTask(root, id, memory, { ask, address, navigate }, board) {
     // Words that clash get an explanation of their own
     const isClash = task && changesOf(kept.draft, task) && isOutdated(kept.draft, task);
     // An earlier try had arrived
-    const isDone = request.do === "save" && task && isSaved(kept.draft, task);
+    const isDone = request.do === "save" && !("pullRequest" in request) && task && isSaved(kept.draft, task);
     kept.isBusy = false;
     kept.refusal = "ok" in answer || isClash || isDone ? null : answer;
     return isDone ? { ok: task } : answer;

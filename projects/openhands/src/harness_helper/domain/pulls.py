@@ -35,12 +35,25 @@ def is_link_to(link: str | None, pull: PullRequest) -> bool:
 def find_pull(
     pull_requests: PullRequests, page_id: str, link: str | None
 ) -> PullRequest | None:
+    """The one to approve and merge. Also a linked one that was merged by hand, or the
+    task's own one could be merged after it."""
+    branch = branch_name(page_id)
     linked = _linked(pull_requests, link)
-    if linked and linked.is_open:
-        return linked
-    own = pull_requests.latest(branch_name(page_id))
-    # The link can be from before the task was started again
-    return own if own and own.is_open else linked or own
+    # Of its own branch, the latest counts: the link can be to an older one
+    is_other = linked is not None and linked.branch != branch
+    return linked if is_other else pull_requests.latest(branch)
+
+
+def pull_to_work_on(
+    pull_requests: PullRequests, page_id: str, link: str | None
+) -> PullRequest | None:
+    """Leaves out a linked one that nothing can be added to, which can be from before
+    the task was started again."""
+    pull = find_pull(pull_requests, page_id, link)
+    branch = branch_name(page_id)
+    if pull and pull.branch != branch and not (pull.is_open and pull.is_for_main):
+        return pull_requests.latest(branch)
+    return pull
 
 
 def _linked(pull_requests: PullRequests, link: str | None) -> PullRequest | None:

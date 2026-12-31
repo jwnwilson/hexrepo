@@ -6,12 +6,12 @@ be trusted with it, because an agent may be able to use the owner's login there.
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from harness_helper.domain.errors import Refused, ServiceError
 from harness_helper.domain.interfaces import Approver, LookStore, PullRequests, Reviews
 from harness_helper.domain.models import Comment, Look, Page, PullRequest, Version
-from harness_helper.domain.pulls import find_pull, is_link_to
+from harness_helper.domain.pulls import clean_link, find_pull, is_link_to
 from harness_helper.domain.rules import is_approval
 
 NAME = "Approvals"
@@ -40,6 +40,7 @@ WRONG_LINK = (
 REFUSED = f"GitHub refused the approval. {ON_GITHUB}"
 
 SHORT_COMMIT = 7
+KEEP_AWAY = 500  # Tasks that left In Review and may come back
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +52,12 @@ def approved(pull: PullRequest) -> str:
     )
 
 
+def _link(page: Page) -> str | None:
+    return clean_link(page.pull_request or "") or page.pull_request
+
+
 def _version(page: Page, pull: PullRequest | None) -> Version:
-    link = page.pull_request
+    link = _link(page)
     return (link, pull.url, pull.head) if pull else (link, None, None)
 
 
@@ -75,11 +80,18 @@ class Approvals:
             page.page_id: self._look(page, known.get(page.page_id))
             for page in self.board.in_review()
         }
-        looks = {page_id: look for page_id, look in found.items() if look}
+        away = [
+            (page_id, replace(look, is_away=True))
+            for page_id, look in known.items()
+            if page_id not in found
+        ]
+        here = {page_id: look for page_id, look in found.items() if look}
+        looks = {**dict(away[-KEEP_AWAY:]), **here}
         if looks != known:
             self.store.save(looks)
 
-    def _look(self, page: Page, known: Look | None) -> Look | None:
+    def _look(self, page: Page, saved: Look | None) -> Look | None:
+        known = _on_return(saved, _link(page))
         try:
             # In this order. A push after this line makes GitHub ignore the approval
             pull = find_pull(self.pull_requests, page.page_id, page.pull_request)
@@ -94,10 +106,12 @@ class Approvals:
         except ServiceError as error:
             # Keeps what it knew, so the next pass tries again
             logger.warning("Could not check a task. %s", error)
-            return known
+            return saved
         is_known = known is None or is_same or answer == LOOK_AGAIN
         seen = frozenset(comment.id for comment in comments)
-        return Look(version if is_known else None, seen)
+        if known is None or is_known:
+            return Look(version, seen, _link(page))
+        return Look(None, seen, known.link)
 
     def _answer(
         self,
@@ -118,6 +132,17 @@ class Approvals:
         if not is_link_to(page.pull_request, pull):
             return WRONG_LINK
         return _approve(self.approver, pull) if is_same else LOOK_AGAIN
+
+
+def _on_return(known: Look | None, link: str | None) -> Look | None:
+    """What still counts when a task comes back to In Review.
+
+    The agent's new code is shown as ready, so that starts afresh. Another link isn't:
+    a task board can change it, and move the task out and back to hide that.
+    """
+    if known is None or not known.is_away:
+        return known
+    return None if known.link == link else replace(known, version=None, is_away=False)
 
 
 def _new_approval(comments: Sequence[Comment], known: Look | None) -> Comment | None:

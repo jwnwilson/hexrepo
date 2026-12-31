@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from helper_world import LINK, NOW, OTHER, PULL, Crash, Service, World
@@ -78,12 +79,17 @@ def test_continues_the_pull_request_that_the_owner_linked(
     assert world.links["p1"] == OTHER.url
 
 
-def test_starting_again_after_a_merge_uses_the_tasks_own_branch(
-    world: World, service: Service
+@pytest.mark.parametrize(
+    "change",
+    [{"is_open": False, "is_merged": True}, {"is_for_main": False, "branch": "main"}],
+    ids=["merged", "into another branch"],
+)
+def test_never_works_on_a_linked_pull_request_that_cannot_be_used(
+    world: World, service: Service, change: dict[str, Any]
 ) -> None:
-    """Its link is still there, but nothing can be added to that one."""
+    """The link is still there when a finished task is started again."""
     world.add("p1", pull_request=OTHER.url)
-    world.other = replace(OTHER, is_open=False, is_merged=True)
+    world.other = replace(OTHER, **change)
 
     service.run()
 
