@@ -74,17 +74,19 @@ Then merge. GitHub deploys it and restarts Pi Roam once. The sandboxes let nobod
 
 ### Set up Pi Roam
 
-1. In Pi Roam, make a project called **Shared**, and a project called **Friends** inside it.
-2. In **Shared**:
-   1. Disable **This device** and the **Automation tools**. Do it here, not in Friends, where a friend could undo it.
-   2. Add each sandbox as an SSH machine: host `sandbox-0.sandbox` (then `sandbox-1.sandbox`), port `2222`, user `pi`, and sign in with **Pi's key**. Choose **Test connection** and trust the host key. The sign-in fails for now, so choose **Save anyway**.
-   3. Make the **Sandboxes** item. Make it yourself, because one that somebody else made does nothing. It is what tracks and cleans the sandboxes.
-   <!-- check: the plugin gives the Sandboxes item no page or menu title yet, so confirm what "+ New" calls it, and that it offers it. Confirm too where This device and the Automation tools are disabled, and the order of Test connection, trust and Save anyway. -->
-3. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, choose **Test connection** on each machine.
-4. Run `make verify`. Every line must say `ok`.
-   <!-- check: verify.sh's sandbox checks aren't written yet. Confirm that they pass at this point, or move this step. -->
-5. In **Friends**, open **Session defaults** and choose a model, a sandbox and the folder `/home/pi`. Cleaning moves other folders away, so a default folder inside it would go missing.
-6. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
+1. In Pi Roam, point at **New** in the sidebar, press **...** beside it, and choose **New project…**. Call it **Shared**, and choose the folder **Home**. No sessions will run there.
+2. Press **...** beside **Shared**, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**. Do it here, not in Friends, where a friend could undo it.
+   - **This device**, which is the server itself.
+   - **Automation tools** and **Agent to agent**, both under **Agent tools**. With the second one on, friends' agents could give orders to the sessions that run on the server.
+3. Add each sandbox as a machine, once, and only in Shared. Press **...** beside **Shared**, then **New… > SSH host**:
+   1. Host `sandbox-0.sandbox` (then `sandbox-1.sandbox`), port `2222`, user `pi`, and **Pi's key**.
+   2. Choose **Test connection**, then **Trust this key**. The sign-in fails for now.
+   3. Tick **Save anyway**, and choose **Make**.
+4. Press **...** beside **Shared**, then **New…**, and under **Things** choose **Sandboxes**. Make it yourself, because one that somebody else made does nothing. It tracks and cleans the sandboxes, and its page lists them after about 30 seconds.
+5. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Shared's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
+6. Run `make verify`. Every line must say `ok`.
+7. Press **...** beside **Shared**, then **New… > Project**. Call it **Friends**. Choose a model, and as its folder **Home** on a sandbox. New sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
+8. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
 
 ### Let someone in, or remove them
 
@@ -92,7 +94,8 @@ To let someone in:
 
 1. Put their email address in `ALLOWED_EMAIL`, after yours, separated by a comma. `make secret NAME=ALLOWED_EMAIL` replaces the whole list, so copy all of it.
 2. Run `make deploy`.
-3. Invite them to **Friends** as an **Editor**, with a link that works once.
+3. Press **...** beside **Friends**, choose **Settings**, then **Create link**. Choose the role **Editor**, and under **Options** set **Uses** to **One use**.
+4. Send them the link. To start a session, they click **Friends** in the sidebar.
 
 **Never invite a friend to Global, Shared, or a project outside Shared.** Nothing stops you, and they could reach the server's secrets or change the machines.
 
@@ -107,7 +110,8 @@ A friend who signs out, or clears their browser, needs a new invite. Pi Roam may
 ### Day to day
 
 - **One job in each sandbox.** A sandbox is in use while a session that isn't archived works in it. Nothing stops a second session there, and both then share the files and the preview.
-- **Which are free?** There is no page for this yet, so agree with your friends who uses which. You can also run `kubectl exec -n pi-roam roam-0 -c roam -- cat /home/pi/.local/state/sandboxes/status.json`.
+- **Which are free?** Open **Sandboxes** in the sidebar, under Shared. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under Friends.
+- **Choose a free one.** A new session starts in the default sandbox, even if that is in use. To use another, press **Change folder** above the message box, then choose the sandbox and **Home**.
 - **You pay.** Friends' sessions are billed to your Claude key. When it reaches its spending limit, everything stops. Don't add your [ChatGPT plan](#use-a-chatgpt-plan-optional) to Shared or Friends.
 - **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge friends' pull requests yourself.
 - **Previews run code that nobody has reviewed.** Never type a real password or key into one.
