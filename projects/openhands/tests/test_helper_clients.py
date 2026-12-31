@@ -4,11 +4,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import fake_notion
 import httpx
 import pytest
 from helper_world import LINK
 
-from harness_helper.adaptor.github import APPROVER_LOGIN, GitHubPullRequests
+from harness_helper.adaptor.github import APPROVER_LOGIN, GitHubPullRequests, token_in
 from harness_helper.adaptor.http import call
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.adaptor.openhands import OpenHandsAgent
@@ -119,7 +120,7 @@ class FakeNotion:
 
 
 def board(notion: FakeNotion) -> NotionBoard:
-    return NotionBoard(client(notion), "db", "view")
+    return NotionBoard(client(notion), "db", "view", "Pi Roam")
 
 
 @pytest.mark.parametrize("status", [401, 500, 529])
@@ -298,6 +299,32 @@ def test_posts_a_long_message_as_numbered_comments() -> None:
     assert short == "short"
 
 
+def test_signs_its_comments_so_that_no_other_tool_takes_them_for_a_reply() -> None:
+    notion = fake_notion.FakeNotion()
+    page_id = notion.add(1, "Blocked")
+
+    notion.board("Pi Roam").comment(page_id, "Which one?")
+
+    # Read through the connection of the other tool
+    notion.comments[page_id][0]["created_by"]["id"] = "roam-bot"
+    (comment,) = notion.board("OpenHands").comments(page_id)
+    assert (comment.is_ours, comment.signed) == (True, "Pi Roam")
+
+
+def test_a_comment_is_not_lost_if_notion_refuses_the_name() -> None:
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(400 if "display_name" in sent[-1] else 200, json={})
+
+    transport = httpx.MockTransport(answer)
+    http = httpx.Client(transport=transport, base_url="http://x")
+    NotionBoard(http, "db", "view", "Pi Roam").comment("p1", "Which one?")
+
+    assert sent[-1] == {"parent": {"page_id": "p1"}, "markdown": "Which one?"}
+
+
 def test_a_correct_board_has_no_problems() -> None:
     assert board(FakeNotion()).problems() == ()
 
@@ -335,7 +362,7 @@ def test_starts_the_agent_chosen_in_openhands() -> None:
         return httpx.Response(201, json={})
 
     OpenHandsAgent(client(openhands)).start(
-        "c-1", "/home/agent/tasks/p1", "Do it", "Footer"
+        "c-1", "/home/agent/tasks/p1", "Do it", "Footer", ""
     )
 
     assert sent == [
@@ -373,7 +400,7 @@ def test_does_not_start_without_an_agent() -> None:
     http = client(lambda _: httpx.Response(200, json={"active_agent_profile_id": None}))
 
     with pytest.raises(ServiceError, match="claude-login"):
-        OpenHandsAgent(http).start("c-1", "/x", "Do it", "Footer")
+        OpenHandsAgent(http).start("c-1", "/x", "Do it", "Footer", "")
 
 
 def test_reports_the_status_of_a_session() -> None:
@@ -446,7 +473,7 @@ def github(tmp_path: Path, **answers: Any) -> tuple[GitHubPullRequests, list[Any
             return httpx.Response(200, json=answers["pulls"] if is_match else [])
         return httpx.Response(200, json=answers[path.rsplit("/", 1)[1]])
 
-    return GitHubPullRequests(client(handle), "hexrepo", token), sent
+    return GitHubPullRequests(client(handle), "hexrepo", token_in(token)), sent
 
 
 def test_finds_the_latest_pull_request_for_a_branch(tmp_path: Path) -> None:
@@ -483,7 +510,7 @@ def test_a_number_without_a_pull_request_is_not_an_outage(tmp_path: Path) -> Non
             return httpx.Response(200, json={"repositories": names})
         return httpx.Response(404)
 
-    assert GitHubPullRequests(client(answer), "hexrepo", token).at(9) is None
+    assert GitHubPullRequests(client(answer), "hexrepo", token_in(token)).at(9) is None
 
 
 def test_notices_a_pull_request_into_another_branch(tmp_path: Path) -> None:
@@ -601,6 +628,33 @@ def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
     assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
 
 
+@pytest.mark.parametrize(
+    "answer", [{"data": {}}, {"errors": [{"type": "FORBIDDEN"}], "data": None}]
+)
+def test_marks_a_draft_as_ready(answer: dict[str, Any]) -> None:
+    """GitHub answers 200 even if it refused."""
+    asked: list[Any] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/installation/repositories":
+            names = [{"full_name": "me/hexrepo"}]
+            return httpx.Response(200, json={"repositories": names})
+        if request.method == "GET":
+            assert request.url.path == "/repos/me/hexrepo/pulls/9"
+            return httpx.Response(200, json={**OPEN, "node_id": "PR_x"})
+        asked.append((request.url.path, json.loads(request.content)["variables"]))
+        return httpx.Response(200, json=answer)
+
+    pull_requests = GitHubPullRequests(client(handle), "hexrepo", lambda: "t")
+    if "errors" in answer:
+        with pytest.raises(Refused):
+            pull_requests.mark_ready(PULL)
+    else:
+        pull_requests.mark_ready(PULL)
+
+    assert asked == [("/graphql", {"id": "PR_x"})]
+
+
 @pytest.mark.parametrize("status", [403, 405, 422])
 def test_a_merge_with_conflicts_is_refused(tmp_path: Path, status: int) -> None:
     with pytest.raises(Refused):
@@ -612,10 +666,10 @@ def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
     token = tmp_path / "token"
 
     with pytest.raises(ServiceError, match="token"):
-        GitHubPullRequests(http, "hexrepo", token).latest("b")
+        GitHubPullRequests(http, "hexrepo", token_in(token)).latest("b")
     token.write_text("t")
     with pytest.raises(ServiceError, match="hexrepo"):
-        GitHubPullRequests(http, "hexrepo", token).latest("b")
+        GitHubPullRequests(http, "hexrepo", token_in(token)).latest("b")
 
 
 def test_looks_past_the_first_page_of_repositories(tmp_path: Path) -> None:
@@ -632,11 +686,11 @@ def test_looks_past_the_first_page_of_repositories(tmp_path: Path) -> None:
         return httpx.Response(200, json=body)
 
     assert (
-        GitHubPullRequests(client(github), "hexrepo", token).repository()
+        GitHubPullRequests(client(github), "hexrepo", token_in(token)).repository()
         == "me/hexrepo"
     )
     with pytest.raises(ServiceError, match="missing"):
-        GitHubPullRequests(client(github), "missing", token).repository()
+        GitHubPullRequests(client(github), "missing", token_in(token)).repository()
     assert pages == [1, 2, 1, 2]
 
 

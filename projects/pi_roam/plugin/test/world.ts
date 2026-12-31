@@ -81,7 +81,7 @@ export async function eventually<T>(attempt: () => Promise<T>): Promise<T> {
 	}
 }
 
-function worldOn(server: TestServer, folder: string): World {
+export function worldOn(server: TestServer, folder: string): World {
 	const root: Root = (fn) => server.host.root(fn, context);
 	const ask = (question: unknown) => answerQuestion(question, server.host, context);
 	return {
@@ -105,11 +105,16 @@ function worldOn(server: TestServer, folder: string): World {
 export async function startWorld(script?: readonly string[], others: readonly string[] = []): Promise<World> {
 	const server = await testServer({ plugins: [TEST_MODEL_PROVIDER, await installed(), ...others] }, context);
 	const world = worldOn(server, await newFolder());
-	if (script === undefined) return world;
+	if (script !== undefined) await chooseModel(world, script);
+	return world;
+}
+
+/** Makes a model with these answers the default for new sessions. Its provider is the answer. */
+export async function chooseModel({ server, root }: World, script: readonly string[], name = "Claude") {
 	const by = await owner(server, context);
-	const pi = await world.root(piOf);
-	const provider = await testModelProvider(server, { workspace: pi, by, script: [...script] }, context);
-	await world.root(async (ctx) => {
+	const pi = await root(piOf);
+	const provider = await testModelProvider(server, { workspace: pi, by, script: [...script], name }, context);
+	await root(async (ctx) => {
 		const { list } = await ctx.get(ThingsList, { workspace: pi, kind: SessionDefaultsKind.name, from: "" });
 		const { rows } = await until(list, ({ rows }) => rows.length > 0, within("the defaults", ctx));
 		const thing = idOf(SessionDefaultsKind, rows[0]!)!;
@@ -117,5 +122,5 @@ export async function startWorld(script?: readonly string[], others: readonly st
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" as const };
 		await withTicks(defaults, "edit")!.setFields({ model }, ctx);
 	});
-	return world;
+	return provider;
 }

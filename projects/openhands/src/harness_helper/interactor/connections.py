@@ -12,7 +12,7 @@ import httpx
 
 from harness_helper.adaptor import github, notion
 from harness_helper.adaptor.files import ViewChoice
-from harness_helper.adaptor.github import GitHubPullRequests
+from harness_helper.adaptor.github import GitHubPullRequests, token_in
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.domain.errors import ServiceError, StateError
 from harness_helper.domain.models import WAITING, Status, Tool
@@ -49,7 +49,7 @@ def notion_client(token: str, timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
 
 @contextmanager
 def connect(
-    token_path: Path, view_id: str | None = None
+    token_path: Path, tool_name: str, view_id: str | None = None
 ) -> Iterator[tuple[NotionBoard, GitHubPullRequests]]:
     """To the view that the owner chose, unless `view_id` is another."""
     token = setting("NOTION_TOKEN")
@@ -61,8 +61,8 @@ def connect(
         httpx.Client(base_url=github.API_URL, timeout=TIMEOUT_SECONDS) as pulls,
     ):
         yield (
-            NotionBoard(board, database_id, view_id),
-            GitHubPullRequests(pulls, repository, token_path),
+            NotionBoard(board, database_id, view_id, tool_name),
+            GitHubPullRequests(pulls, repository, token_in(token_path)),
         )
 
 

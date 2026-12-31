@@ -36,7 +36,7 @@ Pi Roam can also use OpenAI's models on a ChatGPT Go, Plus, Pro or Business plan
 4. When it says **Signed in**, choose **Make**. Then pick one of its models in a session.
 5. In ChatGPT, open **Settings > Usage** and set a weekly limit for Pi. Leave the use of credits off, so that it stops at the limit instead of costing more.
 
-Keep a Claude model as the default for new sessions if you use [Notion tasks](#start-tasks-from-notion). They use the default, and can't carry on when the plan reaches its limit.
+Keep a Claude model as the default for new sessions if you use [Notion tasks](#start-tasks-from-notion). They use the model of [their project](#projects), and can't carry on when the plan reaches its limit.
 
 The agent may be able to read this sign-in, as it can the Claude key. To cut it off, open **Settings > Security and login > Sign in with ChatGPT** in ChatGPT and disconnect Pi.
 
@@ -50,7 +50,7 @@ GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/
 
 ## Start tasks from Notion
 
-Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit, on GitHub or [with a comment in Notion](../openhands/README.md#approve-with-a-comment-in-notion). See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
+Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit, on GitHub or [on the task](../openhands/README.md#approve-on-the-task). See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
 
 1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. A task with no Agent goes to OpenHands.
 2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs only "Agent is Pi Roam". The [task board](#task-board) shows the tasks in that view, with only the latest 10 that are Done.
@@ -60,6 +60,23 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
 
 Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of OpenHands' 10.
+
+### Projects
+
+Each task's session goes into a project in Pi Roam's sidebar, so you can work on several without mixing them. This is only in Pi Roam. In OpenHands, the project is a tag on the task.
+
+1. In Notion, add a **select** column called **Project** to Agent tasks, with an option for each project, such as `aipet`. It's optional, and any other type of column is ignored.
+2. Choose a project on a task before you set it to To Do. Pi Roam uses its project with the same name, whatever the capitals, or creates it.
+3. A task without one goes to the default project, **Hexrepo**. **Default project: Change** on the task board sets another.
+
+**Project** at the top of the task board shows only one project's tasks. It doesn't change which tasks the agent takes, and your browser remembers it.
+
+Good to know:
+
+- **A session stays where it started.** If you change a task's project later, or for sessions from before this, use **Move to** in Pi Roam. If you rename an option in Notion, new tasks go to a project with the new name.
+- **Only projects at the top of the sidebar count**, not one inside another. If you share such a project, the people in it see its tasks' sessions too.
+- **A new project copies your default model** as it is then. If you change the default later, change it in each project's **Session defaults** too. Tasks use the default only while their project has no model, or one that is no longer offered.
+- Every task still works on the same repository, in a folder of its own. The agent is told the project you chose.
 
 ### Task board
 
@@ -76,7 +93,7 @@ The board works while tasks are paused.
 
 ## Run tasks on a schedule
 
-**Automations** in the sidebar lists every schedule and when it runs next. It appears once there is one. This is the plugin [pi-roam-automation](https://github.com/badlogic/pi-roam-automation).
+**Automations** in the sidebar, below **Agent tasks**, lists every schedule and when it runs next. It appears once there is one. This is the plugin [pi-roam-automation](https://github.com/badlogic/pi-roam-automation).
 
 1. Start a session for the schedule, and choose its project and model. Each run adds to this same conversation, so give each schedule its own.
 2. In the session, open **+ > New… > Automation**. Write the task, choose how often it repeats and when it first runs. Or ask the agent, such as "every Monday at 6:00 London time, check for outdated dependencies". Say the time zone, because the agent's clock is UTC, and check **Next run** afterwards.
@@ -89,6 +106,20 @@ Before you rely on it:
 - **It repeats by interval**, such as every day or every week, not "on weekdays". When the clocks change, the time moves by an hour, so correct **Next run**.
 - If Pi Roam was down, a missed schedule runs once when it is back. In an archived session it doesn't run.
 - Schedules live in Pi Roam's own data, which has no backups.
+
+### Weekly skills review
+
+OpenHands has [this review](../openhands/README.md#weekly-skills-review) too, but only reads its own chats. To have Pi Roam's chats reviewed, make a schedule that repeats every week, in a session of its own, with this task:
+
+```text
+This is the scheduled weekly skills review.
+
+The owner set up this schedule, so it counts as the owner asking for it. Clone https://github.com/jwnwilson/hexrepo into a new temporary folder. Don't use a copy that is already here, because it can be old. In it, read .agents/skills/improve-skills/SKILL.md and follow it, including its rules for a scheduled run. Collect with --days 7 --any-folder.
+
+Nobody is watching, so don't ask questions. Open one draft pull request at most, and never merge one. Delete the folder when you finish. End with what you found, or that nothing was worth changing.
+```
+
+Keep the first sentence as it is: the review uses it to leave out its own session.
 
 ## Commands
 
@@ -117,7 +148,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To log out**, use **Sign out** at the bottom of your settings in Pi Roam (click your initial). It ends the Auth0 login for this address too, and the next login asks who you are again. On a shared computer, also sign out of the account you used, such as Google, and open `https://<AUTH0_DOMAIN>/v2/logout`.
 - **If you lose a device**, ending its sign-in in Pi Roam isn't enough, because its Auth0 login gets a new one. First sign that device out of your Google account and end its session in Auth0 (**User Management > Users**). Then put a new `OAUTH2_PROXY_COOKIE_SECRET` in `.env.roam` (`openssl rand -hex 16`) and run `make deploy`, which logs everyone out of this address. Then end its sign-in under **Your settings > Sign-ins and security**.
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
-- **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. It can't approve its own pull requests.
+- **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task).
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) is somebody else's, fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
 - **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`.
@@ -136,7 +167,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
-| A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
+| A Notion task is Blocked with an error straight away | Open its conversation. Usually no default model is chosen, or the Claude key reached its limit |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
 | The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
 | **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |

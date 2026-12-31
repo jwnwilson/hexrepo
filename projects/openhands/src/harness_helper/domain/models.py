@@ -10,6 +10,15 @@ MAX_TEXT = 1900
 MAX_NAME = 200  # OpenHands and Pi Roam refuse more
 UNTITLED = "Untitled task"
 SOMEONE = "Someone"  # If Notion doesn't give the name
+OWNER = "Owner"  # Signs on a task board that nobody else can use
+
+OPENHANDS = "OpenHands"
+PI_ROAM = "Pi Roam"
+# In the links to each tool's conversations, before the ID
+CONVERSATION_PATHS = {
+    OPENHANDS: "/conversations",
+    PI_ROAM: "/x/hexrepo.agent-tasks/session",
+}
 
 
 class Status(StrEnum):
@@ -34,6 +43,8 @@ class Task:
     conversation_id: str | None
     task_id: str = ""  # Such as HEX-7, if the board has a column for it
     pull_request: str | None = None  # The link, which may be to anything
+    conversation: str | None = None  # The same
+    project: str = ""
 
     @property
     def name(self) -> str:
@@ -63,6 +74,7 @@ class Run:
     is_launched: bool
     message: str = ""
     is_reply: bool = False
+    project: str = ""  # As in Notion
 
 
 @dataclass(frozen=True)
@@ -93,6 +105,7 @@ class Page:
     tags: tuple[str, ...]
     attributes: tuple[Attribute, ...]
     task_id: str
+    project: str = ""
 
 
 @dataclass(frozen=True)
@@ -129,6 +142,15 @@ class PullRequest:
     branch: str
 
 
+@dataclass(frozen=True)
+class Offer:
+    """Whether a task's pull request can be approved, and which commit."""
+
+    is_open: bool
+    hint: str = ""
+    commit: str | None = None
+
+
 class Checks(Enum):
     PASSED = auto()
     RUNNING = auto()
@@ -140,6 +162,8 @@ class Tool:
     name: str
     conversation_url: str  # Without the slash and ID at the end
     work_folder: str
+    # For tasks without one. None if the tool has no projects
+    default_project: str | None = None
 
 
 # The link on the task, then the pull request and its latest commit

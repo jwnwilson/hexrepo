@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from harness_helper.domain.approval_desk import NotApproved
 from harness_helper.domain.errors import (
     BadRequest,
     PageGone,
@@ -20,15 +21,19 @@ from harness_helper.domain.errors import (
     StateError,
     ViewGone,
 )
-from harness_helper.domain.interfaces import Pages, Progress
+from harness_helper.domain.interfaces import DefaultProject, Desk, Pages, Progress
 from harness_helper.domain.models import (
     MAX_TEXT,
+    OWNER,
     SOMEONE,
+    WAITING,
     Attribute,
     Message,
+    Offer,
     Page,
     Status,
 )
+from harness_helper.domain.projects import MAX_PROJECT, Projects, tidy
 from harness_helper.domain.pulls import clean_link
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
 from harness_helper.domain.view import view_id_in
@@ -39,7 +44,6 @@ MAX_VERSION = 100
 MAX_LINK = 2_000
 MAY_SET = (Status.BACKLOG, Status.TO_DO, Status.IN_REVIEW, Status.DONE)
 
-OWNER = "Owner"  # Signs replies where nobody else can use the board
 NEEDS_YOU = "Needs you"
 # Each column's name, its statuses, and what dropping a card there sets
 COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
@@ -63,6 +67,13 @@ STATUS_HINTS: dict[str, str] = {
     Status.TO_DO: "An agent starts on it",
     Status.DONE: "Closes the task",
 }
+NO_DESK = "Approve the pull request on GitHub."
+NO_OFFER = "Can't tell right now what can be approved. You can approve on GitHub."
+DESK_DOWN = (
+    "GitHub or Notion didn't answer in time. The approval may still have worked, so "
+    "look at the task again before you retry."
+)
+RELOAD = "The board has changed. Reload the page, then approve again."
 RESTORE_TO_REPLY = "Restore the task to reply."
 RESTORE_FIRST = "Restore the task before you change its status."
 AGENT_WORKING = "An agent is working on this, so it can't be archived yet."
@@ -138,12 +149,19 @@ def handle(
     tool_name: str,
     save_view: Callable[[str], None],
     email: str | None = None,
+    desk: Desk | None = None,
+    projects: DefaultProject | None = None,
 ) -> Json:
     """Answers one request of the board's page. Never raises.
 
-    `email` is of who is logged in, or None if only the owner can use the board."""
+    `email` is of who is logged in, or None if only the owner can use the board.
+    `desk` is None where pull requests can't be approved, and `projects` for a tool
+    without them."""
     try:
-        return {"ok": _answer(request, board, progress, now, save_view, email)}
+        answer = _answer(
+            request, board, progress, now, save_view, email, desk, projects
+        )
+        return {"ok": _with_offer(answer, desk) if "version" in answer else answer}
     except Invalid as error:
         return problem("invalid", str(error))
     except PageGone:
@@ -151,7 +169,7 @@ def handle(
     except TextRefused:
         return problem("refused", REFUSED)
     except Changed as error:
-        return {**problem("changed", str(error)), "task": error.task}
+        return {**problem("changed", str(error)), "task": _with_offer(error.task, desk)}
     except ViewGone as error:
         logger.error("The task board failed. %s", error)
         return problem("unavailable", VIEW_GONE)
@@ -173,12 +191,14 @@ def _answer(
     now: datetime,
     save_view: Callable[[str], None],
     email: str | None,
+    desk: Desk | None,
+    projects: DefaultProject | None,
 ) -> Json:
     if not isinstance(request, dict):
         raise Invalid("The request is not an object.")
     match request.get("do"):
         case "list":
-            return _list(board, progress, now)
+            return _list(board, progress, now, projects)
         case "read":
             return _show(board, _open(board, _page_id(request)))
         case "save":
@@ -187,6 +207,8 @@ def _answer(
             return _move(board, request)
         case "reply":
             return _reply(board, request, email)
+        case "approve":
+            return _approve(board, request, email, desk)
         case "archived":
             return {
                 "cards": [_card(page, _note(page, now)) for page in board.archived()]
@@ -195,6 +217,9 @@ def _answer(
             return _archive(board, request)
         case "view":
             return _change_view(board, request, save_view)
+        case "project" if projects is not None:
+            projects.save(tidy(_words(request, "name", 1, MAX_PROJECT)))
+            return {}
     raise Invalid("The board doesn't know this request.")
 
 
@@ -213,6 +238,14 @@ def _words(request: dict[str, Any], name: str, least: int, most: int) -> str:
     if not isinstance(value, str) or not least <= len(value.strip()) <= most:
         raise Invalid(f"The {name} must have {least} to {most} characters.")
     return value.strip()
+
+
+def _last_seen(request: dict[str, Any]) -> str | None:
+    """The ID of the last message on the page."""
+    after = request.get("after")
+    if after is not None and not isinstance(after, str):
+        raise Invalid("The last message's ID is not valid.")
+    return after
 
 
 def _optional(request: dict[str, Any], name: str, least: int, most: int) -> str | None:
@@ -257,20 +290,34 @@ def _held_back(
     return waiting - {state.current.page_id} if state.current else waiting
 
 
-def _list(board: Pages, progress: Progress, now: datetime) -> Json:
+def _list(
+    board: Pages,
+    progress: Progress,
+    now: datetime,
+    projects: DefaultProject | None,
+) -> Json:
     pages = board.pages()
+    known_projects = (
+        Projects((page.project for page in pages), projects.default())
+        if projects
+        else None
+    )
     is_on = progress.is_switched_on()
     held_back = _held_back(pages, progress, now)
 
     def card(page: Page) -> Json:
         is_held_back = page.page_id in held_back
-        return _card(page, HELD_BACK if is_held_back else _note(page, now))
+        shown = _card(page, HELD_BACK if is_held_back else _note(page, now))
+        if known_projects is None:
+            return shown
+        return {**shown, "project": known_projects.of(page.project)}
 
     known = {status for _, statuses, _ in COLUMNS for status in statuses}
     return {
         "isOn": is_on,
         "notice": LIMIT_REACHED if held_back else "" if is_on else PAUSED,
         "view": {"name": board.view.name, "url": board.view.link},
+        **(_projects(known_projects) if known_projects else {}),
         "columns": [
             {
                 "title": name,
@@ -284,6 +331,11 @@ def _list(board: Pages, progress: Progress, now: datetime) -> Json:
             for name, statuses, drop in COLUMNS
         ],
     }
+
+
+def _projects(projects: Projects) -> Json:
+    names = {"default": projects.default, "names": list(projects.names)}
+    return {"projects": names}
 
 
 def _in_order(
@@ -374,7 +426,7 @@ def _show(board: Pages, opened: Opened) -> Json:
         "isArchived": bool(page.is_archived),
         "canArchive": _archive_hint(page) == "",
         "archiveHint": _archive_hint(page),
-        "messages": [_message(message) for message in board.messages(page.page_id)],
+        "messages": [_message(each) for each in board.messages(page.page_id)],
         "reply": {"isOpen": hint is not None, "hint": hint or closed},
     }
 
@@ -454,18 +506,67 @@ def _move(board: Pages, request: dict[str, Any]) -> Json:
 def _reply(board: Pages, request: dict[str, Any], email: str | None) -> Json:
     page_id = _page_id(request)
     text = _words(request, "text", 1, MAX_TEXT)
-    after = request.get("after")
-    if after is not None and not isinstance(after, str):
-        raise Invalid("The last message's ID is not valid.")
+    after = _last_seen(request)
     opened = _open(board, page_id)
     if opened.page.is_archived:
         raise Invalid(RESTORE_TO_REPLY)
     if opened.page.status not in REPLY_HINTS:
         raise Invalid(NO_REPLY)
-    author = OWNER if email is None else board.name_of_email(email)
+    author = _author(board, email)
     if not _has_arrived(board.messages(page_id), text, after, author):
         board.reply_from_board(page_id, text, author)
     return _show(board, opened)
+
+
+def _approve(
+    board: Pages, request: dict[str, Any], email: str | None, desk: Desk | None
+) -> Json:
+    page_id = _page_id(request)
+    if "commit" not in request:
+        raise Invalid(RELOAD)  # A page from before the board could do this
+    commit = _words(request, "commit", 1, MAX_VERSION)
+    page = board.page(page_id)
+    if desk is None:
+        raise Invalid(NO_DESK)
+    try:
+        desk.approve(page.page_id, commit, email)
+    except NotApproved as error:
+        raise Changed(_show(board, _open(board, page_id)), str(error)) from None
+    except ServiceError as error:
+        logger.warning("Could not approve. %s", error)
+        task = _show(board, _open(board, page_id))
+        # Not asked again now, because it would be just as slow
+        raise Changed(_offering(task, Offer(False, NO_OFFER)), DESK_DOWN) from None
+    return _show(board, _open(board, page_id))
+
+
+def _with_offer(task: Json, desk: Desk | None) -> Json:
+    """Asks each time, so that the button always fits what is on GitHub."""
+    if "approve" in task:
+        return task
+    if task["status"] not in WAITING or task["isArchived"]:
+        offer = Offer(is_open=False)
+    elif desk is None:
+        offer = Offer(False, NO_DESK)
+    else:
+        try:
+            offer = desk.look(str(task["id"]))
+        except ServiceError as error:
+            logger.warning("Could not ask what can be approved. %s", error)
+            offer = Offer(False, NO_OFFER)
+    return _offering(task, offer)
+
+
+def _offering(task: Json, offer: Offer) -> Json:
+    shown = {"isOpen": offer.is_open, "hint": offer.hint, "commit": offer.commit}
+    return {**task, "approve": shown}
+
+
+def _author(board: Pages, email: str | None) -> str:
+    if email is None:
+        return OWNER
+    name = board.name_of_email(email)
+    return SOMEONE if name == OWNER else name  # Not to be taken for the owner
 
 
 def _archive(board: Pages, request: dict[str, Any]) -> Json:

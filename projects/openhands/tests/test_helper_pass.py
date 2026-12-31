@@ -118,6 +118,31 @@ def test_asks_for_an_answer_without_a_finished_pull_request(
     assert "Reply here" in world.our_comments[0]
 
 
+def test_links_a_draft_as_soon_as_the_agent_opened_it(
+    world: World, service: Service
+) -> None:
+    """So the owner finds it even if the agent stops with a question or an error."""
+    service.run()
+    world.pull = replace(PULL, is_draft=True)
+
+    service.run()
+
+    assert world.status_of("p1") == Status.IN_PROGRESS
+    assert world.links["p1"] == PULL.url
+
+
+def test_a_link_that_can_not_be_saved_does_not_hold_up_the_task(
+    world: World, service: Service
+) -> None:
+    service.run()
+    world.pull = replace(PULL, is_draft=True)
+    world.fail = {"edit": ServiceError("Notion answered 502")}
+
+    service.finish_turn()
+
+    assert world.status_of("p1") == Status.BLOCKED
+
+
 def test_a_long_message_links_to_the_rest(world: World, service: Service) -> None:
     world.says = "x" * 2 * MAX_QUOTE
     service.run()
@@ -313,3 +338,38 @@ def test_works_and_links_where_the_tool_says(world: World, service: Service) -> 
 
     assert world.started == [("/home/pi/projects/tasks/p1", "Task p1")]
     assert "https://h/x/p/session/" in world.our_comments[0]
+
+
+@pytest.mark.parametrize(
+    ("project", "default", "expected"),
+    [
+        ("aipet", "Hexrepo", "aipet"),
+        ("", "Hexrepo", "Hexrepo"),
+        ("aipet", None, ""),  # A tool without projects
+    ],
+)
+def test_starts_a_task_in_its_project(
+    world: World, service: Service, project: str, default: str | None, expected: str
+) -> None:
+    world.add("p1", project=project)
+    service.tool = replace(service.tool, default_project=default)
+    service.run()
+
+    assert world.projects == [expected]
+    is_named = "belongs to the project aipet" in world.messages[0]
+    assert is_named == (expected == "aipet")
+
+
+def test_starts_in_the_same_project_after_a_crash(
+    world: World, service: Service
+) -> None:
+    world.add("p1", project="aipet")
+    service.tool = replace(service.tool, default_project="Hexrepo")
+    world.fail = {"start": Crash()}
+    with pytest.raises(Crash):
+        service.run()
+
+    world.fail = {}
+    service.run()
+
+    assert world.projects == ["aipet"]

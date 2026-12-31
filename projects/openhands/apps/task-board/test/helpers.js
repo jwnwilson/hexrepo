@@ -44,6 +44,7 @@ export const TASK = {
     },
   ],
   reply: { isOpen: true, hint: "The agent carries on within a minute." },
+  approve: { isOpen: false, hint: "" },
 };
 export const DOWN = { error: "unavailable", message: "Notion can't be reached. Try again." };
 
@@ -73,7 +74,7 @@ export function start() {
     window,
     asked: [],
     visited: [],
-    answers: { list: { ok: LIST }, read: { ok: TASK }, move: { ok: {} }, save: { ok: TASK }, reply: { ok: TASK }, archive: { ok: {} }, archived: { ok: { cards: [] } }, view: { ok: {} } },
+    answers: { list: { ok: LIST }, read: { ok: TASK }, move: { ok: {} }, save: { ok: TASK }, reply: { ok: TASK }, approve: { ok: TASK }, archive: { ok: {} }, archived: { ok: { cards: [] } }, view: { ok: {} }, project: { ok: {} } },
     of: (kind) => world.asked.filter((request) => request.do === kind),
   };
   globalThis.fetch = async (url, { method, headers, body, signal }) => {

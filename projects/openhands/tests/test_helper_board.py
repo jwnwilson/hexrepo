@@ -450,6 +450,8 @@ def test_cannot_reply_when_no_agent_would_read_it(status: str) -> None:
     [
         None,
         [],
+        {"do": "approve", "id": id_of(1)},
+        {"do": "approve", "id": id_of(1), "commit": " "},
         {"do": "delete", "id": id_of(1)},
         {"do": ["list"]},
         {"do": "read", "id": "../users/me"},

@@ -1,4 +1,4 @@
-"""Only the owner, writing in Notion, can approve, and only code they could have seen."""
+"""Only the owner can approve, and only code they could have seen."""
 
 from collections.abc import Mapping
 from dataclasses import replace
@@ -34,6 +34,9 @@ class FakeGitHub:
 
     def checks(self, pull: PullRequest) -> Checks:
         raise AssertionError("Only the tasks' job looks at the checks")
+
+    def mark_ready(self, pull: PullRequest) -> None:
+        raise AssertionError("Only the tasks' job does this")
 
     def merge(self, pull: PullRequest) -> None:
         raise AssertionError("Only the tasks' job merges")
@@ -124,10 +127,9 @@ def test_anything_more_than_the_word_is_for_the_agent(seen: World, words: str) -
     ("by", "name"),
     [
         ("ben", ""),
-        # The page of a task board. An agent may be able to use the owner's login
-        ("bot", "Ana (board)"),
-        # Pi Roam's connection, whose token its agent can read
-        ("roam-bot", "Ana (board)"),
+        # Others may use OpenHands' task board too
+        ("bot", "Ben (board)"),
+        ("bot", "Someone (board)"),
         ("roam-bot", "Ana"),
         ("roam-bot", ""),
     ],
@@ -141,13 +143,54 @@ def test_nobody_else_can_approve(seen: World, by: str, name: str) -> None:
     assert seen.pulls.approved == []
 
 
-def test_says_where_to_approve_instead_of_on_a_board(seen: World) -> None:
-    seen.notion.say(seen.page, "approve", by="bot", name="Ana (board)")
+@pytest.mark.parametrize(
+    ("by", "name"),
+    [
+        ("bot", "Ana (board)"),  # OpenHands' board knows who is logged in
+        ("roam-bot", "Owner (board)"),  # Nobody else can use Pi Roam's
+    ],
+)
+def test_the_owner_can_approve_on_a_board(seen: World, by: str, name: str) -> None:
+    seen.notion.say(seen.page, "approve", by=by, name=name)
 
     seen.look()
     seen.look()
 
-    assert seen.answers[1:] == [approvals.NOT_HERE]
+    assert seen.pulls.approved == ["sha-1"]
+    assert seen.answers[-1] == approvals.approved(PULL)
+
+
+def test_an_approval_on_a_board_waits_for_the_owners_name(seen: World) -> None:
+    """Without the name, nobody can tell whose approval it is."""
+    seen.notion.fail("GET", "/v1/users/ana", 502)
+    seen.notion.say(seen.page, "approve", by="roam-bot", name="Ana (board)")
+    seen.look()
+    assert (seen.pulls.approved, seen.answers) == ([], [])
+    seen.notion.failures.clear()
+
+    seen.look()
+
+    assert seen.pulls.approved == ["sha-1"]
+
+
+def test_answers_an_approval_that_github_already_has(seen: World) -> None:
+    """Or the board would wait for the answer."""
+    seen.pulls.approved = ["sha-1"]
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+
+    assert seen.pulls.approved == ["sha-1"]
+    assert seen.answers == [approvals.approved(PULL)]
+
+
+def test_says_who_can_approve(seen: World) -> None:
+    seen.notion.say(seen.page, "approve", by="ben")
+
+    seen.look()
+    seen.look()
+
+    assert seen.answers == [approvals.NOT_THE_OWNER]
 
 
 def test_the_connections_own_words_are_never_an_approval(seen: World) -> None:

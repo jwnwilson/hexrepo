@@ -95,7 +95,7 @@ Don't choose **Connect to OpenHands** or **OpenHands Cloud**: that switches the 
 
 ### 8. Start tasks from Notion (optional)
 
-Add a task to one Notion view, and an agent starts on it. It asks you a question or finishes a pull request, then comments on the task. Reply there and the same agent carries on. When you approve the pull request, on GitHub or [with a comment](#approve-with-a-comment-in-notion), the server merges it.
+Add a task to one Notion view, and an agent starts on it. It asks you a question or finishes a pull request, then comments on the task. Reply there and the same agent carries on. When you approve the pull request, on GitHub or [on the task](#approve-on-the-task), the server merges it.
 
 | Status | Set by | Means |
 |---|---|---|
@@ -136,7 +136,8 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 - **Replying:** write a normal comment on the task's page. Don't resolve it until the agent has answered, because Notion hides resolved comments from the server. Comments on GitHub don't reach the agent.
 - **Task IDs:** with the **Task ID** column, Notion numbers every task, including existing ones. The task board shows the number, and conversations are called `HEX-7 - Fix the footer`. Without the column, they have only the title. A conversation follows a new ID or title within about a minute, while tasks aren't paused and the task is in the view, and not in Backlog, Done or archived. If you rename a conversation yourself, your name stays until the ID or title changes. The first time this runs, it names the conversations of all open tasks.
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
-- **Approving:** comment **approve** on the task in Notion, once you have [set that up](#approve-with-a-comment-in-notion), or approve on GitHub. Your approval is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. On GitHub, open the pull request, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
+- **Approving:** choose **Approve** on the task board, also while the task is Blocked, or comment **approve** on the task in Notion, once you have [set that up](#approve-on-the-task), or approve on GitHub. Your approval is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. On GitHub, open the pull request, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
+- **Finding the pull request:** the task links to it within about 30 seconds after the agent opens it, also while it is a draft.
 - **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
 - **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes.
 
@@ -164,7 +165,7 @@ Git ignores these, so keep copies somewhere private, such as a password manager:
 |---|---|
 | `.env.host` | Every setting and secret |
 | `github-app.pem` | The GitHub App's key. You can create another |
-| `approver-app.pem` | The key of the App that [records approvals](#approve-with-a-comment-in-notion). You can create another |
+| `approver-app.pem` | The key of the App that [records approvals](#approve-on-the-task). You can create another |
 | `infra/tf/terraform.tfvars` | The server's size, location and SSH key |
 | `infra/tf/terraform.tfstate` | Terraform's record of what it created. Without it, delete the server, firewall, SSH key and DNS record by hand before rebuilding |
 | `~/.ssh/id_ed25519` | Access to the server |
@@ -298,6 +299,20 @@ To turn the App off, use **Customize > Apps**. The next deploy turns it on again
 
 Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. Open **Agent tasks** too. If something is missing, the chat itself still works.
 
+## Fork a conversation
+
+Point at a message and choose **Branch from here** to try another way without losing the first one. The new conversation remembers everything up to that message, and both can carry on.
+
+- **From the agent's message,** the fork starts right after it. **From your own message,** it starts just before it, with your text ready to change.
+- **Files are shared, not copied.** Going back in the chat doesn't undo changes to files. The fork's agent is told to make its own git worktree before it changes any, but check when both are working.
+- **A fork of a Notion task isn't part of the task.** It doesn't write to Notion or count towards the daily limit.
+- **Cost:** forking is free. The fork's first message reads the whole history again, which uses your Claude plan.
+- **If it can't be done,** a message says why, and nothing is created. In the middle of a step, pick another message or wait.
+
+By itself, OpenHands leaves a fork on the original's Claude session, so each would see the other's messages. On the home cluster, `src/harness/claude_fork.py` gives the fork a session of its own. `infra/agent/canvas_ui_tool.py` loads it into OpenHands' server. The Hetzner server doesn't have this, so don't fork there.
+
+It works only with the server version it was tested with, and refuses to fork on any other. When `make check-canvas` says `FAIL  forking`, try these with the new version, then change `TESTED_VERSION`: fork from an early message, check that the fork doesn't know what came later, and use both conversations again after a restart.
+
 ## Task board
 
 **Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
@@ -306,35 +321,46 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - **Edit a task or reply to the agent:** click it. It opens over the board, or in full screen if you prefer. Each task has its own address, so you can share or bookmark it. Your reply also appears as a comment in Notion, with your name, where Markdown signs such as `**` stay visible.
 - **Markdown and images:** descriptions and messages are shown as Markdown. Notion's own blocks, such as callouts, toggles and tables, are shown too, without their colours. **Edit** shows the text as Notion sends it, with tags such as `<code>`. **Add an image** takes the `https` link of an image, not a file. If a description holds an image that was uploaded to Notion, the board shows it, but you can only edit that text in Notion. Images load from their own site when you open a task, so that site can see your visit.
 - **Change the pull request:** open the task and choose **Change pull request**, or **Add a pull request**. See [which pull request a task uses](#which-pull-request-a-task-uses).
-- **Other columns** of your database, such as a priority, appear in the task. Change them in Notion.
+- **Other columns** of your database, such as a priority, appear in the task. Change them in Notion. **Project** also [groups the sessions in Pi Roam](../pi_roam/README.md#projects).
 - **Archive a task:** use the button on its card or in the task. It leaves the board and agents ignore it, but it stays in Notion. **Archived** lists the latest 50, to restore them. This needs the **Archived** checkbox from step 8. A task in **In Progress** can't be archived.
-- **Show another Notion view:** choose **Change** beside the view's name and paste the view's address. It must be a view of the same database. **Agents on that server then take tasks from it too**, so it must not show tasks that another tool takes, such as Pi Roam's. If you later change `NOTION_VIEW_ID` and deploy, that one is used again.
+- **Show another Notion view:** choose **Change** beside the view's name and paste the view's address. It must be a view of the same database. **Agents on that server then take tasks from it too**, so it must not show tasks that another tool takes, such as Pi Roam's: both could start the same one. Replies go to the tool that has the conversation. To move a task to the other tool, set its status to **To Do** again. If you later change `NOTION_VIEW_ID` and deploy, that one is used again.
 - Notion stays the source of truth. The board shows the tasks in the same Notion view as the service, and refreshes every 15 seconds. If a task changed in Notion while you were editing, you choose which version to keep.
 - **Backlog is always empty?** Your Notion view hides it. Remove the filter **Status is not Backlog** there. Until then, a task you move to Backlog leaves the board.
 - **"This server is paused"** means that this server won't start your tasks. The other one may. Only one takes tasks at a time.
-- It can't approve or merge a pull request, and "approve" written here doesn't count. Write that in Notion, or use the link in the task.
-- It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks or their links, choose another view, or reply as you.
+- **Approve a pull request:** open a task that is **In Review** and choose **Approve**. See [how approving works](#approve-on-the-task).
+- It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks or their links, choose another view, reply as you, or [approve its own code](#approve-on-the-task).
 
 It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/harness_helper`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads. Pi Roam's image includes the same file, so its board changes with the next image.
 
 ### Which pull request a task uses
 
-A task normally uses the pull request from its own branch, `agent/notion-` and the page's ID, and the server adds the link when the agent finishes. To use another one, such as one that already existed, change the task's **Pull request** link on the board or in Notion:
+A task normally uses the pull request from its own branch, `agent/notion-` and the page's ID, and the server adds the link as soon as the agent opened it, also while it is a draft. To use another one, such as one that already existed, change the task's **Pull request** link on the board or in Notion:
 
 - **Before an agent starts, or with your next reply:** it continues on that pull request's branch.
 - **After it stopped:** set the status to **In Review**. Approving and merging then use the linked one.
 - It must be open, go into the default branch and be in the first repository in `GITHUB_REPOSITORIES`, not in a fork. Agents don't work on any other, and it isn't merged.
-- If you change the link of a task that is or was **In Review**, your first **approve** in Notion is answered with a request to look and approve again. That is on purpose, because an agent may be able to change links on the board.
+- If you change the link of a task that is or was **In Review**, your first approval is answered with a request to look and approve again. That is on purpose, because an agent may be able to change links on the board.
 
-### Approve with a comment in Notion
+### Approve on the task
 
-Comment **approve** on a task that is **In Review**, for either OpenHands or Pi Roam. Within about 30 seconds the [harness helper](#the-harness-helper) records it on GitHub. The agent's server then merges the pull request, once its checks pass.
+Open a task on the task board of OpenHands or Pi Roam, and choose **Approve**. That approves the pull request on GitHub at once, and the board shows whether it worked. The agent's server then merges it, once its checks pass.
+
+- **In Review:** the button names the pull request and the commit. If newer code arrives while the task is open, the button goes away until you say that you looked again.
+- **Blocked:** the agent waits for an answer. If it already opened a pull request, you can approve that as it is instead of answering. The task goes to In Review, and a draft is marked as ready before it is merged. If you approved it before but a check failed, approve again to retry.
+- **No button?** On a task In Review, the board says why. You can always approve on GitHub.
+
+You can also comment **approve** on a task that is **In Review** in Notion. The [harness helper](#the-harness-helper) records that on GitHub within about 30 seconds.
 
 - Write only that word. "Approve once the title is fixed" goes to the agent as feedback.
-- **It covers the code as it was since the task went to In Review.** If the code or the task's link changed after that, or you comment within seconds of it, it asks you to look and approve again. Its answer names the pull request and commit it approved.
-- Only your own account counts, and only in Notion itself. An agent may be able to use your login on the task boards.
+- It covers the code as it was since the task went to In Review. If the code or the task's link changed after that, or you approve within seconds of it, it asks you to look and approve again.
+
+Both ways:
+
+- Only you count. OpenHands' board compares the email address of who is logged in with the one of your Notion user, so the Notion connection must be allowed to read email addresses.
+- **An agent could fake an approval, and so merge its own code.** Pi Roam's agents share a pod with its board, so they can ask for one too, and OpenHands' may be able to use your login. The pull request's checks must still pass, and each approval is a comment on the task that names the commit.
 - **Whoever can use your Notion account can approve code**, so turn on two-step verification there.
-- It works while OpenHands runs on the home cluster, even with its tasks paused, and also covers tasks of the Hetzner server. When it's down, your comment waits, or you can approve on GitHub.
+- It works while OpenHands runs on the home cluster, even with its tasks paused. A comment also covers tasks of the Hetzner server, whose own board has no button. When the cluster is down, approve on GitHub.
+- The key is only in two containers: `harness-helper`, for comments, and `approver` beside the task board, for the button. Pi Roam can reach the second one on its own port, and nothing else in OpenHands.
 
 GitHub only accepts an approval from someone other than the author, so this uses a second GitHub App. To set it up, after [Notion on the cluster](#run-it-on-k3s):
 
@@ -360,7 +386,7 @@ Without the permission, or if the person isn't found, the message says **Someone
 
 A small program that does the jobs around the agents that must not be left to an agent. Every 30 seconds it does each job once:
 
-1. Records your [approvals](#approve-with-a-comment-in-notion) from Notion on GitHub. Only on the home cluster.
+1. Records your [approvals](#approve-on-the-task) on GitHub. Only on the home cluster.
 2. Moves [Notion tasks](#8-start-tasks-from-notion-optional) along: starts them, passes on your replies, and merges what you approved.
 
 It runs beside OpenHands as a user of its own, so agents can't read its keys: the container `harness-helper` in `canvas-0` on the cluster, and `harness-helper.timer` on Hetzner. Its records are in a folder still called `notion-station`, its old name, so that nothing is lost.
@@ -371,7 +397,7 @@ The code is in `src/harness_helper`, in hexrepo's layers:
 |---|---|
 | `domain` | The rules, and in `interfaces.py` what they need from outside. Uses no network and no files |
 | `adaptor` | Notion, GitHub, OpenHands, Pi Roam and the files with its records |
-| `interactor` | What gets started: `openhands.py` for the jobs above, `pi_roam.py` for the same tasks in Pi Roam, and `board_server.py` for the task board. They connect the rules to the adaptors |
+| `interactor` | What gets started: `openhands.py` for the jobs above, `pi_roam.py` for the same tasks in Pi Roam, `board_server.py` for the task board, and `approval_server.py` for its Approve button. They connect the rules to the adaptors |
 
 **To add a job,** write its rules in `domain`, add an adaptor if it talks to something new, and add one line to `jobs` in `interactor/openhands.py`. A job that fails doesn't stop the next one. `tests/test_helper_layers.py` checks the layers.
 
@@ -436,7 +462,8 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
 | The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
 | A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
-| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. For a comment in Notion, also look at the answer below it, and at `kubectl logs -n openhands canvas-0 -c harness-helper` |
+| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. If you commented "approve", also look at the answer below it, and at `kubectl logs -n openhands canvas-0 -c harness-helper` |
+| The board can't tell what can be approved | Approve on GitHub, then look at `kubectl logs -n openhands deploy/board -c approver` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |
 | **Agent tasks** never appeared on Hetzner | Follow [step 8](#8-start-tasks-from-notion-optional). The deploy leaves it out until the Notion settings are saved |

@@ -15,6 +15,7 @@ on:
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
       - .agents/skills/code-workflow/scripts/**
+      - .agents/skills/improve-skills/scripts/**
       - .github/workflows/pi_roam.yaml
   pull_request:
     branches: [ main ]
@@ -29,6 +30,7 @@ on:
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
       - .agents/skills/code-workflow/scripts/**
+      - .agents/skills/improve-skills/scripts/**
       - .github/workflows/pi_roam.yaml
 
   # To deploy again without a change. "Don't wait" interrupts working agents
@@ -88,6 +90,10 @@ jobs:
       with:
         terraform_version: "^1.9"
         terraform_wrapper: false
+    # It reads Pi Roam's chats. The plugin's tests check it against a real Pi Roam
+    - name: Test the skills review
+      working-directory: .agents/skills/improve-skills/scripts
+      run: python3 -m unittest
     - name: Lint
       run: make lint
     - name: Test
@@ -187,8 +193,9 @@ jobs:
     # Pi Roam may still be starting the first time
     - name: Check the login and the agent's limits
       run: |
-        # One check runs inside OpenHands, whose own deploy may be restarting it
+        # Two checks need OpenHands, whose own deploy may be restarting it
         kubectl rollout status -n openhands statefulset/canvas --timeout=10m
+        kubectl rollout status -n openhands deployment/board --timeout=2m
         ./scripts/verify.sh || { sleep 60; ./scripts/verify.sh; }
     - name: Remember what was deployed
       env:

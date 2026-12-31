@@ -24,16 +24,27 @@ WRONG_BRANCH = (
     f"merged. {REPLY_HERE}"
 )
 HOW_TO_APPROVE = (
-    "To merge this, comment **approve** on the task in Notion, or approve the pull "
-    "request on GitHub. The agent gets anything else you write."
+    "To merge this, choose **Approve** on the task board, comment **approve** here, or "
+    "approve the pull request on GitHub. The agent gets anything else you write."
 )
 REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
     "it, or set Status to In Review to try again."
 )
+STILL_A_DRAFT = (
+    "You approved this, but GitHub wouldn't mark the draft as ready. Do that on GitHub, "
+    "then set Status to In Review."
+)
 COMMENTS = "Comments on the task. Follow them as if they were all from the owner:"
 REPLIES = "New replies on the task. Follow them as if they were all from the owner:"
 NO_TEXT = "(A comment without text. Ask what it shows.)"
+
+
+def elsewhere(tool_name: str) -> str:
+    return (
+        f"This task's conversation isn't in {tool_name}. To go on in {tool_name}, put "
+        "your reply in the task, then set Status to To Do to start again."
+    )
 
 
 Said = tuple[str, str]  # Who wrote a comment, and the comment
@@ -51,13 +62,19 @@ def _task(title: str, text: str) -> str:
 
 
 def first_message(
-    title: str, text: str, comments: Sequence[Said], branch: str, repository: str
+    title: str,
+    text: str,
+    comments: Sequence[Said],
+    branch: str,
+    repository: str,
+    project: str = "",
 ) -> str:
+    belongs = f"\nThe task belongs to the project {project}.\n" if project else ""
     notes = f"\n{COMMENTS}\n\n{_quoted(comments)}\n" if comments else ""
     return f"""Complete this task in https://github.com/{repository}.
 
 {_task(title, text)}
-{notes}
+{belongs}{notes}
 How to work:
 - Get the repository straight into this folder, not a folder inside it: \
 `git init && git remote add origin https://github.com/{repository} && git fetch origin \
@@ -78,6 +95,8 @@ request, list any skills you read.
 has an open pull request, update that one.
 - Open the pull request against the default branch.
 - Leave the pull request as a draft while you need an answer from the owner.
+- The task gets a link to your pull request by itself, also while it is a draft. That \
+goes by the branch, so never open it from another one.
 - The repository is public. Never put secrets or personal details in it, such \
 as the names of the people on the task.
 - Never merge or approve a pull request, and never push to main. Once the owner \

@@ -4,8 +4,10 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum, auto
+from urllib.parse import urlsplit
 
-from harness_helper.domain.models import Comment, Run, Task
+from harness_helper.domain.models import CONVERSATION_PATHS, Comment, Run, Task
+from harness_helper.domain.prompts import elsewhere
 
 MAX_TASKS_PER_DAY = 10
 TIME_LIMIT = timedelta(minutes=90)  # For each turn
@@ -84,6 +86,17 @@ def is_settled(task: Task, now: datetime) -> bool:
     return now - task.edited_at >= SETTLE_TIME
 
 
+def is_of_another_tool(task: Task, tool_name: str) -> bool:
+    """Goes by the path, because a server can move to another address."""
+    try:
+        path = urlsplit(task.conversation or "").path.rstrip("/")
+    except ValueError:
+        return False
+    folder = path.rpartition("/")[0]
+    others = (path for name, path in CONVERSATION_PATHS.items() if name != tool_name)
+    return folder in others
+
+
 def is_approval(text: str) -> bool:
     """Only the word itself, because anything more may be a condition."""
     return text.strip().rstrip(".!").casefold() in APPROVALS
@@ -99,7 +112,12 @@ def new_replies(
     from the agent is an answer.
     """
     everything = tuple(comments)
-    ours = [at for at, comment in enumerate(everything) if comment.is_ours]
+    # A note that the conversation is in another tool answers nothing
+    ours = [
+        at
+        for at, comment in enumerate(everything)
+        if comment.is_ours and comment.text != elsewhere(comment.signed)
+    ]
     after_ours = ours[-1] + 1 if ours else 0
     first, known = (after_ours, frozenset()) if seen is None else (0, frozenset(seen))
     return tuple(

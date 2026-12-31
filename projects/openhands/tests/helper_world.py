@@ -67,6 +67,7 @@ class World:
     merged: list[str] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
     started: list[tuple[str, str]] = field(default_factory=list)
+    projects: list[str] = field(default_factory=list)  # Of what was started
     names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     fail: dict[str, Exception] = field(default_factory=dict)
@@ -141,6 +142,12 @@ class World:
             )
         self._after("update")
 
+    def edit(self, page_id: str, *, pull_request: str) -> None:
+        self._before("edit")
+        self.links[page_id] = pull_request
+        task = self.tasks_by_id[page_id]
+        self.tasks_by_id[page_id] = replace(task, pull_request=pull_request)
+
     def comment(self, page_id: str, text: str) -> None:
         self._before("comment")
         self._add_comment(text, is_ours=True)
@@ -155,10 +162,13 @@ class World:
         self._check(conversation_id)
         return self.sessions.get(conversation_id)
 
-    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
+    def start(
+        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+    ) -> None:
         self._before("start")
         assert conversation_id not in self.sessions
         self.started.append((folder, title))
+        self.projects.append(project)
         self._receive(conversation_id, prompt)
         self._after("start")
 
@@ -216,9 +226,14 @@ class World:
     def checks(self, pull: PullRequest) -> Checks:
         return self.check_result
 
+    def mark_ready(self, pull: PullRequest) -> None:
+        self._before("mark_ready")
+        self.pull = replace(pull, is_draft=False)
+
     def merge(self, pull: PullRequest) -> None:
         self._before("merge")
         assert not pull.is_merged
+        assert not pull.is_draft
         self.merged.append(pull.head)
         merged = replace(pull, is_merged=True, is_open=False)
         if pull == self.other:

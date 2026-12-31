@@ -7,13 +7,15 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | File | What it does |
 |---|---|
 | `pass.ts` | Runs the rules, and passes questions and answers |
-| `sessions.ts` | Starts, messages, stops and reads sessions |
+| `sessions.ts` | Starts, messages, stops and reads sessions. Finds or creates the project for each |
 | `sign-in.ts`, `sign-in-page.ts` | Sign in the owner after the Auth0 login, without an owner link |
 | `store.ts` | Remembers which session belongs to which task |
 | `server.ts` | The timer, the board's entry in the sidebar, the links from Notion to a session, and who may use the board |
 | `contract.ts` | How the page reaches the server |
 | `commands.ts` | Asks the rules one thing for the page |
 | `web.tsx` | Shows the page in the coding app, beside its sidebar, and adds its tile on Home |
+| `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |
+| `styles.ts` | Adds styles in a way that Pi Roam allows |
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |
 | `board-page.js` | The page itself. Copied from [OpenHands' task board](../../openhands/apps/task-board), so change it there. `npm run page` copies it again |
 

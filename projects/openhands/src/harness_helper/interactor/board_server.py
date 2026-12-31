@@ -12,9 +12,12 @@ from typing import Any
 
 import uvicorn
 
+from harness_helper.adaptor.approval_desk import desk_at
 from harness_helper.adaptor.files import FileStore, ViewChoice
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.domain.errors import StateError
+from harness_helper.domain.interfaces import Desk
+from harness_helper.domain.models import OPENHANDS
 from harness_helper.domain.task_board import (
     NOT_SET_UP,
     VIEW_UNKNOWN,
@@ -64,11 +67,15 @@ def board_for(settings: Settings) -> NotionBoard:
         notion_client(settings.token, NOTION_TIMEOUT_SECONDS),
         settings.database_id,
         settings.view_id,
+        OPENHANDS,
     )
 
 
 def answerer(
-    settings_folder: Path, state_folder: Path, view_folder: Path
+    settings_folder: Path,
+    state_folder: Path,
+    view_folder: Path,
+    desk: Desk | None = None,
 ) -> Callable[[object, str], Json]:
     progress = FileStore(state_folder)
 
@@ -84,7 +91,9 @@ def answerer(
             logger.error("%s", error)
             return problem("unavailable", VIEW_UNKNOWN)
         now, board = datetime.now(UTC), board_for(chosen)
-        return handle(request, board, progress, now, "OpenHands", choice.save, email)
+        return handle(
+            request, board, progress, now, OPENHANDS, choice.save, email, desk
+        )
 
     return answer
 
@@ -100,7 +109,10 @@ def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     state = setting("STATE_DIRECTORY")
     view = os.environ.get("VIEW_DIRECTORY") or state
-    answer = answerer(SETTINGS_FOLDER, Path(state), Path(view))
+    # Only on the cluster
+    url = os.environ.get("APPROVALS_URL")
+    desk = desk_at(url) if url else None
+    answer = answerer(SETTINGS_FOLDER, Path(state), Path(view), desk)
     app = create_app(answer, origin=f"https://{setting('UI_HOST')}")
     uvicorn.run(app, **listener(os.environ), access_log=False, server_header=False)
 

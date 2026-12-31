@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from harness_helper.domain.errors import Refused, ServiceError
+from harness_helper.domain.errors import NotFound, Refused, ServiceError
 
 MAX_NAME = 80
 PAGE_SIZE = 100
@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 def _name(user: Any) -> str | None:
     """On one line. Notion leaves it out without the permission to read it."""
     return " ".join((user.get("name") or "").split())[:MAX_NAME].rstrip() or None
+
+
+def _email(user: Any) -> str:
+    return ((user.get("person") or {}).get("email") or "").casefold()
 
 
 class People:
@@ -40,9 +44,24 @@ class People:
     def name(self, user_id: str) -> str | None:
         return self._find(self._by_id, user_id, self._ask_for)
 
+    def name_now(self, user_id: str) -> str | None:
+        """None only if Notion says so. Any other problem is an error."""
+        try:
+            return self._ask_for(user_id)
+        except (NotFound, Refused):
+            return None
+
+    def email_now(self, user_id: str) -> str | None:
+        """The same, for the address."""
+        try:
+            user = self._call("GET", f"/v1/users/{user_id}")
+        except (NotFound, Refused):
+            return None
+        return _email(user) or None
+
     def name_of_email(self, email: str) -> str | None:
         """Only if the connection may also read email addresses."""
-        address = email.strip().lower()
+        address = email.strip().casefold()
         return self._find(self._by_email, address, self._search) if address else None
 
     def _find(
@@ -64,7 +83,7 @@ class People:
 
     def _search(self, address: str) -> str | None:
         for user in self._everyone():
-            if ((user.get("person") or {}).get("email") or "").lower() == address:
+            if _email(user) == address:
                 return _name(user)
         return None
 

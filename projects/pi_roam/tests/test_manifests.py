@@ -249,11 +249,11 @@ def test_only_the_login_can_reach_pi_roam(manifests: list[Manifest]) -> None:
     ]
 
 
-def test_agent_only_reaches_the_kubernetes_api_on_private_networks(
+def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
     manifests: list[Manifest],
 ) -> None:
     policy = find(manifests, "NetworkPolicy", "roam")["spec"]
-    dns, internet, kubernetes = policy["egress"]
+    dns, internet, kubernetes, approvals = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
@@ -262,6 +262,14 @@ def test_agent_only_reaches_the_kubernetes_api_on_private_networks(
     (api,) = kubernetes["to"]
     assert api == {"ipBlock": {"cidr": "KUBERNETES_API/32"}}
     assert kubernetes["ports"] == [{"port": 6443, "protocol": "TCP"}]
+    (approver,) = approvals["to"]
+    assert approver == {
+        "namespaceSelector": {
+            "matchLabels": {"kubernetes.io/metadata.name": "openhands"}
+        },
+        "podSelector": {"matchLabels": {"app": "board"}},
+    }
+    assert approvals["ports"] == [{"port": 8011, "protocol": "TCP"}]
 
 
 def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:

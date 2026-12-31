@@ -1,5 +1,6 @@
 """Reads tasks from the Notion board and reports back on them."""
 
+import logging
 from collections.abc import Iterable, Iterator
 from datetime import datetime
 from functools import cached_property
@@ -17,6 +18,8 @@ from harness_helper.adaptor.notion_attributes import (
     STATUS,
     attributes,
     id_columns,
+    project,
+    project_columns,
     tag_columns,
     tags,
     task_id,
@@ -44,6 +47,8 @@ FROM_BOARD = " (board)"  # After the name of who writes on our own task board
 AGENT = "Agent"
 MAX_DONE = 10  # The latest ones are enough for a task board
 MAX_ARCHIVED = 50
+logger = logging.getLogger(__name__)
+
 COLUMN_TYPES = {
     STATUS: "status",
     PULL_REQUEST: "url",
@@ -100,6 +105,7 @@ def _page(page: Any) -> Page:
         tags=tags(columns),
         attributes=attributes(columns),
         task_id=task_id(columns),
+        project=project(columns),
     )
 
 
@@ -113,7 +119,13 @@ def _task(page: Any) -> Task:
         conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
         task_id=task_id(columns),
         pull_request=columns[PULL_REQUEST]["url"],
+        conversation=columns[CONVERSATION]["url"],
+        project=project(columns),
     )
+
+
+def _signature(name: str) -> dict[str, Any]:
+    return {"display_name": {"type": "custom", "custom": {"name": name}}}
 
 
 def _is_deleted(page: Any) -> bool:
@@ -128,8 +140,11 @@ def _asked(columns: Any) -> tuple[str, ...]:
 
 
 class NotionBoard:
-    def __init__(self, client: httpx.Client, database_id: str, view_id: str) -> None:
+    def __init__(
+        self, client: httpx.Client, database_id: str, view_id: str, tool_name: str
+    ) -> None:
         self.view_id = view_id
+        self._tool_name = tool_name
         self._client = client
         self._database_id = database_id
         self._view = f"/v1/views/{view_id}"
@@ -190,7 +205,8 @@ class NotionBoard:
         rules = [_status_rule("does_not_equal", status) for status in CLOSED]
         columns = self._columns()
         rules += _archive_rules(columns, is_archived=False)
-        asked = (STATUS, PULL_REQUEST, CONVERSATION, *id_columns(columns))
+        optional = (*id_columns(columns), *project_columns(columns))
+        asked = (STATUS, PULL_REQUEST, CONVERSATION, *optional)
         return self._query({"and": rules}, "created_time", *asked)
 
     def tasks(self) -> tuple[Task, ...]:
@@ -244,7 +260,7 @@ class NotionBoard:
 
     def in_view(self, view_id: str) -> "NotionBoard":
         """The same database, seen through another view."""
-        return NotionBoard(self._client, self._database_id, view_id)
+        return NotionBoard(self._client, self._database_id, view_id, self._tool_name)
 
     def offers(self, view_id: str) -> bool:
         """Whether tasks can come from this view instead."""
@@ -264,6 +280,10 @@ class NotionBoard:
     def page(self, page_id: str) -> Page:
         if page_id not in self._in_view():
             raise PageGone("The page is not in the view")
+        return _page(self._get(page_id))
+
+    def any_page(self, page_id: str) -> Page:
+        """Also if it isn't in the view."""
         return _page(self._get(page_id))
 
     def _get(self, page_id: str) -> Any:
@@ -315,6 +335,12 @@ class NotionBoard:
     def name_of_email(self, email: str) -> str:
         return self._people.name_of_email(email) or SOMEONE
 
+    def name_of_user(self, user_id: str) -> str | None:
+        return self._people.name_now(user_id)
+
+    def email_of_user(self, user_id: str) -> str | None:
+        return self._people.email_now(user_id)
+
     def _comments(self, page_id: str) -> Iterator[Any]:
         params = {"block_id": page_id}
         while True:
@@ -334,7 +360,7 @@ class NotionBoard:
         return Comment(
             comment["id"],
             plain(comment["rich_text"]),
-            # The approver names itself, and may use another agent's connection
+            # The approver and every tool name themselves, over any connection
             is_ours=(user == self._our_id or is_named) and not is_from_board,
             user_id=user,
             signed=shown.removesuffix(FROM_BOARD) if is_named else "",
@@ -411,15 +437,22 @@ class NotionBoard:
         for number, part in enumerate(parts, start=1):
             # Shows the owner that something is missing, if Notion fails halfway
             count = f"\n\n({number} of {len(parts)})" if len(parts) > 1 else ""
-            self._post_comment(page_id, {"markdown": part + count})
+            self._post_signed(page_id, {"markdown": part + count}, self._tool_name)
 
     def reply_from_board(self, page_id: str, text: str, author: str) -> None:
         self.comment_as(page_id, text, f"{author}{FROM_BOARD}")
 
     def comment_as(self, page_id: str, text: str, author: str) -> None:
-        name = {"type": "custom", "custom": {"name": author}}
-        content = {"rich_text": [{"text": {"content": text}}], "display_name": name}
-        self._post_comment(page_id, content)
+        content = {"rich_text": [{"text": {"content": text}}]}
+        self._post_comment(page_id, {**content, **_signature(author)})
+
+    def _post_signed(self, page_id: str, content: dict[str, Any], author: str) -> None:
+        """The name tells other tools that this isn't a reply from a person."""
+        try:
+            self._post_comment(page_id, {**content, **_signature(author)})
+        except BadRequest as error:
+            logger.warning("Notion refused a comment with a name. %s", error)
+            self._post_comment(page_id, content)
 
     def _post_comment(self, page_id: str, content: dict[str, Any]) -> None:
         body = {"parent": {"page_id": page_id}, **content}

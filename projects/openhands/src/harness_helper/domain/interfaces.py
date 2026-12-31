@@ -9,6 +9,7 @@ from harness_helper.domain.models import (
     Comment,
     Look,
     Message,
+    Offer,
     Page,
     PullRequest,
     Status,
@@ -25,8 +26,9 @@ class Agent(Protocol):
         """In OpenHands' words, or None if there is no such session."""
 
     def start(
-        self, conversation_id: str, folder: str, prompt: str, title: str
-    ) -> None: ...
+        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+    ) -> None:
+        """`project` is empty if the tool has none."""
 
     def send(self, conversation_id: str, text: str) -> None: ...
 
@@ -65,6 +67,8 @@ class Tasks(Protocol):
         pull_request: str | None = None,
         conversation: str | None = None,
     ) -> None: ...
+
+    def edit(self, page_id: str, *, pull_request: str) -> None: ...
 
     def comment(self, page_id: str, text: str) -> None: ...
 
@@ -114,7 +118,35 @@ class Reviews(Protocol):
 
     def comments(self, page_id: str) -> tuple[Comment, ...]: ...
 
+    def name_of_user(self, user_id: str) -> str | None:
+        """None if it may not be read. An error if it can't be right now."""
+
     def comment_as(self, page_id: str, text: str, author: str) -> None: ...
+
+
+class DeskBoard(Protocol):
+    """One task, in any view, for approving it at once."""
+
+    def any_page(self, page_id: str) -> Page: ...
+
+    def email_of_user(self, user_id: str) -> str | None:
+        """In small letters. None if it may not be read. An error if it can't be right
+        now."""
+
+    def update(
+        self, page_id: str, status: Status, *, pull_request: str | None = None
+    ) -> None: ...
+
+    def comment_as(self, page_id: str, text: str, author: str) -> None: ...
+
+
+class Desk(Protocol):
+    """Where a task board gets approvals."""
+
+    def look(self, page_id: str) -> Offer: ...
+
+    def approve(self, page_id: str, commit: str, email: str | None) -> None:
+        """Raises NotApproved with the reason."""
 
 
 class PullRequests(Protocol):
@@ -132,6 +164,9 @@ class PullRequests(Protocol):
 
     def checks(self, pull: PullRequest) -> Checks: ...
 
+    def mark_ready(self, pull: PullRequest) -> None:
+        """No longer a draft."""
+
     def merge(self, pull: PullRequest) -> None: ...
 
 
@@ -146,6 +181,14 @@ class Progress(Protocol):
     def is_switched_on(self) -> bool: ...
 
     def load(self) -> State: ...
+
+
+class DefaultProject(Protocol):
+    """The project of tasks that have none in Notion."""
+
+    def default(self) -> str: ...
+
+    def save(self, name: str) -> None: ...
 
 
 class Store(Progress, Protocol):

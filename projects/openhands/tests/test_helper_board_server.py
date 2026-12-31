@@ -68,6 +68,8 @@ def ask(folder: Path, **request: Any) -> Any:
         ({"X-Forwarded-Email": "ben@example.com"}, "Ben"),
         # Never the address itself, because everyone who can open the task sees this
         ({"X-Forwarded-Email": "guest@example.com"}, "Someone"),
+        # That word is only for a board that nobody else can use
+        ({"X-Forwarded-Email": "sly@example.com"}, "Someone"),
         ({}, "Someone"),
     ],
 )
@@ -100,7 +102,7 @@ def test_two_people_can_send_the_same_words(notion: FakeNotion, folder: Path) ->
     assert send("ben") == ["Ana", "Ben"]
     assert send("guest") == ["Ana", "Ben"]
     searches = [path for _, path, _ in notion.sent if path == "/v1/users"]
-    assert len(searches) == 2 + 3 + 3  # Ana, Ben and the guest. Ben only once
+    assert len(searches) == 2 + 3 + 4  # Ana, Ben and the guest. Ben only once
 
 
 def test_a_reply_is_sent_even_if_names_can_not_be_read(

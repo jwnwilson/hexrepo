@@ -15,6 +15,7 @@ Do the five steps in order. Fix what you find without asking, unless the fix cha
 2. Branch from an updated `origin/main`. Use a separate worktree if other work is in the checkout.
 3. Write a failing test, then the code. Run the project's tests and lint.
 4. Commit only when both pass. Push, then `gh pr create --draft`.
+5. **Add the pull request to its task**, if there is one, so the owner finds it even if you stop with a question. Tasks that OpenHands or Pi Roam gave you, on a branch `agent/notion-...`, get the link by themselves: open the pull request from that branch and from no other. For any other task on a board that you can edit, put the link in its **Pull request** field yourself. If you can't, give the owner the link and say that the task doesn't have it.
 
 If the owner said not to push, do steps 2 to 4 and stop there.
 

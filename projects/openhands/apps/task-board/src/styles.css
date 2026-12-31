@@ -26,7 +26,7 @@
 .task-board :is(p, div, dl):empty { display: none; }
 .task-board a { color: var(--strong); text-underline-offset: 3px; text-decoration: underline; text-decoration-color: var(--edge); }
 .task-board a:hover { text-decoration-color: currentColor; }
-.task-board :is(a, input, textarea, button, summary, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
+.task-board :is(a, input, select, textarea, button, summary, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
 .task-board .quiet { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
 .task-board .trouble { padding: 0.75rem 1rem; border-radius: 8px; background: color-mix(in srgb, var(--oh-danger, #e76a5e) 16%, transparent); overflow-wrap: anywhere; }
 
@@ -67,6 +67,10 @@
 .task-board .tools { margin-left: auto; }
 .task-board .source a { margin-right: 0.25rem; }
 .task-board .tools button { min-height: 2rem; padding-block: 0.125rem; }
+.task-board .projects { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; margin: -0.5rem 0 1.25rem; }
+.task-board .projects > div { display: flex; align-items: center; gap: 0.5rem; }
+.task-board .projects button { min-height: 2rem; padding-block: 0.125rem; }
+.task-board select { max-width: 16rem; min-height: 2rem; padding: 0.125rem 0.5rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--ground); color: var(--strong); font: inherit; }
 .task-board > div > .trouble { margin-bottom: 1.25rem; }
 .task-board .columns { display: grid; grid-auto-columns: minmax(10.5rem, 1fr); grid-auto-flow: column; align-items: start; gap: 0.75rem; margin-inline: -1.25rem; padding: 0.125rem 1.25rem 1rem; overflow-x: auto; scroll-padding-inline: 1.25rem; scroll-snap-type: x proximity; }
 .task-board .columns section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.5rem; min-height: 9rem; padding: 0.625rem; border-radius: 12px; background: color-mix(in srgb, var(--raised) 45%, transparent); scroll-snap-align: start; }
@@ -178,12 +182,12 @@
   .task-board dialog.task > header [title*="ull screen"] { display: none; }
   .task-board dialog > header, .task-board .bar { padding-left: 1rem; padding-right: 0.75rem; }
   .task-board :is(.main, .heading-row, aside) { padding-inline: 1rem; }
-  .task-board :is(input, textarea:not(.title)) { font-size: 1rem; }
+  .task-board :is(input, select, textarea:not(.title)) { font-size: 1rem; }
 }
 
 /* A finger needs more room than a mouse */
 @media (pointer: coarse) {
-  .task-board :is(button, .tools button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
+  .task-board :is(button, select, .tools button, .projects button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
   .task-board :is(input:not([type="checkbox"]), textarea.title) { min-height: 2.75rem; }
   .task-board button.icon { width: 2.75rem; }
   .task-board :is(aside .links, .source, .archive li) a { padding-block: 0.75rem; }
@@ -196,7 +200,7 @@
   .task-board .jump { display: none; }
   .task-board .top { gap: 0 0.75rem; margin-bottom: 0.5rem; }
   .task-board .tools { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
-  .task-board .tools button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
+  .task-board :is(.tools, .projects) button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
   .task-board .tools > button { margin-right: -0.625rem; }
   .task-board .source { flex: 1; flex-wrap: nowrap; gap: 0; min-width: 0; }
   .task-board .source :is(a, .quiet) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
