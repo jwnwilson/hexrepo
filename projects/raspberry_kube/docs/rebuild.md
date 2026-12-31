@@ -18,7 +18,7 @@ Some secrets exist only on your computer, so this step can't be done later.
    ```
 
 3. Save these in a password manager. Git ignores them, and nothing else has a copy:
-   - `projects/openhands/.env.k3s` and `projects/openhands/github-app.pem`
+   - `projects/openhands/.env.k3s` and `projects/openhands/github-app.pem`. Also `approver-app.pem` beside them, if you approve work with a comment in Notion
    - `projects/pi_roam/.env.roam`. The `github-app.pem` beside it is only a link: in a new copy of the repo, `make setup` there creates it again
    - `projects/raspberry_kube/.env.edge` and `projects/raspberry_kube/infra/nodes/inventory.yaml`
    - `projects/openhands/.env.host` and `projects/openhands/infra/tf/terraform.tfstate`, even if the Hetzner server is gone. Step 12 uses them to make sure that it isn't taking tasks
@@ -146,13 +146,13 @@ kubectl get certificate -n cattle-system
    make apps-apply
    ```
 
-2. llm-api and Temporal, without training on rented GPUs. Approve the deploy on GitHub when it asks:
+2. llm-api and Temporal, without training on rented GPUs. It deploys without asking:
 
    ```bash
    gh workflow run llm_training_service.yaml --ref main -f skip_training=true
    ```
 
-3. **When that has finished,** aipet's server, because it uses a login that llm-api's deploy creates. Approve it too:
+3. **When that has finished,** aipet's server, because it uses a login that llm-api's deploy creates:
 
    ```bash
    gh workflow run aipet.yaml --ref main
@@ -166,7 +166,7 @@ kubectl get certificate -n cattle-system
 
 ## 10. Sign in
 
-1. Connect OpenHands to your Claude account, then open `https://agents-k3s.jwnwilson.co.uk`:
+1. Connect OpenHands to your Claude account, then open `https://agents.jwnwilson.co.uk`:
 
    ```bash
    make -C ../openhands k3s-claude-login

@@ -108,7 +108,7 @@ Write `docs/rebuild.md` with the commands above, plus the steps that stay manual
 1. Before: turn off the old cluster's tunnel, Notion services and Temporal workers, so two clusters never do the same work.
 2. Write the SD cards, and install Debian on the desktop.
 3. After `platform-apply`: save Rancher's new login as `KUBE_CONFIG` on GitHub. Without it no workflow can deploy.
-4. After `apps-apply`: approve the GitHub deploys, sign in to Claude in OpenHands, and choose a model in Pi Roam, which uses an API key.
+4. After `apps-apply`: start the GitHub deploys of llm-api and aipet, sign in to Claude in OpenHands, and choose a model in Pi Roam, which uses an API key.
 
 Rehearse it on virtual machines, with test certificates, no public DNS and made-up secrets.
 
@@ -118,8 +118,7 @@ Rehearse it on virtual machines, with test certificates, no public DNS and made-
 
 | Steps | Result |
 |---|---|
-| 4 and 6: nodes, tunnel | Work. A visitor reached Rancher through the tunnel |
-| 5: platform | Only worked when run a second time. The causes are fixed, but it needs another rehearsal |
+| 4, 5 and 6: nodes, platform, tunnel | Worked first time, from empty machines, after fixing what earlier rehearsals found. A visitor reached Rancher through the tunnel |
 | 9: apps | Everything is created in the right order. The apps can't start with made-up secrets |
 | 7, 8, 10 and 12: DNS, Rancher's login, sign-ins, Notion | Not tried: they need the real accounts |
 

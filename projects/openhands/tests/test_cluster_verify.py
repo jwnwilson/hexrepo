@@ -123,7 +123,7 @@ def test_a_complete_cluster_passes(tmp_path: Path) -> None:
 
     assert code == 0, output
     assert "FAIL" not in output
-    for site in ("rancher", "agents-k3s", "sandbox-3", "roam", "llm-api", "temporal"):
+    for site in ("rancher", "agents", "sandbox-3", "roam", "llm-api", "temporal"):
         assert f"{site}.jwnwilson.co.uk" in output
 
 
