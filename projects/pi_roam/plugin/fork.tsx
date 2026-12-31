@@ -1,6 +1,7 @@
 // The Fork button under each finished answer, and the line in a fork that says where it came from.
 import { IconButton, Tooltip } from "@earendil-works/elanor-react";
-import { type FacetSelf, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { type FacetSelf, mayMake, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	CallSplitIcon,
 	Components,
@@ -11,6 +12,7 @@ import {
 	useLinks,
 	useMessages,
 	useNarrowViewport,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import {
@@ -25,6 +27,9 @@ import styles from "./fork.module.css";
 import { messages } from "./messages.ts";
 
 const NOTHING = [] as const;
+const INFO = ["info"] as const;
+const MAKES = ["makes"] as const;
+const PROBLEMS = { not_found: "forkNotFound", not_allowed: "forkNotAllowed", failed: "forkFailed" } as const;
 /** Pi Roam names an answer by the time it was given: `a:<time>`. */
 const ANSWER_KEY = /^a:(\d+)$/;
 
@@ -33,7 +38,7 @@ export function forks(self: FacetSelf): void {
 	entryRenderer(self, ForkNote, ForkLine);
 }
 
-/** Pi Roam's own row, with Fork in it for the owner. */
+/** Pi Roam's own row, with Fork in it. */
 function ForkableFoot(props: AnswerFootProps) {
 	const { BuiltIn, answer, quoteButton } = props;
 	const route = useRoute();
@@ -42,7 +47,7 @@ function ForkableFoot(props: AnswerFootProps) {
 	const isInSession = route.kind === "target" && route.target.kind === "workspace";
 	if (!isInSession || answeredAt === undefined || hold.kind !== "ready") return <BuiltIn {...props} />;
 	const session = sessionOf(route.target.workspace);
-	const button = <ForkButton held={hold.held} session={session} answeredAt={Number(answeredAt)} />;
+	const button = <OfferedFork held={hold.held} session={session} answeredAt={Number(answeredAt)} />;
 	return (
 		<BuiltIn
 			{...props}
@@ -62,12 +67,25 @@ type ForkButtonProps = {
 	readonly answeredAt: number;
 };
 
+/** The button, for those who may start sessions where this one is. The server checks it again. */
+function OfferedFork(props: ForkButtonProps) {
+	const hold = useWorkspace(props.session, INFO);
+	const info = hold.kind === "ready" ? hold.held.data.info : undefined;
+	return info?.present && info.parent !== null ? <ForkWhereAllowed {...props} project={info.parent} /> : null;
+}
+
+function ForkWhereAllowed({ project, ...props }: ForkButtonProps & { readonly project: WorkspaceId }) {
+	const hold = useWorkspace(project, MAKES);
+	const isAllowed = hold.kind === "ready" && mayMake(hold.held.data.makes, SessionWorkspace);
+	return isAllowed ? <ForkButton {...props} /> : null;
+}
+
 function ForkButton({ held, session, answeredAt }: ForkButtonProps) {
 	const { t } = useMessages(messages);
 	const isNarrow = useNarrowViewport();
 	const links = useLinks();
 	const { pending, run } = useAction(held);
-	const [problem, setProblem] = useState<"forkNotFound" | "forkFailed">();
+	const [problem, setProblem] = useState<(typeof PROBLEMS)[keyof typeof PROBLEMS]>();
 	const fork = async () => {
 		setProblem(undefined);
 		// A second press while this one runs does nothing
@@ -75,7 +93,7 @@ function ForkButton({ held, session, answeredAt }: ForkButtonProps) {
 		if (result.kind === "busy") return;
 		if (result.kind === "failed") setProblem("forkFailed");
 		else if ("session" in result.value) links.open({ kind: "workspace", workspace: result.value.session });
-		else setProblem(result.value.error === "not_found" ? "forkNotFound" : "forkFailed");
+		else setProblem(PROBLEMS[result.value.error]);
 	};
 	return (
 		<>

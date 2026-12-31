@@ -127,8 +127,9 @@ Choose a Claude model for that session. A ChatGPT sign-in can expire, and then t
 
 ## Fork a session
 
-Press **Fork from here** under any finished answer to try something else from that point. It opens a new session, "<name> (fork)", with the chat up to that answer. Both then go on separately. Only the owner sees the button.
+Press **Fork from here** under any finished answer to try something else from that point. It opens a new session, "<name> (fork)", with the chat up to that answer. Both then go on separately.
 
+- **Who can fork:** anyone who can read the session and may start sessions in its project. Pi Roam's own rules decide both. The fork is theirs, and its messages use the project's providers, as in any session they start. Others don't see the button.
 - **It works with every provider,** because Pi Roam keeps the whole chat itself. You can also pick another model in the fork.
 - **The project, model, folder and privacy** are those of the original.
 - **Files are shared, not copied.** Forking doesn't undo changes to files. The fork's agent is told to make its own git worktree before it changes any, but check when both are working.

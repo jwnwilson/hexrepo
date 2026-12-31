@@ -1,11 +1,20 @@
-import { awaitWithContext, BACKGROUND_CONTEXT, contribute, defineFacet, reportError } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	awaitWithContext,
+	BACKGROUND_CONTEXT,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	reportError,
+} from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
 import { BoardKind, SessionForks, TaskBoard } from "./contract.ts";
 import { forkSession } from "./forks.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
-import { answerQuestion, sessionFor } from "./sessions.ts";
+import { answerQuestion, type ServerCtx, sessionFor } from "./sessions.ts";
 import { isThisMachine, serveSignIn } from "./sign-in.ts";
 import { serveStore } from "./store.ts";
 
@@ -30,23 +39,23 @@ export default defineFacet((host) => {
 			const runtime = self.registry(ServerRuntime);
 			return {
 				fork: (answer, ctx) => {
-					// Never happens: only the owner is let in
-					if (principal.kind !== "person") throw new Error("Only a person may fork a session");
 					const { host } = runtime.value;
+					const forkFor = (asker: ServerCtx) =>
+						host.root(async (server) => {
+							try {
+								return await forkSession(answer, asker, server);
+							} catch (error) {
+								reportError("Agent tasks: could not fork a session", error, server);
+								throw error;
+							}
+						}, BACKGROUND_CONTEXT);
 					// Goes on if the page is closed, so that no half-made session is left
-					const forking = host.root(async (server) => {
-						try {
-							return await forkSession(answer, principal.person, server);
-						} catch (error) {
-							reportError("Agent tasks: could not fork a session", error, server);
-							throw error;
-						}
-					}, BACKGROUND_CONTEXT);
-					return awaitWithContext(forking, ctx);
+					return awaitWithContext(host.root(forkFor, BACKGROUND_CONTEXT, { principal }), ctx);
 				},
 			};
 		},
-		{ admit: admitOwner },
+		// What each person may fork is decided for each session
+		{ admit: (_params, { kind }) => constant(kind === "person" ? allow({}) : deny("Only for people")) },
 	);
 	contribute(host, tasksPlugin.id("tasks"), (self) => {
 		const runtime = self.registry(ServerRuntime);

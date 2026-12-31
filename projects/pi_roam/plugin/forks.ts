@@ -4,7 +4,7 @@ import {
 	awaitWithContext,
 	type Context,
 	callerKeyOf,
-	type PersonId,
+	mayMake,
 	reportError,
 	type SessionId,
 	sessionOf,
@@ -14,7 +14,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { makeWorkspace, SessionAccess, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { type Forked, SessionHistory } from "./contract.ts";
@@ -32,19 +32,26 @@ const ARCHIVE_PAUSE_MS = 500;
 const ENDING = " (fork)";
 const NOT_FOUND: Forked = { error: "not_found" };
 
-/** Forks a session as this person, who must be able to read it. `ctx` is the server's. */
+/**
+ * Forks a session for `asker`, a person who can read it. Pi Roam makes the new one as if they did it themselves, so its
+ * own rules decide where they may start sessions, and on which machine. `ctx` is the server's, which copies the history.
+ */
 export async function forkSession(
 	{ session, answeredAt }: Answer,
-	person: PersonId,
+	asker: ServerCtx,
 	ctx: ServerCtx,
 	copy: Copy = copyHistory,
 ): Promise<Forked> {
-	const original = await limited(() => sessionReadBy(person, session, ctx), ctx);
+	const original = await limited(() => sessionReadBy(asker, session, ctx), ctx);
 	if (original === undefined) return NOT_FOUND;
 	const history = await ctx.get(SessionHistory, { session });
 	const upTo = await limited((step) => history.findAnswer({ answeredAt }, step), ctx);
 	if (upTo === null) return NOT_FOUND;
-	const made = await makeFork(session, original, person, ctx);
+	const project = withTicks(await asker.get(Workspace, { workspace: original.parent }), "make");
+	const makes = project?.makes && (await until(project.makes, () => true, ctx));
+	if (project === undefined || !makes || !mayMake(makes, SessionWorkspace)) return { error: "not_allowed" };
+	const { workspace } = await project.makeWorkspace(await copyOf(session, original, ctx), asker);
+	const made = sessionOf(workspace);
 	try {
 		await copy(session, made, upTo, ctx);
 		return { session: made };
@@ -76,8 +83,9 @@ async function archive(session: SessionId, parent: WorkspaceId, ctx: ServerCtx):
 	}
 }
 
-async function sessionReadBy(person: PersonId, session: SessionId, ctx: ServerCtx): Promise<Original | undefined> {
-	const access = await ctx.get(SessionAccess, { session, callerKey: callerKeyOf({ kind: "person", person }) });
+async function sessionReadBy(asker: ServerCtx, session: SessionId, ctx: ServerCtx): Promise<Original | undefined> {
+	if (asker.principal?.kind !== "person") return undefined;
+	const access = await ctx.get(SessionAccess, { session, callerKey: callerKeyOf(asker.principal) });
 	const answer = await until(access.answer, () => true, ctx);
 	if (!answer?.ticks.includes("read")) return undefined;
 	const info = await until((await ctx.get(Workspace, { workspace: session })).info, () => true, ctx);
@@ -96,30 +104,18 @@ async function choicesOf(session: SessionId, ctx: ServerCtx) {
 	};
 }
 
-/** A session like the original. With the project's own model if the original's is gone. */
-async function makeFork(
-	session: SessionId,
-	{ name, parent, private: isPrivate }: Original,
-	person: PersonId,
-	ctx: ServerCtx,
-): Promise<SessionId> {
+/** What to make: a session like the original. With the project's own model if the original's is gone. */
+async function copyOf(session: SessionId, { name, parent, private: isPrivate }: Original, ctx: ServerCtx) {
 	const { model, location } = await limited(() => choicesOf(session, ctx), ctx);
-	const { workspace } = await makeWorkspace(
-		await ctx.get(Things, {}),
-		SessionWorkspace,
-		{
-			workspace: parent,
-			name: name.slice(0, NAME_MAX - ENDING.length) + ENDING,
-			by: { kind: "person", person },
-			input: {
-				shared: !isPrivate,
-				location: location && { kind: "folder", location },
-				model: (await isOffered(model, parent, ctx)) ? model : await modelIn(parent, ctx),
-			},
+	return {
+		kind: SessionWorkspace.name,
+		name: name.slice(0, NAME_MAX - ENDING.length) + ENDING,
+		input: {
+			shared: !isPrivate,
+			location: location && { kind: "folder", location },
+			model: (await isOffered(model, parent, ctx)) ? model : await modelIn(parent, ctx),
 		},
-		ctx,
-	);
-	return sessionOf(workspace);
+	};
 }
 
 async function copyHistory(from: SessionId, to: SessionId, upTo: EntryId, ctx: ServerCtx): Promise<void> {

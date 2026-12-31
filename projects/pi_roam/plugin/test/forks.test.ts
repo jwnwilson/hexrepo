@@ -3,16 +3,16 @@ import { join } from "node:path";
 import { after, before, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
-	type PersonId,
 	type PiRoamPrincipal,
 	type SessionId,
 	until,
 	Workspace,
+	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
+import { owner, type PagePerson, person, refused } from "@earendil-works/pi-roam/v1/testing";
 import { SessionForks, SessionHistory } from "../contract.ts";
 import { type Copy, type Forked, forkSession } from "../forks.ts";
 import { agentOf, sessionFor } from "../sessions.ts";
@@ -54,11 +54,13 @@ const settingsOf = (session: SessionId) =>
 		return { model: await until(agent.model, () => true, ctx), place: await until(agent.location, () => true, ctx) };
 	});
 
-const ownerId = async () => (await owner(world.server, context)).person;
-
-async function fork(from: SessionId, answeredAt: number, by?: PersonId, copy?: Copy): Promise<Forked> {
-	const who = by ?? (await ownerId());
-	return world.root((ctx) => forkSession({ session: from, answeredAt }, who, ctx, copy));
+async function fork(from: SessionId, answeredAt: number, by?: PagePerson, copy?: Copy): Promise<Forked> {
+	const principal = by ?? (await owner(world.server, context));
+	return world.server.host.root(
+		(asker) => world.root((ctx) => forkSession({ session: from, answeredAt }, asker, ctx, copy)),
+		context,
+		{ principal },
+	);
 }
 
 function sessionIn(forked: Forked): SessionId {
@@ -66,11 +68,14 @@ function sessionIn(forked: Forked): SessionId {
 	return forked.session;
 }
 
-it("forks a private session from an earlier answer, with its project, model and folder", async () => {
-	await world.root(async (ctx) => {
+const setPrivate = (isPrivate: boolean) =>
+	world.root(async (ctx) => {
 		const place = withTicks(await ctx.get(Workspace, { workspace: session }), "share")!;
-		await place.setPrivate({ private: true }, ctx);
+		await place.setPrivate({ private: isPrivate }, ctx);
 	});
+
+it("forks a private session from an earlier answer, with its project, model and folder", async () => {
+	await setPrivate(true);
 	const [first] = await answersIn(session);
 
 	const forked = sessionIn(await fork(session, first!.at));
@@ -89,12 +94,29 @@ it("refuses an answer that isn't there, and a person who can't read the session"
 	const stranger = await person(world.server, { name: "Sam" }, context);
 
 	assert.deepEqual(await fork(session, 1), { error: "not_found" });
-	assert.deepEqual(await fork(session, first!.at, stranger.person), { error: "not_found" });
+	assert.deepEqual(await fork(session, first!.at, stranger), { error: "not_found" });
 	const { parent } = await infoOf(session);
 	assert.deepEqual(await fork(parent as string as SessionId, first!.at), { error: "not_found" });
 });
 
-it("lets nobody but the owner fork, and no person or agent read a history directly", async () => {
+it("lets another person fork only what they can read, where they may start sessions", async () => {
+	const [first] = await answersIn(session);
+	const { parent } = await infoOf(session);
+	const reader = await person(world.server, { name: "Ann", in: [parent!], role: "viewer" }, context);
+	const invited = await person(world.server, { name: "Bo", in: [session as string as WorkspaceId] }, context);
+	const editor = await person(world.server, { name: "Cy", in: [parent!], role: "editor" }, context);
+
+	await setPrivate(true);
+	assert.deepEqual(await fork(session, first!.at, editor), { error: "not_found" });
+	await setPrivate(false);
+	assert.deepEqual(await fork(session, first!.at, reader), { error: "not_allowed" });
+	assert.deepEqual(await fork(session, first!.at, invited), { error: "not_allowed" });
+	const forked = sessionIn(await fork(session, first!.at, editor));
+	assert.deepEqual(await textsIn(forked), ["One"]);
+	assert.deepEqual(await settingsOf(forked), await settingsOf(session));
+});
+
+it("lets no agent fork, and no person or agent read a history directly", async () => {
 	const guest = await person(world.server, { name: "Guest" }, context);
 	const agent = { kind: "worker", session } as const;
 	const me = await owner(world.server, context);
@@ -109,7 +131,8 @@ it("lets nobody but the owner fork, and no person or agent read a history direct
 		);
 
 	assert.deepEqual(await as(me, "forks"), { error: "not_found" });
-	for (const principal of [guest, agent]) await refused(as(principal, "forks"), "forbidden");
+	assert.deepEqual(await as(guest, "forks"), { error: "not_found" });
+	await refused(as(agent, "forks"), "forbidden");
 	for (const principal of [me, guest, agent]) await refused(as(principal, "history"), "forbidden");
 });
 
