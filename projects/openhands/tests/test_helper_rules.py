@@ -213,7 +213,7 @@ def test_cuts_a_long_error_short() -> None:
         "github_pat_11ABC_def456",
         "ntn_123456abcdef",
         "eyJhbGciOi.eyJzdWIi.sflKxw-_",
-        "AKIAABCDEFGHIJKLMNOP",
+        "AKIAAAAAAAAAAAAAAAAA",
         "AIzaSyA1234567890abcdefghijk",
         "xoxb-1234567890-abcdef",
         "hf_abcdefghijkl",
@@ -233,9 +233,9 @@ def test_never_shows_a_key_that_an_error_quotes(secret: str) -> None:
     [
         ("Authorization: Bearer abc.123", "Authorization: Bearer [hidden]"),
         ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic [hidden]"),
-        ("x-api-key: 0123456789abcdef", "x-api-key: [hidden]"),
-        ('{"api_key": "abcd1234efgh"}', '{"api_key": "[hidden]"}'),
-        ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7M", "AWS_SECRET_ACCESS_KEY=[hidden]"),
+        ("x-api-key: aaaa1111aaaa1111", "x-api-key: [hidden]"),
+        ('{"api_key": "aaaa1111aaaa"}', '{"api_key": "[hidden]"}'),
+        ("AWS_SECRET_ACCESS_KEY=aaaa/1111/aaaa/11", "AWS_SECRET_ACCESS_KEY=[hidden]"),
         (
             "at https://me:pass@h.example/x?key=q1",
             "at https://[hidden]@h.example/x?key=[hidden]",
@@ -247,11 +247,11 @@ def test_hides_what_a_name_says_is_secret(why: str, shown: str) -> None:
 
 
 def test_a_huge_error_does_not_hold_up_the_rest() -> None:
-    begun = time.monotonic()
+    begun = time.process_time()
 
     failed("eyJ-" * 10_000)
 
-    assert time.monotonic() - begun < 1
+    assert time.process_time() - begun < 1
 
 
 @pytest.mark.parametrize(

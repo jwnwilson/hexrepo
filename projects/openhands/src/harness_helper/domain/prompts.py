@@ -166,7 +166,7 @@ SECRETS = re.compile(
     | \bsecret_(?=\w*\d)\w{8,}
     | \bAIza[\w-]{20,}
     | \bya29\.[\w-]+
-    | \beyJ[\w-]+(?:\.[\w-]+)+
+    | (?<![\w-])eyJ[\w-]+(?:\.[\w-]+)+
     | \bA[KS]IA[A-Z0-9]{12,}
     | (?<=://)[^\s/@]+(?=@)""",
     re.IGNORECASE | re.VERBOSE,
