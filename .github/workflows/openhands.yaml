@@ -25,6 +25,25 @@ on:
       - projects/raspberry_kube/Makefile
       - .github/**
 
+  # To deploy again without a change. "Don't wait" interrupts working agents
+  workflow_dispatch:
+    inputs:
+      skip_wait:
+        description: Don't wait for working agents
+        type: boolean
+        default: false
+
+env:
+  # What runs on the cluster. Only a change to one of these needs a deploy
+  DEPLOYED: >-
+    projects/openhands/apps
+    projects/openhands/infra/agent
+    projects/openhands/infra/host
+    projects/openhands/infra/k3s/app
+    projects/openhands/src
+    projects/openhands/scripts/k3s-deploy.sh
+    :!projects/openhands/apps/task-board/test
+
 permissions:
   contents: read
 
@@ -36,6 +55,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.changes.outputs.deploy }}
     defaults:
       run:
         working-directory: projects/openhands
@@ -66,3 +87,67 @@ jobs:
       run: make test
     - name: Test the tunnel's server and DNS files
       run: make -C ../raspberry_kube tf-test
+    # Most changes don't touch what runs on the cluster, so they need no approval.
+    # Compared with the last deploy, or a change whose own tests failed would be forgotten
+    - name: See whether the cluster needs a deploy
+      id: changes
+      if: github.event_name == 'push'
+      working-directory: .
+      run: |
+        last=refs/tags/deployed-openhands
+        git fetch -q --depth=1 origin "$last:$last" || echo "Nothing was deployed from here yet."
+        # shellcheck disable=SC2086 # One argument for each path
+        git diff --quiet "$last" "$GITHUB_SHA" -- $DEPLOYED || echo "deploy=true" >> "$GITHUB_OUTPUT"
+
+  # Waits for the owner's approval, and uses production credentials
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
+    environment: production
+    permissions:
+      contents: write # Only to move the tag at the end
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: deploy-openhands
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: projects/openhands
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    # First, so that an expired login stops the deploy before anything changes
+    - name: Log in to the cluster
+      env:
+        KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      run: |
+        mkdir -p ~/.kube
+        (umask 077 && base64 -d <<< "$KUBE_CONFIG" > ~/.kube/config)
+        kubectl get namespace openhands
+        # This log is public, so hide the home network's addresses if an error shows one
+        kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    - name: Wait until no agent is working
+      if: ${{ !inputs.skip_wait }}
+      run: ./scripts/wait-for-agents.sh openhands
+    # Or approving two waiting deploys in the wrong order would bring the old one back
+    - name: Stop if main has a newer version
+      run: |
+        git fetch -q --depth=1 origin main
+        # shellcheck disable=SC2086 # One argument for each path
+        git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
+          { echo "::error::main has a newer version. Approve its deploy, or fix it if its tests failed."; exit 1; }
+    - name: Deploy
+      run: ./scripts/k3s-deploy.sh --keep-secrets
+    # OpenHands may still be starting the first time
+    - name: Check the login and the agent's limits
+      run: ./scripts/k3s-verify.sh || { sleep 60; ./scripts/k3s-verify.sh; }
+    - name: Remember what was deployed
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REFS: repos/${{ github.repository }}/git/refs
+      run: |
+        gh api --silent -X PATCH "$REFS/tags/deployed-openhands" -f sha="$GITHUB_SHA" -F force=true ||
+          gh api --silent "$REFS" -f ref=refs/tags/deployed-openhands -f sha="$GITHUB_SHA" ||
+          echo "::warning::Deployed, but the tag deployed-openhands didn't move. Later changes will ask for a deploy they may not need."

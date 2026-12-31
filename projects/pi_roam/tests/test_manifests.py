@@ -327,7 +327,9 @@ def test_only_the_login_says_who_you_are(manifests: list[Manifest]) -> None:
 def test_images_are_pinned(manifests: list[Manifest]) -> None:
     for pod in pod_specs(manifests):
         for item in containers(pod):
-            assert "@sha256:" in item["image"], item["name"]
+            # The deploy fills in ours, and tests/test_scripts.py checks that
+            pinned = r"\S+:[\w.-]+@(sha256:[0-9a-f]{64}|IMAGE_DIGEST)"
+            assert re.fullmatch(pinned, item["image"]), item["name"]
 
 
 def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
