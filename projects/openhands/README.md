@@ -230,7 +230,7 @@ To replace a setting later, use `ENV_FILE=.env.k3s make secret NAME=NOTION_TOKEN
 
 What to know:
 
-- **There are no backups.** Files live on the node's own disk. Push work to GitHub. Keep a copy of `.env.k3s` and `infra/k3s/tf/terraform.tfstate` with the other private files.
+- **There are no backups.** Files live on the node's own disk. Push work to GitHub. Keep a copy of `.env.k3s` with the other private files.
 - It is down whenever the node, the home broadband or the tunnel is.
 - The agent can reach the internet and the Kubernetes API, but not the rest of the home network or other pods. If the pod stays at `Init:0/2`, its `guard` container can't confirm that. Look at the network policies with `kubectl get networkpolicy -n openhands`.
 - **The agent can read the cluster**, but not its secrets, **and run things in the `agent-work` namespace**, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Until then it can sign in and see nothing. The deploy stops if it finds that the agent could take over the cluster.

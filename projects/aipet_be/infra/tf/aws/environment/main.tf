@@ -42,7 +42,8 @@ locals {
 }
 
 provider "aws" {
-  region  = var.aws_region
+  # Using the switch here means -target can't skip its check
+  region = var.allow_retired_infra ? var.aws_region : "retired"
 }
 
 data "aws_vpc" "hexrepo" {

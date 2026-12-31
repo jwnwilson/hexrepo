@@ -172,6 +172,9 @@ class RunPodTrainingAdapter(RemoteJobPort):
             log.warning("runpod log retrieval failed  run_id=%s  error=%s", run_id, exc)
             return ""
 
+    def cancel(self, run_id: str) -> None:
+        self._terminate_pod(run_id)
+
     def submit_retry_config(self) -> SubmitRetryConfig:
         return SubmitRetryConfig(
             max_retries=3,

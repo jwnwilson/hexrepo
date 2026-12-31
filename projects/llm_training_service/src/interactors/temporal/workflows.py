@@ -87,6 +87,9 @@ class PipelineResult:
 
 _RETRY = RetryPolicy(maximum_attempts=3, backoff_coefficient=2.0)
 _NO_RETRY = RetryPolicy(maximum_attempts=1)
+# For activities that rent a machine. By default a cancelled workflow ends at once, and
+# the activity then never hears that the user cancelled, so the machine keeps running.
+_RELEASE_FIRST = workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED
 
 
 @workflow.defn
@@ -114,6 +117,7 @@ class TrainingPipelineWorkflow:
                 ),
                 start_to_close_timeout=timedelta(minutes=30),
                 heartbeat_timeout=timedelta(minutes=5),
+                cancellation_type=_RELEASE_FIRST,
                 retry_policy=_RETRY,
             )
             return result.eval_result.valid_pct, ("succeeded" if result.eval_result.passed else "failed")
@@ -198,6 +202,7 @@ class TrainingPipelineWorkflow:
                     force_qlora=config.force_qlora,
                 ),
                 start_to_close_timeout=timedelta(hours=6),
+                cancellation_type=_RELEASE_FIRST,
                 heartbeat_timeout=timedelta(minutes=10),
                 retry_policy=RetryPolicy(maximum_attempts=3),
             )
@@ -357,6 +362,7 @@ class EvaluateWorkflow:
                 ),
                 start_to_close_timeout=timedelta(minutes=30),
                 heartbeat_timeout=timedelta(minutes=5),
+                cancellation_type=_RELEASE_FIRST,
                 retry_policy=_RETRY,
             )
             if config.run_id:

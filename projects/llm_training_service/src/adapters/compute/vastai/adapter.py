@@ -186,6 +186,9 @@ class VastAiTrainingAdapter(RemoteJobPort):
         except Exception:
             return 0.0, ""
 
+    def cancel(self, run_id: str) -> None:
+        self._destroy_instance(run_id)
+
     def submit_retry_config(self) -> SubmitRetryConfig:
         return SubmitRetryConfig(
             max_retries=3,

@@ -7,6 +7,8 @@ description: Use when adding, moving or reviewing code in hexrepo, deciding betw
 
 Python monorepo with hexagonal architecture. Domain logic knows interfaces, never databases, clouds or frameworks.
 
+`aipet_be`, `monitor` and the shared AWS network are retired: read "Retired" in [AGENTS.md](../../../AGENTS.md) before touching their code or any Terraform.
+
 ## Where code goes
 
 | You are adding | Put it in |
@@ -75,7 +77,7 @@ uvx copier copy --defaults -d project_name=billing -d description=Billing -d ful
   https://github.com/jwnwilson/fastapi_project_template.git projects/billing   # or ninja_project_template
 ```
 
-Answer **no** to setting up infrastructure: it runs `terraform apply`.
+Answer **no** to setting up infrastructure: it runs `terraform apply`. The templates' Terraform needs the shared AWS network, which is retired, so deploy to the home cluster instead.
 
 A new backend project also needs:
 - `PROJECTS` in `tools/ci/changed_targets.py`, and the count in `test_changed_targets.py`
@@ -93,7 +95,8 @@ A new backend project also needs:
 - Need no terminal: `make test_tools`, `hextech --help`
 - `make check_library_bump` only works in CI. In a full clone it always says the version is valid, so check the diff yourself
 - Ask questions: `create_project`, `create_library`, `add_library`, `bump_library_version`
-- **Change AWS, so only the owner runs them:** `setup`, `*_apply`, `deploy_*`, `migrate_db`, `create_user`, `create_permissions`, `start_infra`, `stop_infra`, `start_bastion`, `stop_bastion`, `destroy_infra`
+- **Change AWS, so only the owner runs them:** `setup`, `infra_apply_project`, `deploy_projects`, `start_infra`, `stop_infra`
+- **No longer work on AWS**, because what they used is retired and its Terraform is locked: `shared_infra_*`, `env_infra_*`, `deploy_libs`, `bastion`, `start_bastion`, `stop_bastion`. `migrate_db`, `create_user` and `create_permissions` only work with `ENV=local`
 - Avoid the root `make lint` and `test_projects`: they cover every project, and the second deletes Docker containers. Run the ones you changed
 
 ## Test locally
@@ -136,6 +139,6 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 | Docs and skills | Secret scan only |
 
 - Keep a pull request to one project or library where you can. It runs less and is easier to review.
-- CI only tests the backend projects and libraries. It doesn't deploy them, publish libraries or apply the shared Terraform in `infra/tf`: `aipet_be` is being retired from AWS, and `monitor` and `fastapi_admin` were already disabled.
+- CI only tests the backend projects and libraries. It doesn't deploy them, publish libraries or apply the shared Terraform in `infra/tf`: `aipet_be`, `monitor` and that network are retired, and `fastapi_admin` isn't deployed.
 - Jobs that need secrets use the `production` environment, which waits for the owner. Limit them to `main`, so a pull request never waits.
 - **Never approve a waiting plan or deploy job.** An approval can create AWS resources that cost money.

@@ -131,8 +131,8 @@ tf_apply_no_input:
 
 tf_destroy:
 	@echo "Destroying Terraform infra"
+	# Leaves out infra/tf/aws/shared: it manages an ECR repository the owner is keeping
 	cd infra/tf/aws/environment  && terraform destroy
-	cd infra/tf/aws/shared  && terraform destroy
 
 tf_refresh: tf_workspace
 	@cd infra/tf/aws/environment && terraform refresh

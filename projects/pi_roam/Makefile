@@ -52,12 +52,10 @@ secret:
 	@ENV_FILE=../pi_roam/.env.roam ../openhands/scripts/save-setting.sh $(NAME)
 
 plan:
-	$(TF) init -input=false
-	@$(LOGIN); $(TF) plan
+	@$(LOGIN); $(TF) init -input=false && $(TF) plan
 
 apply:
-	$(TF) init -input=false
-	@$(LOGIN); $(TF) apply
+	@$(LOGIN); $(TF) init -input=false && $(TF) apply
 
 deploy:
 	./scripts/deploy.sh
@@ -96,6 +94,5 @@ notion-pause:
 destroy:
 	@echo "This deletes every session, sign-in and any work not pushed to GitHub."
 	@read -p "Type pi-roam to delete them: " name; [ "$$name" = "pi-roam" ]
-	$(TF) init -input=false
-	@$(LOGIN); $(TF) destroy
+	@$(LOGIN); $(TF) init -input=false && $(TF) destroy
 	kubectl delete namespace pi-roam
