@@ -27,6 +27,7 @@ class State:
     current: Run | None = None
     starts: tuple[datetime, ...] = ()  # Of new tasks, not replies
     records: Mapping[str, Record] = field(default_factory=dict)
+    names: Mapping[str, str] = field(default_factory=dict)  # Given to conversations
 
     def start(self, run: Run, record: Record | None) -> "State":
         oldest = run.started_at - KEEP_STARTS_FOR

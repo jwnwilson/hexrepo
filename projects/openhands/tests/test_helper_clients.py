@@ -339,6 +339,8 @@ def test_starts_the_agent_chosen_in_openhands() -> None:
         {
             "conversation_id": "c-1",
             "agent_profile_id": "profile",
+            # The rules name it
+            "autotitle": False,
             "workspace": {
                 "kind": "LocalWorkspace",
                 "working_dir": "/home/agent/tasks/p1",
@@ -349,6 +351,19 @@ def test_starts_the_agent_chosen_in_openhands() -> None:
             },
         }
     ]
+
+
+def test_names_a_conversation() -> None:
+    sent: list[Any] = []
+
+    def openhands(request: httpx.Request) -> httpx.Response:
+        sent.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={})
+
+    OpenHandsAgent(client(openhands)).rename("c-1", "HEX-7 - Footer")
+
+    path = "/api/conversations/c-1"
+    assert sent == [("PATCH", path, {"title": "HEX-7 - Footer"})]
 
 
 def test_does_not_start_without_an_agent() -> None:

@@ -64,6 +64,16 @@ def test_asks_one_question_per_line() -> None:
     }
 
 
+def test_asks_to_rename_a_session() -> None:
+    plugin = Plugin(lambda _: {"ok": None})
+
+    agent_with(plugin).rename("c-1", "HEX-7 - Footer")
+
+    (line,) = plugin.lines
+    question = {"ask": "rename", "conversation": "c-1", "title": "HEX-7 - Footer"}
+    assert json.loads(line) == question
+
+
 @pytest.mark.parametrize(
     "answer", ["", "secret nonsense\n", '{"error": "failed"}\n', '{"ok": 4}\n', "[]\n"]
 )

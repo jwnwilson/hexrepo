@@ -7,6 +7,8 @@ from enum import Enum, StrEnum, auto
 # Notion refuses more than 2000. The rest is for the number, and for emoji, which
 # may count double
 MAX_TEXT = 1900
+MAX_NAME = 200  # OpenHands and Pi Roam refuse more
+UNTITLED = "Untitled task"
 SOMEONE = "Someone"  # If Notion doesn't give the name
 
 
@@ -30,6 +32,13 @@ class Task:
     status: str
     edited_at: datetime
     conversation_id: str | None
+    task_id: str = ""  # Such as HEX-7, if the board has a column for it
+
+    @property
+    def name(self) -> str:
+        """For its conversation."""
+        parts = (self.task_id, " ".join(self.title.split()))
+        return " - ".join(filter(None, parts))[:MAX_NAME] or UNTITLED
 
 
 @dataclass(frozen=True)
@@ -82,6 +91,7 @@ class Page:
     is_archived: bool | None  # None if the board has no column for it
     tags: tuple[str, ...]
     attributes: tuple[Attribute, ...]
+    task_id: str
 
 
 @dataclass(frozen=True)

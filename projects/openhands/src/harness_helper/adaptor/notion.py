@@ -16,8 +16,10 @@ from harness_helper.adaptor.notion_attributes import (
     PULL_REQUEST,
     STATUS,
     attributes,
+    id_columns,
     tag_columns,
     tags,
+    task_id,
 )
 from harness_helper.adaptor.notion_markdown import plain, safe_link, to_markdown
 from harness_helper.adaptor.notion_people import People
@@ -97,6 +99,7 @@ def _page(page: Any) -> Page:
         is_archived=columns[ARCHIVED]["checkbox"] if _has_archive(columns) else None,
         tags=tags(columns),
         attributes=attributes(columns),
+        task_id=task_id(columns),
     )
 
 
@@ -108,6 +111,7 @@ def _task(page: Any) -> Task:
         status=_status(columns),
         edited_at=datetime.fromisoformat(page["last_edited_time"]),
         conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
+        task_id=task_id(columns),
     )
 
 
@@ -119,7 +123,7 @@ def _asked(columns: Any) -> tuple[str, ...]:
     """The columns that a card needs."""
     archived = (ARCHIVED,) if _has_archive(columns) else ()
     fixed = (STATUS, PULL_REQUEST, CONVERSATION)
-    return (*fixed, *archived, *tag_columns(columns))
+    return (*fixed, *archived, *id_columns(columns), *tag_columns(columns))
 
 
 class NotionBoard:
@@ -183,8 +187,10 @@ class NotionBoard:
 
     def _open_pages(self) -> Iterator[Any]:
         rules = [_status_rule("does_not_equal", status) for status in CLOSED]
-        rules += _archive_rules(self._columns(), is_archived=False)
-        return self._query({"and": rules}, "created_time", STATUS, CONVERSATION)
+        columns = self._columns()
+        rules += _archive_rules(columns, is_archived=False)
+        asked = (STATUS, CONVERSATION, *id_columns(columns))
+        return self._query({"and": rules}, "created_time", *asked)
 
     def tasks(self) -> tuple[Task, ...]:
         """Open tasks in the view, oldest first, without the archived ones. A view

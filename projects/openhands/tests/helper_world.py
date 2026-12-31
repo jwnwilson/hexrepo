@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_helper.adaptor.files import FileStore
-from harness_helper.domain.errors import Full, Refused
+from harness_helper.domain.errors import Full, NotFound, Refused
 from harness_helper.domain.interfaces import Agent
 from harness_helper.domain.models import (
     CLOSED,
@@ -61,6 +61,7 @@ class World:
     merged: list[str] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
     started: list[tuple[str, str]] = field(default_factory=list)
+    names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     fail: dict[str, Exception] = field(default_factory=dict)
     fail_after: dict[str, Exception] = field(default_factory=dict)
@@ -175,6 +176,12 @@ class World:
         self._before("stop")
         self.sessions[conversation_id] = "paused"
         self.stopped.append(conversation_id)
+
+    def rename(self, conversation_id: str, title: str) -> None:
+        self._before("rename")
+        if conversation_id not in self.sessions:
+            raise NotFound("No such session")
+        self.names_given.append((conversation_id, title))
 
     def last_message(self, conversation_id: str) -> str:
         self._before("last_message")

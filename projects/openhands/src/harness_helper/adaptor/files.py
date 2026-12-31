@@ -106,6 +106,7 @@ def _decode(content: str) -> State:
             str(page_id): Record(tuple(map(str, known["seen"])), str(known["digest"]))
             for page_id, known in saved.get("records", {}).items()
         },
+        names={str(key): str(name) for key, name in saved.get("names", {}).items()},
     )
 
 

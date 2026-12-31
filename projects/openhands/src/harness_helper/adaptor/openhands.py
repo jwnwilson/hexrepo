@@ -15,6 +15,7 @@ from harness_helper.domain.errors import Busy, Full, NotFound, ServiceError
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
 SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 CONVERSATIONS = "/api/conversations"
+RENAME_TIMEOUT = 5  # Seconds. It must not hold up the work
 
 logger = logging.getLogger(__name__)
 
@@ -45,12 +46,13 @@ class OpenHandsAgent:
         return str(session["execution_status"])
 
     def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
-        # OpenHands names its conversations itself, so the title isn't needed
+        # It takes no title here. The rules rename it in their next pass
         body = {
             "conversation_id": conversation_id,
             "agent_profile_id": self.profile_id(),
             "workspace": {"kind": "LocalWorkspace", "working_dir": folder},
             "initial_message": _message(prompt),
+            "autotitle": False,
         }
         self._call("POST", CONVERSATIONS, json=body)
 
@@ -83,6 +85,11 @@ class OpenHandsAgent:
     def stop(self, conversation_id: str) -> None:
         # "pause" would let the current step finish, which can be the whole task
         self._call("POST", f"{CONVERSATIONS}/{conversation_id}/interrupt")
+
+    def rename(self, conversation_id: str, title: str) -> None:
+        # OpenHands may wait until the agent's current step is done
+        path = f"{CONVERSATIONS}/{conversation_id}"
+        self._call("PATCH", path, json={"title": title}, timeout=RENAME_TIMEOUT)
 
     def last_message(self, conversation_id: str) -> str:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"
