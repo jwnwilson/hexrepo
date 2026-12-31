@@ -15,9 +15,19 @@ if [[ ! "$HOSTNAME" =~ ^sandbox-(0|[1-9][0-9]*)$ ]]; then
 fi
 number=${BASH_REMATCH[1]}
 
-# Pi Roam reads these for every folder here. The image's replace older ones.
-mkdir -p "$HOME/.config/pi"
-install -m 644 "$(dirname "$0")/../AGENTS.md" "$HOME/.config/pi/AGENTS.md"
+# Pi Roam reads these for every folder here. The image's replace older ones, but
+# only if they differ, or a full disk would leave none.
+give_instructions() {
+  local new old=$HOME/.config/pi/AGENTS.md
+  new=$(dirname "$0")/../AGENTS.md
+  [[ -f "$old" ]] && cmp -s "$new" "$old" && return
+  mkdir -p "$HOME/.config/pi" && rm -f "$old" && install -m 644 "$new" "$old"
+}
+
+# The agent can fill or break its home folder, and only over SSH can anybody
+# repair it. So nothing there may stop the SSH server from starting.
+give_instructions ||
+  echo "Agents here may not have their instructions: check the home folder" >&2
 
 # Kept when the sandbox restarts, or Pi Roam would no longer trust it. It gets its
 # name last, so that an interrupted start never leaves half a key.
@@ -35,10 +45,13 @@ export SANDBOX_FIRST_PORT=8101
 export SANDBOX_STATE=$HOME/.local/state/previews
 export OPEN_PR_SOCKET=/run/open-pr/socket
 export PATH=/opt/sandbox/bin:$PATH
-mkdir -p "$SANDBOX_STATE"
+mkdir -p "$SANDBOX_STATE" ||
+  echo "Previews won't work here: check the home folder" >&2
 
 # StrictModes would refuse the keys, because others can write to a mounted folder.
 # It is mounted read-only here.
+# The server trusts what a command answers, so nothing of the agent's may run before
+# it: PermitUserRC skips ~/.ssh/rc, and SHLVL makes bash skip ~/.bashrc.
 cat > "$CONFIG" << CONFIG
 Port 2222
 HostKey $HOST_KEY
@@ -52,8 +65,9 @@ AllowUsers pi
 AllowAgentForwarding no
 AllowTcpForwarding no
 X11Forwarding no
+PermitUserRC no
 Subsystem sftp internal-sftp
-SetEnv DOCKER_HOST=$DOCKER_HOST SANDBOX_URLS=$SANDBOX_URLS SANDBOX_FIRST_PORT=$SANDBOX_FIRST_PORT SANDBOX_STATE=$SANDBOX_STATE OPEN_PR_SOCKET=$OPEN_PR_SOCKET "PATH=$PATH"
+SetEnv DOCKER_HOST=$DOCKER_HOST SANDBOX_URLS=$SANDBOX_URLS SANDBOX_FIRST_PORT=$SANDBOX_FIRST_PORT SANDBOX_STATE=$SANDBOX_STATE OPEN_PR_SOCKET=$OPEN_PR_SOCKET "PATH=$PATH" SHLVL=1
 CONFIG
 
 # In the background: a preview that hangs or fails must not keep people out

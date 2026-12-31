@@ -1,6 +1,7 @@
 """Runs the real script that starts a sandbox, with stand-ins for its programs."""
 
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -121,16 +122,42 @@ def test_makes_the_host_key_again_if_it_was_interrupted(sandbox: Sandbox) -> Non
     assert sandbox.host_key.read_text().startswith("key-")
 
 
-def test_replaces_the_instructions_of_an_older_image(sandbox: Sandbox) -> None:
+@pytest.mark.parametrize("is_pipe", [False, True], ids=["older", "a pipe"])
+def test_replaces_other_instructions(sandbox: Sandbox, is_pipe: bool) -> None:
     instructions = sandbox.root / "home/.config/pi/AGENTS.md"
     instructions.parent.mkdir(parents=True)
-    instructions.write_text("old")
-    instructions.chmod(0o444)
+    if is_pipe:  # Reading one waits for ever
+        os.mkfifo(instructions)
+    else:
+        instructions.write_text("old")
+        instructions.chmod(0o444)
 
     code, output = sandbox.start()
 
     assert code == 0, output
+    assert instructions.is_file()
     assert instructions.read_text() == (FILES / "AGENTS.md").read_text()
+
+
+@pytest.mark.parametrize("broken", [".config/pi", ".local/state/previews", "."])
+def test_starts_with_a_broken_home_folder(sandbox: Sandbox, broken: str) -> None:
+    # Only over SSH can anybody repair it
+    assert sandbox.start()[0] == 0
+    home = sandbox.root / "home"
+    if broken == ".":  # Like a full disk: nothing new can be written
+        shutil.rmtree(home / ".config")
+        shutil.rmtree(home / ".local")
+        home.chmod(0o555)
+    else:
+        shutil.rmtree(home / broken)
+        (home / broken).write_text("a file")
+
+    code, output = sandbox.start()
+
+    home.chmod(0o755)
+    assert code == 0, output
+    assert len(sandbox.calls("sshd")) == 2
+    assert "home folder" in output
 
 
 def test_accepts_only_its_own_machines_key(sandbox: Sandbox) -> None:
@@ -160,6 +187,7 @@ def test_allows_nothing_but_keys_for_the_one_user(sandbox: Sandbox) -> None:
         "AllowAgentForwarding no",
         "AllowTcpForwarding no",
         "X11Forwarding no",
+        "PermitUserRC no",
         "Subsystem sftp internal-sftp",
     ]
 
@@ -175,6 +203,7 @@ def test_gives_sessions_this_sandboxs_address_only(sandbox: Sandbox) -> None:
         f"SANDBOX_STATE={sandbox.previews}",
         "OPEN_PR_SOCKET=/run/open-pr/socket",
         f"PATH=/opt/sandbox/bin:{sandbox.root / 'bin'}:/usr/bin:/bin",
+        "SHLVL=1",
     ]
 
 

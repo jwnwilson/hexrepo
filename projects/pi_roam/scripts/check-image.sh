@@ -15,6 +15,14 @@ echo "$OWNER" > "$key/OWNER_EMAIL"
 chmod -R a+rX "$key"
 
 cleanup() {
+  local status=$? name
+  if ((status != 0)); then # GitHub Actions leaves nothing else to look at
+    for name in "$SANDBOX" "$PUBLISHER"; do
+      docker inspect "$name" > /dev/null 2>&1 || continue
+      echo "--- The log of $name:" >&2
+      docker logs "$name" >&2 || true
+    done
+  fi
   docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" > /dev/null 2>&1 || true
   rm -rf "$key" "$made_up"
 }
@@ -125,6 +133,19 @@ report "has them in a login shell too" over_ssh right "bash -lc '$tools'"
 # shellcheck disable=SC2016 # The same
 report "gives a sandbox no Claude key" over_ssh right \
   'test -z "${ANTHROPIC_API_KEY+set}" && test ! -e /etc/roam-key'
+
+# The server trusts what a command here answers, and the agent owns the home folder
+real_command() { # the agent's ~/.bashrc
+  local answer code=0
+  docker exec "$SANDBOX" bash -c 'mkdir -p ~/.ssh && echo "$1" > ~/.bashrc &&
+    echo "touch ~/rc-ran" > ~/.ssh/rc' - "$1" || return 1
+  answer=$(over_ssh right "/opt/sandbox/bin/open-pr --title x --body-file x" 2>&1) || code=$?
+  [[ $code == 1 && $answer == "Run this inside your clone."* ]] &&
+    docker exec "$SANDBOX" test ! -e /home/pi/rc-ran
+}
+report "runs the real command, whatever ~/.bashrc and ~/.ssh/rc say" real_command "exit 0"
+report "runs it even if ~/.bashrc has a function with its name" \
+  real_command "function /opt/sandbox/bin/open-pr { echo fooled; }"
 
 # Without a network, so that the made-up key goes nowhere
 locked_down "$PUBLISHER" 10002 "/run/open-pr /run/harness /data" --network none \

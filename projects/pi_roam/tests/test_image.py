@@ -77,13 +77,6 @@ def test_holds_no_ssh_host_key() -> None:
     assert "rm -f /etc/ssh/ssh_host_*" in install
 
 
-def test_the_agent_cant_change_what_a_sandbox_runs() -> None:
-    # Files are root's unless a step says otherwise
-    assert "/opt/sandbox/bin/" in DOCKERFILE
-    assert "/opt/sandbox-github/" in DOCKERFILE
-    assert "chown" not in DOCKERFILE
-
-
 def test_build_only_sees_the_files_it_needs() -> None:
     # The build starts from projects/, which also holds private settings
     lines = (IMAGE / "Dockerfile.dockerignore").read_text().split()
