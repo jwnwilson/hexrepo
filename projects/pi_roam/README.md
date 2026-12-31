@@ -83,7 +83,7 @@ The board works while tasks are paused.
 Before you rely on it:
 
 - **Each run is billed to the Claude key**, and doesn't count towards the daily limit of Notion tasks. A long conversation makes each run cost more, so start a new session now and then.
-- **Agents can make schedules too.** To stop that, turn off their switches in **Settings > Automation tools**.
+- **Agents can make schedules too.** To stop that, turn off their switches in **Settings > Agent tools > Automation tools**.
 - **It repeats by interval**, such as every day or every week, not "on weekdays". When the clocks change, the time moves by an hour, so correct **Next run**.
 - If Pi Roam was down, a missed schedule runs once when it is back. In an archived session it doesn't run.
 - Schedules live in Pi Roam's own data, which has no backups.
