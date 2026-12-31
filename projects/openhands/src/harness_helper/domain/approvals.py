@@ -130,7 +130,7 @@ class Approvals:
         page: Page,
         pull: PullRequest | None,
         is_same: bool,
-    ) -> str | None:
+    ) -> str:
         """Approves the pull request, or says why not."""
         if self.approver is None:
             return NOT_SET_UP
@@ -139,7 +139,7 @@ class Approvals:
         if pull is None or not _is_ready(pull):
             return NOT_READY
         if self.pull_requests.is_approved(pull):
-            return None
+            return approved(pull)
         if not is_link_to(page.pull_request, pull):
             return WRONG_LINK
         return _approve(self.approver, pull) if is_same else LOOK_AGAIN

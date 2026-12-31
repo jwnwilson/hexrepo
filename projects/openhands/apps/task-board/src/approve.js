@@ -6,8 +6,12 @@ import { button, element } from "./dom.js";
 export function approveOf({ kept, send }) {
   let task = null;
   const hint = element("p");
-  // The version, so that only what is on the screen gets approved
-  const approve = button("Approve", () => send({ do: "approve", version: task.version }, (draft) => draft), "primary");
+  // What is on the screen, so that nothing newer gets approved
+  const post = () => {
+    const after = task.messages.at(-1)?.id ?? null;
+    send({ do: "approve", version: task.version, after }, (draft) => draft);
+  };
+  const approve = button("Approve", post, "primary");
   const bar = element("div", { className: "bar approve" }, hint, approve);
 
   return {

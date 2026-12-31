@@ -291,20 +291,22 @@ PI_ROAM = "https://roam.example.com/x/hexrepo.agent-tasks/session/c"
 @pytest.mark.parametrize(
     ("name", "link"), [("OpenHands", PI_ROAM), ("Pi Roam", OPENHANDS)]
 )
-def test_leaves_replies_to_the_tool_that_has_the_conversation(
+def test_says_once_which_tool_has_the_conversation(
     world: World, service: Service, name: str, link: str
 ) -> None:
-    """A view can show the other tool's tasks by mistake. Each tool took the other's
-    answer for a reply from the owner, and they went on without end."""
+    """The owner gave the task to another tool, or a view shows it by mistake. Then
+    the tool that has the conversation answers, so the status is left alone."""
     service.tool = replace(service.tool, name=name)
     world.add("p1", Status.IN_REVIEW, conversation_id="c", conversation=link)
     world.pull = PULL
     world.owner_says("Make it blue")
 
     service.run()
+    service.run()
 
     assert world.status_of("p1") == Status.IN_REVIEW
-    assert world.our_comments == []
+    (comment,) = world.our_comments
+    assert "To Do" in comment
     assert world.status_of("p2") == Status.IN_PROGRESS
 
 

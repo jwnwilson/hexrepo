@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 def _run(is_check: bool) -> bool:
-    with connect(TOKEN_PATH) as (board, pull_requests):
+    with connect(TOKEN_PATH, PI_ROAM) as (board, pull_requests):
         tool = Tool(
             name=PI_ROAM,
             conversation_url=f"https://{setting('UI_HOST')}{CONVERSATION_PATHS[PI_ROAM]}",
@@ -61,7 +61,8 @@ def _answer_board() -> int:
         request = None
     try:
         choice = view_choice(setting("NOTION_VIEW_ID"))
-        with connect(TOKEN_PATH, choice.view_id_for(request)) as (board, _):
+        view_id = choice.view_id_for(request)
+        with connect(TOKEN_PATH, PI_ROAM, view_id) as (board, _):
             store = FileStore(Path(setting("STATE_DIRECTORY")))
             now = datetime.now(UTC)
             answer = handle(request, board, store, now, PI_ROAM, choice.save)

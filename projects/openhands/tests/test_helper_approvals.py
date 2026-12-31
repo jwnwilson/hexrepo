@@ -170,6 +170,17 @@ def test_an_approval_on_a_board_waits_for_the_owners_name(seen: World) -> None:
     assert seen.pulls.approved == ["sha-1"]
 
 
+def test_answers_an_approval_that_github_already_has(seen: World) -> None:
+    """Or the board would wait for the answer."""
+    seen.pulls.approved = ["sha-1"]
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+
+    assert seen.pulls.approved == ["sha-1"]
+    assert seen.answers == [approvals.approved(PULL)]
+
+
 def test_says_who_can_approve(seen: World) -> None:
     seen.notion.say(seen.page, "approve", by="ben")
 

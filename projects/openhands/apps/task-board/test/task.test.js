@@ -542,7 +542,7 @@ test("approves the version I see once, however often I click", async () => {
   answer({ ok: { ...REVIEW, approve: { isOpen: false, hint: "Approval sent." } } });
   await settle();
 
-  assert.deepEqual(world.of("approve"), [{ do: "approve", id: "t1", version: "v1" }]);
+  assert.deepEqual(world.of("approve"), [{ do: "approve", id: "t1", version: "v1", after: "c1" }]);
   assert.equal(world.button("Approve").hidden, true);
   assert.match(approving().textContent, /Approval sent\./);
 });

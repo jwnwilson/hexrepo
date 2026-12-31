@@ -610,7 +610,11 @@ function isOutdated({ base, title, text }, task) {
 function approveOf({ kept, send }) {
   let task = null;
   const hint = element("p");
-  const approve = button("Approve", () => send({ do: "approve", version: task.version }, (draft) => draft), "primary");
+  const post = () => {
+    const after = task.messages.at(-1)?.id ?? null;
+    send({ do: "approve", version: task.version, after }, (draft) => draft);
+  };
+  const approve = button("Approve", post, "primary");
   const bar = element("div", { className: "bar approve" }, hint, approve);
   return {
     bar,

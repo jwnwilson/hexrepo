@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import fake_notion
 import httpx
 import pytest
 from helper_world import LINK
@@ -119,7 +120,7 @@ class FakeNotion:
 
 
 def board(notion: FakeNotion) -> NotionBoard:
-    return NotionBoard(client(notion), "db", "view")
+    return NotionBoard(client(notion), "db", "view", "Pi Roam")
 
 
 @pytest.mark.parametrize("status", [401, 500, 529])
@@ -296,6 +297,32 @@ def test_posts_a_long_message_as_numbered_comments() -> None:
     assert "".join(parts).count("x") == 5000
     assert max(map(len, parts)) <= 2000
     assert short == "short"
+
+
+def test_signs_its_comments_so_that_no_other_tool_takes_them_for_a_reply() -> None:
+    notion = fake_notion.FakeNotion()
+    page_id = notion.add(1, "Blocked")
+
+    notion.board("Pi Roam").comment(page_id, "Which one?")
+
+    # Read through the connection of the other tool
+    notion.comments[page_id][0]["created_by"]["id"] = "roam-bot"
+    (comment,) = notion.board("OpenHands").comments(page_id)
+    assert (comment.is_ours, comment.signed) == (True, "Pi Roam")
+
+
+def test_a_comment_is_not_lost_if_notion_refuses_the_name() -> None:
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(400 if "display_name" in sent[-1] else 200, json={})
+
+    transport = httpx.MockTransport(answer)
+    http = httpx.Client(transport=transport, base_url="http://x")
+    NotionBoard(http, "db", "view", "Pi Roam").comment("p1", "Which one?")
+
+    assert sent[-1] == {"parent": {"page_id": "p1"}, "markdown": "Which one?"}
 
 
 def test_a_correct_board_has_no_problems() -> None:

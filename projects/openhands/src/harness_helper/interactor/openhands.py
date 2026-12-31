@@ -120,7 +120,10 @@ def _openhands() -> httpx.Client:
 @contextmanager
 def _connect() -> Iterator[Services]:
     with (
-        connect(TOKEN_PATH, setting("NOTION_VIEW_ID")) as (board, pull_requests),
+        connect(TOKEN_PATH, OPENHANDS, setting("NOTION_VIEW_ID")) as (
+            board,
+            pull_requests,
+        ),
         _openhands() as openhands,
         httpx.Client(base_url=API_URL, timeout=TIMEOUT_SECONDS) as github,
     ):

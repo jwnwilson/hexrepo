@@ -451,7 +451,7 @@ def in_review(notion: FakeNotion) -> dict[str, Any]:
     """What the button asks for."""
     page_id = notion.add(1, "In Review", pull=PULL)
     version = opened(notion, page_id)["version"]
-    return {"do": "approve", "id": page_id, "version": version}
+    return {"do": "approve", "id": page_id, "version": version, "after": None}
 
 
 def test_approves_as_the_owner_and_only_once() -> None:
@@ -467,25 +467,35 @@ def test_approves_as_the_owner_and_only_once() -> None:
     assert comment["rich_text"][0]["plain_text"] == "approve"
     assert comment["display_name"]["resolved_name"] == "Owner (board)"
 
-    # The answer, such as that the code changed since. Then it can be approved again
-    notion.say(request["id"], "Not approved yet.", name="Approvals")
-    assert opened(notion, request["id"])["approve"]["isOpen"] is True
-    ask(notion, **request)
-    assert len(notion.comments[request["id"]]) == 3
 
-
-def test_does_not_offer_to_approve_again_until_something_new_is_said() -> None:
+def test_an_old_page_can_not_approve_again_without_the_answer() -> None:
+    """Such as that the code changed since, which the owner has to look at."""
     notion = FakeNotion()
     request = in_review(notion)
     ask(notion, **request)
-    done = approved(helper_world.PULL)
+    answer = notion.say(request["id"], "Not approved yet.", name="Approvals")
 
-    notion.say(request["id"], done, name="Approvals")
-    assert opened(notion, request["id"])["approve"]["isOpen"] is False
+    refused = ask(notion, **request)
 
-    # Such as what the agent changed since. Only the approver's own word counts
-    notion.say(request["id"], done)
-    assert opened(notion, request["id"])["approve"]["isOpen"] is True
+    assert refused["error"] == "changed"
+    assert refused["task"]["messages"][-1]["id"] == answer
+    assert refused["task"]["approve"]["isOpen"] is True
+    assert len(notion.comments[request["id"]]) == 2
+
+    ask(notion, **{**request, "after": answer})
+    assert len(notion.comments[request["id"]]) == 3
+
+
+def test_a_recorded_approval_can_be_given_again_for_newer_code() -> None:
+    """The board doesn't ask GitHub, so it can't know whether there is any."""
+    notion = FakeNotion()
+    request = in_review(notion)
+
+    notion.say(request["id"], approved(helper_world.PULL), name="Approvals")
+
+    approve = opened(notion, request["id"])["approve"]
+    assert approve["isOpen"] is True
+    assert approve["hint"].startswith("Approved.")
 
 
 def test_does_not_approve_another_link_than_the_one_shown() -> None:
@@ -512,7 +522,7 @@ def test_can_only_approve_a_pull_request_in_review(
     page_id = notion.add(1, status, pull=pull, is_archived=is_archived)
     task = opened(notion, page_id)
 
-    answer = ask(notion, do="approve", id=page_id, version=task["version"])
+    answer = ask(notion, do="approve", id=page_id, version=task["version"], after=None)
 
     assert task["approve"]["isOpen"] is False
     assert answer["error"] == "invalid"

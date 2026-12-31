@@ -36,6 +36,13 @@ REPLIES = "New replies on the task. Follow them as if they were all from the own
 NO_TEXT = "(A comment without text. Ask what it shows.)"
 
 
+def elsewhere(tool_name: str) -> str:
+    return (
+        f"This task's conversation isn't in {tool_name}. To go on in {tool_name}, put "
+        "your reply in the task, then set Status to To Do to start again."
+    )
+
+
 Said = tuple[str, str]  # Who wrote a comment, and the comment
 
 

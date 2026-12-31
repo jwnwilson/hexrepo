@@ -65,6 +65,7 @@ def board_for(settings: Settings) -> NotionBoard:
         notion_client(settings.token, NOTION_TIMEOUT_SECONDS),
         settings.database_id,
         settings.view_id,
+        OPENHANDS,
     )
 
 

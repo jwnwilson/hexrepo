@@ -66,7 +66,8 @@ STATUS_HINTS: dict[str, str] = {
 }
 APPROVE = "approve"  # The word that counts in Notion too
 APPROVE_HINT = "Approve to merge the pull request once its checks pass."
-APPROVAL_SENT = "Approval sent. The pull request is merged once its checks pass."
+APPROVAL_SENT = "Approval sent. The answer appears here within a minute."
+APPROVED_HINT = "Approved. If the pull request changed since then, approve it again."
 NOTHING_TO_APPROVE = "Only a task In Review with a pull request can be approved."
 NOT_APPROVED = "This task changed, so it wasn't approved. Look again, then approve it."
 RESTORE_TO_REPLY = "Restore the task to reply."
@@ -221,6 +222,14 @@ def _words(request: dict[str, Any], name: str, least: int, most: int) -> str:
     if not isinstance(value, str) or not least <= len(value.strip()) <= most:
         raise Invalid(f"The {name} must have {least} to {most} characters.")
     return value.strip()
+
+
+def _last_seen(request: dict[str, Any]) -> str | None:
+    """The ID of the last message on the page."""
+    after = request.get("after")
+    if after is not None and not isinstance(after, str):
+        raise Invalid("The last message's ID is not valid.")
+    return after
 
 
 def _optional(request: dict[str, Any], name: str, least: int, most: int) -> str | None:
@@ -464,9 +473,7 @@ def _move(board: Pages, request: dict[str, Any]) -> Json:
 def _reply(board: Pages, request: dict[str, Any], email: str | None) -> Json:
     page_id = _page_id(request)
     text = _words(request, "text", 1, MAX_TEXT)
-    after = request.get("after")
-    if after is not None and not isinstance(after, str):
-        raise Invalid("The last message's ID is not valid.")
+    after = _last_seen(request)
     opened = _open(board, page_id)
     if opened.page.is_archived:
         raise Invalid(RESTORE_TO_REPLY)
@@ -484,15 +491,19 @@ def _can_approve(page: Page) -> bool:
 
 
 def _is_approved(messages: tuple[Message, ...]) -> bool:
-    """Whether the last word was an approval, or the answer that it was recorded."""
-    if not messages:
-        return False
-    last = messages[-1]
-    if last.is_ours:
-        return last.author == approvals.NAME and last.markdown.startswith(
-            approvals.RECORDED
-        )
-    return is_approval(last.markdown)
+    """Whether the last word was an approval that has no answer yet."""
+    last = messages[-1] if messages else None
+    return last is not None and not last.is_ours and is_approval(last.markdown)
+
+
+def _is_recorded(messages: tuple[Message, ...]) -> bool:
+    last = messages[-1] if messages else None
+    return (
+        last is not None
+        and last.is_ours
+        and last.author == approvals.NAME
+        and last.markdown.startswith(approvals.RECORDED)
+    )
 
 
 def _approval(page: Page, messages: tuple[Message, ...]) -> Json:
@@ -500,25 +511,34 @@ def _approval(page: Page, messages: tuple[Message, ...]) -> Json:
         return {"isOpen": False, "hint": ""}
     if _is_approved(messages):
         return {"isOpen": False, "hint": APPROVAL_SENT}
-    return {"isOpen": True, "hint": APPROVE_HINT}
+    is_recorded = _is_recorded(messages)
+    return {"isOpen": True, "hint": APPROVED_HINT if is_recorded else APPROVE_HINT}
 
 
 def _approve(board: Pages, request: dict[str, Any], email: str | None) -> Json:
     """Writes the same comment as the owner would. `approvals.py` acts on it."""
     page_id = _page_id(request)
     version = _words(request, "version", 1, MAX_VERSION)
+    after = _last_seen(request)
     opened = _open(board, page_id)
     if opened.version != version:
         raise Changed(_show(board, opened), NOT_APPROVED)
     if not _can_approve(opened.page):
         raise Invalid(NOTHING_TO_APPROVE)
-    if not _is_approved(board.messages(page_id)):
-        board.reply_from_board(page_id, APPROVE, _author(board, email))
+    messages = board.messages(page_id)
+    if _is_approved(messages):
+        return _show(board, opened)  # An earlier try arrived
+    if after != (messages[-1].id if messages else None):
+        raise Changed(_show(board, opened), NOT_APPROVED)
+    board.reply_from_board(page_id, APPROVE, _author(board, email))
     return _show(board, opened)
 
 
 def _author(board: Pages, email: str | None) -> str:
-    return OWNER if email is None else board.name_of_email(email)
+    if email is None:
+        return OWNER
+    name = board.name_of_email(email)
+    return SOMEONE if name == OWNER else name  # Not to be taken for the owner
 
 
 def _archive(board: Pages, request: dict[str, Any]) -> Json:
