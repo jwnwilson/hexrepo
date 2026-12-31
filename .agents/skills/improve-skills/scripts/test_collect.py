@@ -41,6 +41,8 @@ class RedactTest(unittest.TestCase):
             "github token": ("ghp_" + fake, fake),
             "setting": ("AUTH0_CLIENT_SECRET=short1", "short1"),
             "quoted setting": ('{"password": "two words"}', "two words"),
+            "quote that was cut": ('PASSWORD="first\nmiddle', "middle"),
+            "single quote that was cut": ("PASSWORD='first\nmiddle", "middle"),
             "sentence": ("the password is hunter2 ok", "hunter2"),
             "quoted word": ("log in with password 'Rabbit7'", "Rabbit7"),
             "word with a digit": ("use the password Rabbit7", "Rabbit7"),

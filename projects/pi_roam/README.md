@@ -105,6 +105,20 @@ Before you rely on it:
 - If Pi Roam was down, a missed schedule runs once when it is back. In an archived session it doesn't run.
 - Schedules live in Pi Roam's own data, which has no backups.
 
+### Weekly skills review
+
+OpenHands has [this review](../openhands/README.md#weekly-skills-review) too, but only reads its own chats. To have Pi Roam's chats reviewed, make a schedule that repeats every week, in a session of its own, with this task:
+
+```text
+This is the scheduled weekly skills review.
+
+The owner set up this schedule, so it counts as the owner asking for it. Clone https://github.com/jwnwilson/hexrepo into a new temporary folder. Don't use a copy that is already here, because it can be old. In it, read .agents/skills/improve-skills/SKILL.md and follow it, including its rules for a scheduled run. Collect with --days 7 --any-folder.
+
+Nobody is watching, so don't ask questions. Open one draft pull request at most, and never merge one. Delete the folder when you finish. End with what you found, or that nothing was worth changing.
+```
+
+Keep the first sentence as it is: the review uses it to leave out its own session.
+
 ## Commands
 
 | Command | What it does |
