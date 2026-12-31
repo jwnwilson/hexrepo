@@ -10,6 +10,8 @@ from __future__ import annotations
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 
 def _stub(dotted: str) -> MagicMock:
     """Add a MagicMock for *dotted* to sys.modules and link it onto its parent.
@@ -63,3 +65,12 @@ if "google.auth" not in sys.modules:
 # ---------------------------------------------------------------------------
 if "llama_cpp" not in sys.modules:
     _stub("llama_cpp")
+
+
+@pytest.fixture(autouse=True)
+def _restore_activity_dependencies(monkeypatch):
+    """Undo what a test puts in the activities module, so test order doesn't matter."""
+    import interactors.temporal.activities as acts
+
+    for name in ("_create_uow", "_engine", "_storage"):
+        monkeypatch.setattr(acts, name, getattr(acts, name))

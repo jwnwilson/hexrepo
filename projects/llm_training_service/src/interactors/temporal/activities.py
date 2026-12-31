@@ -166,11 +166,25 @@ class GGUFPath:
 # ---------------------------------------------------------------------------
 
 
-async def _heartbeat_loop(stage: str, interval: int = 30) -> None:
-    """Send a liveness heartbeat every `interval` seconds while a blocking call runs."""
+async def _heartbeat_loop(stage: str, interval: int = 30, **details: str) -> None:
+    """Send a liveness heartbeat every `interval` seconds while a blocking call runs.
+
+    Each heartbeat replaces the last one, so `details` must hold all a new worker needs.
+    """
     while True:
-        activity.heartbeat({"stage": stage})
+        activity.heartbeat({"stage": stage, **details})
         await asyncio.sleep(interval)
+
+
+@asynccontextmanager
+async def _heartbeats(stage: str, **details: str) -> AsyncIterator[None]:
+    """Keep the activity alive while a slow call runs, such as reading logs from Vast.ai."""
+    task = asyncio.ensure_future(_heartbeat_loop(stage, **details))
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def _is_retryable_submit_error(exc: Exception, config: SubmitRetryConfig) -> bool:
@@ -184,18 +198,35 @@ def _cancelled_by_user() -> bool:
     return details is not None and details.cancel_requested
 
 
+def _job_already_running() -> str | None:
+    """The remote job that an earlier attempt started, if its worker was restarted."""
+    beats = activity.info().heartbeat_details
+    previous = beats[0] if beats else None
+    return (previous.get("run_id") or None) if isinstance(previous, dict) else None
+
+
+def _forget_job() -> None:
+    """Make the next attempt start a new remote job, because this one is no use."""
+    activity.heartbeat({"stage": "failed"})
+
+
 @asynccontextmanager
-async def _released_on_cancel(
-    adapter: RemoteJobPort, run_id: str, loop: asyncio.AbstractEventLoop
+async def _watched_job(
+    adapter: RemoteJobPort, run_id: str, stage: str, loop: asyncio.AbstractEventLoop
 ) -> AsyncIterator[None]:
-    """Delete the rented machine if the user cancels while the job is running."""
-    try:
-        yield
-    except asyncio.CancelledError:
-        if _cancelled_by_user():
-            log.info("Cancelled by the user, releasing the remote job  run_id=%s", run_id)
-            await loop.run_in_executor(None, lambda: adapter.cancel(run_id))
-        raise
+    """Look after a remote job, which may be on a machine that is billed until deleted.
+
+    Heartbeats carry its ID, so a restarted worker picks it up instead of starting
+    another. If the user cancels, the machine is deleted.
+    """
+    async with _heartbeats(stage, run_id=run_id):
+        try:
+            yield
+        except asyncio.CancelledError:
+            if _cancelled_by_user():
+                log.info("Cancelled by the user, releasing the remote job  run_id=%s", run_id)
+                await loop.run_in_executor(None, lambda: adapter.cancel(run_id))
+            raise
 
 
 async def _submit(adapter: RemoteJobPort, spec: object, loop: asyncio.AbstractEventLoop) -> str:
@@ -486,13 +517,7 @@ async def _train_remote(config: TrainConfig, adapter: RemoteJobPort) -> Checkpoi
     )
 
     # Resume from a prior attempt if the remote job was already submitted.
-    info = activity.info()
-    prior_run_id: str | None = None
-    if info.heartbeat_details:
-        prev = info.heartbeat_details[0]
-        if isinstance(prev, dict) and prev.get("run_id"):
-            prior_run_id = prev["run_id"]
-
+    prior_run_id = _job_already_running()
     if prior_run_id:
         activity.logger.info(
             "Resuming poll for existing remote job: adapter=%s run_id=%s",
@@ -504,7 +529,7 @@ async def _train_remote(config: TrainConfig, adapter: RemoteJobPort) -> Checkpoi
 
         activity.logger.info("Remote job submitted: adapter=%s run_id=%s", type(adapter).__name__, run_id)
 
-    async with _released_on_cancel(adapter, run_id, loop):
+    async with _watched_job(adapter, run_id, "train_poll", loop):
         if not prior_run_id:
             # Give the remote backend time to register the job before the first status
             # poll.  Kaggle's GetKernelSessionStatus returns 500 if the session does not
@@ -523,117 +548,108 @@ async def _poll_training(
     train_log_prefix = _build_log_prefix(config.run_id, "TRAINING") if config.run_id else ""
     last_logs: str = ""  # only re-upload to S3 when the cumulative log actually changes
 
-    # Background heartbeat keeps the activity alive while executor calls block.
-    # status() + logs() can take >2 min on slow VastAI/S3 paths; without this
-    # the heartbeat_timeout fires before the inline heartbeat arrives.
-    poll_heartbeat = asyncio.ensure_future(_heartbeat_loop("train_poll", interval=30))
-    try:
-        while True:
-            # status/logs/progress all run subprocess — keep them off the event loop.
+    while True:
+        # status/logs/progress all run subprocess — keep them off the event loop.
+        try:
+            status = await loop.run_in_executor(None, lambda: adapter.status(run_id))
+        except Exception as exc:
+            raise ApplicationError(f"Remote status check failed: {exc}") from exc
+
+        elapsed_s = int(time.time() - started_at)
+        logs = await loop.run_in_executor(None, lambda: adapter.logs(run_id))
+
+        activity.logger.info(
+            "Remote status: adapter=%s run_id=%s status=%s elapsed=%ds",
+            type(adapter).__name__, run_id, status, elapsed_s,
+        )
+        log.info(
+            "Remote status: adapter=%s run_id=%s status=%s elapsed=%ds",
+            type(adapter).__name__, run_id, status, elapsed_s,
+        )
+        if logs:
+            activity.logger.info("Instance output:\n%s", logs)
+            log.info("Instance output (run_id=%s):\n%s", run_id, logs)
+
+        if logs and logs != last_logs and config.run_id:
+            # Re-upload only when the cumulative log changed — adapter.logs()
+            # returns the full log every poll, so unchanged content would mean
+            # re-uploading the same (growing) blob every 30s for nothing.
+            # Run off the event loop so a slow S3 put can't block the
+            # background heartbeat task and trip the heartbeat timeout.
+            payload = (train_log_prefix + logs).encode()
             try:
-                status = await loop.run_in_executor(None, lambda: adapter.status(run_id))
-            except Exception as exc:
-                raise ApplicationError(f"Remote status check failed: {exc}") from exc
-
-            elapsed_s = int(time.time() - started_at)
-            logs = await loop.run_in_executor(None, lambda: adapter.logs(run_id))
-
-            activity.logger.info(
-                "Remote status: adapter=%s run_id=%s status=%s elapsed=%ds",
-                type(adapter).__name__, run_id, status, elapsed_s,
-            )
-            log.info(
-                "Remote status: adapter=%s run_id=%s status=%s elapsed=%ds",
-                type(adapter).__name__, run_id, status, elapsed_s,
-            )
-            if logs:
-                activity.logger.info("Instance output:\n%s", logs)
-                log.info("Instance output (run_id=%s):\n%s", run_id, logs)
-
-            if logs and logs != last_logs and config.run_id:
-                # Re-upload only when the cumulative log changed — adapter.logs()
-                # returns the full log every poll, so unchanged content would mean
-                # re-uploading the same (growing) blob every 30s for nothing.
-                # Run off the event loop so a slow S3 put can't block the
-                # background heartbeat task and trip the heartbeat timeout.
-                payload = (train_log_prefix + logs).encode()
-                try:
-                    await loop.run_in_executor(
-                        None,
-                        lambda: _get_storage().write_bytes(
-                            f"workflow/{config.run_id}/logs.txt", payload
-                        ),
-                    )
-                    last_logs = logs
-                except Exception:
-                    log.warning("Failed to persist training logs for run %s", config.run_id)
-
-            # Fetch progress (a small fraction + short detail string) before the heartbeat
-            # so it can ride along.  Unlike logs, this stays bounded — safe for heartbeat
-            # details.  Only fetched when a DB run_id exists (matches DB-persist guard below).
-            frac, detail = 0.0, ""
-            if config.run_id:
-                try:
-                    frac, detail = await loop.run_in_executor(None, lambda: adapter.progress(run_id))
-                except Exception:
-                    frac, detail = 0.0, ""
-
-            # Detailed heartbeat after each poll (background loop covers gaps between polls).
-            # run_id is included so a restarted worker can resume polling without resubmitting.
-            # NOTE: never put `logs` here — cumulative training logs grow unbounded and blow
-            # past Temporal's ~2 MB heartbeat-details limit on long runs, killing the activity
-            # with a non-retryable "Heartbeat details exceed size limit." error. Logs are
-            # already persisted to S3 above; the live-log UI streams them from there.
-            # `detail` is truncated defensively so a runaway progress string can't reintroduce
-            # the same size failure.
-            activity.heartbeat({
-                "status": status,
-                "elapsed_s": elapsed_s,
-                "run_id": run_id,
-                "progress": frac,
-                "detail": detail[:_HEARTBEAT_DETAIL_MAX],
-            })
-
-            if config.run_id and frac > 0:
-                try:
-                    with _create_uow().transaction() as _uow:
-                        _uow.run_store.update_progress(config.run_id, frac, detail)
-                except Exception:
-                    pass
-
-            if status == "done":
-                # Defer download — eval may run on the remote, so we avoid pulling
-                # gigabytes of checkpoint data until we know the model actually passes.
-                return CheckpointPath(
-                    run_id=run_id,
-                    remote_backend=config.remote_backend,
+                await loop.run_in_executor(
+                    None,
+                    lambda: _get_storage().write_bytes(
+                        f"workflow/{config.run_id}/logs.txt", payload
+                    ),
                 )
+                last_logs = logs
+            except Exception:
+                log.warning("Failed to persist training logs for run %s", config.run_id)
 
-            if status == "failed":
-                tail = f"\n--- pod logs ---\n{logs}" if logs else " (no logs captured)"
-                raise ApplicationError(
-                    f"Remote training failed (adapter={type(adapter).__name__}, run_id={run_id}){tail}"
-                )
-
+        # Fetch progress (a small fraction + short detail string) before the heartbeat
+        # so it can ride along.  Unlike logs, this stays bounded — safe for heartbeat
+        # details.  Only fetched when a DB run_id exists (matches DB-persist guard below).
+        frac, detail = 0.0, ""
+        if config.run_id:
             try:
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                activity.logger.warning(
-                    "train_activity cancelled while polling (adapter=%s, run_id=%s, elapsed=%ds)",
-                    type(adapter).__name__,
-                    run_id,
-                    int(time.time() - started_at),
-                )
-                raise
-    finally:
-        poll_heartbeat.cancel()
-        await asyncio.gather(poll_heartbeat, return_exceptions=True)
+                frac, detail = await loop.run_in_executor(None, lambda: adapter.progress(run_id))
+            except Exception:
+                frac, detail = 0.0, ""
+
+        # Detailed heartbeat after each poll (background loop covers gaps between polls).
+        # run_id is included so a restarted worker can resume polling without resubmitting.
+        # NOTE: never put `logs` here — cumulative training logs grow unbounded and blow
+        # past Temporal's ~2 MB heartbeat-details limit on long runs, killing the activity
+        # with a non-retryable "Heartbeat details exceed size limit." error. Logs are
+        # already persisted to S3 above; the live-log UI streams them from there.
+        # `detail` is truncated defensively so a runaway progress string can't reintroduce
+        # the same size failure.
+        activity.heartbeat({
+            "status": status,
+            "elapsed_s": elapsed_s,
+            "run_id": run_id,
+            "progress": frac,
+            "detail": detail[:_HEARTBEAT_DETAIL_MAX],
+        })
+
+        if config.run_id and frac > 0:
+            try:
+                with _create_uow().transaction() as _uow:
+                    _uow.run_store.update_progress(config.run_id, frac, detail)
+            except Exception:
+                pass
+
+        if status == "done":
+            # Defer download — eval may run on the remote, so we avoid pulling
+            # gigabytes of checkpoint data until we know the model actually passes.
+            return CheckpointPath(
+                run_id=run_id,
+                remote_backend=config.remote_backend,
+            )
+
+        if status == "failed":
+            tail = f"\n--- pod logs ---\n{logs}" if logs else " (no logs captured)"
+            raise ApplicationError(
+                f"Remote training failed (adapter={type(adapter).__name__}, run_id={run_id}){tail}"
+            )
+
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            activity.logger.warning(
+                "train_activity cancelled while polling (adapter=%s, run_id=%s, elapsed=%ds)",
+                type(adapter).__name__,
+                run_id,
+                int(time.time() - started_at),
+            )
+            raise
 
 
 @activity.defn
 async def evaluate_activity(config: EvalConfig) -> EvalResult:
     loop = asyncio.get_event_loop()
-    heartbeat_task = asyncio.ensure_future(_heartbeat_loop("evaluate"))
     try:
         if config.remote_backend:
             # Dispatch eval to the remote GPU that ran training.
@@ -641,13 +657,12 @@ async def evaluate_activity(config: EvalConfig) -> EvalResult:
             # the Temporal worker only polls status and retrieves the tiny eval_results.json.
             result = await _evaluate_via_remote_job(config, loop)
         else:
-            result = await _evaluate_local(config, loop)
+            async with _heartbeats("evaluate"):
+                result = await _evaluate_local(config, loop)
     except ApplicationError:
         raise
     except Exception as exc:
         raise ApplicationError(f"evaluate failed: {exc}") from exc
-    finally:
-        heartbeat_task.cancel()
 
     activity.logger.info(
         "Eval complete: valid_pct=%.1f%% passed=%s",
@@ -662,7 +677,6 @@ async def _evaluate_via_remote_job(config: EvalConfig, loop: asyncio.AbstractEve
 
     Mirrors the _train_remote polling loop so heartbeats are sent throughout.
     """
-    import json as _json
     from domain.models import EvalJobSpec
 
     adapter = _make_remote_adapter(config.remote_backend)
@@ -672,20 +686,29 @@ async def _evaluate_via_remote_job(config: EvalConfig, loop: asyncio.AbstractEve
         eval_data=config.eval_data,
         run_id=config.run_id,
     )
-    eval_run_id = await _submit(adapter, spec, loop)
+    eval_run_id = _job_already_running()
+    if not eval_run_id:
+        async with _heartbeats("eval_submit"):
+            eval_run_id = await _submit(adapter, spec, loop)
     activity.logger.info(
-        "Remote eval submitted: backend=%s eval_run_id=%s", config.remote_backend, eval_run_id
+        "Following remote eval: backend=%s eval_run_id=%s", config.remote_backend, eval_run_id
     )
 
-    async with _released_on_cancel(adapter, eval_run_id, loop):
+    async with _watched_job(adapter, eval_run_id, "eval_poll", loop):
         await _poll_eval(config, adapter, eval_run_id, loop)
+        return await _download_eval_result(config, adapter, eval_run_id, loop)
 
+
+async def _download_eval_result(
+    config: EvalConfig, adapter: RemoteJobPort, eval_run_id: str, loop: asyncio.AbstractEventLoop
+) -> EvalResult:
     dest = Path(config.output_dir or f"models/eval_tmp/{eval_run_id.replace('/', '_')}")
     try:
         result_path = await loop.run_in_executor(None, lambda: adapter.download(eval_run_id, dest))
-        data = _json.loads(Path(result_path).read_text())
+        data = json.loads(Path(result_path).read_text())
         return EvalResult(valid_pct=data["valid_pct"], passed=data["passed"])
     except (KeyError, json.JSONDecodeError) as exc:
+        _forget_job()
         raise ApplicationError(
             f"Remote eval result malformed "
             f"(backend={config.remote_backend}, eval_run_id={eval_run_id}): {exc}"
@@ -706,46 +729,42 @@ async def _poll_eval(
     # Read existing S3 log content once so eval logs append after training logs.
     eval_log_prefix = _build_log_prefix(config.run_id, "EVALUATION") if config.run_id else ""
 
-    poll_hb = asyncio.ensure_future(_heartbeat_loop("eval_poll", interval=30))
     poll_start = loop.time()
     last_logs: str = ""
-    try:
-        while True:
-            status = await loop.run_in_executor(None, lambda: adapter.status(eval_run_id))
-            logs = await loop.run_in_executor(None, lambda: adapter.logs(eval_run_id))
-            elapsed = loop.time() - poll_start
-            activity.heartbeat({"status": status, "eval_run_id": eval_run_id, "elapsed_s": int(elapsed)})
-            activity.logger.info(
-                "Remote eval poll: backend=%s eval_run_id=%s status=%s elapsed=%ds",
-                config.remote_backend, eval_run_id, status, int(elapsed),
-            )
-            if logs and logs != last_logs:
-                activity.logger.info("Remote eval output (eval_run_id=%s):\n%s", eval_run_id, logs)
-                if config.run_id:
-                    try:
-                        _get_storage().write_bytes(f"workflow/{config.run_id}/logs.txt", (eval_log_prefix + logs).encode())
-                    except Exception:
-                        log.warning("Failed to persist eval logs for run %s", config.run_id)
-                last_logs = logs
-            if status == "done":
-                # Final fetch: eval_script.py flushes logs.txt before writing status.txt="done",
-                # but re-fetch to capture any content that arrived in the same poll iteration.
+    while True:
+        status = await loop.run_in_executor(None, lambda: adapter.status(eval_run_id))
+        logs = await loop.run_in_executor(None, lambda: adapter.logs(eval_run_id))
+        elapsed = loop.time() - poll_start
+        activity.heartbeat({"status": status, "run_id": eval_run_id, "elapsed_s": int(elapsed)})
+        activity.logger.info(
+            "Remote eval poll: backend=%s eval_run_id=%s status=%s elapsed=%ds",
+            config.remote_backend, eval_run_id, status, int(elapsed),
+        )
+        if logs and logs != last_logs:
+            activity.logger.info("Remote eval output (eval_run_id=%s):\n%s", eval_run_id, logs)
+            if config.run_id:
                 try:
-                    final_logs = await loop.run_in_executor(None, lambda: adapter.logs(eval_run_id))
-                    if final_logs and config.run_id:
-                        _get_storage().write_bytes(f"workflow/{config.run_id}/logs.txt", (eval_log_prefix + final_logs).encode())
+                    _get_storage().write_bytes(f"workflow/{config.run_id}/logs.txt", (eval_log_prefix + logs).encode())
                 except Exception:
-                    log.warning("Failed to persist final eval logs for run %s", config.run_id)
-                break
-            if status == "failed":
-                raise ApplicationError(
-                    f"Remote eval failed (backend={config.remote_backend}, "
-                    f"eval_run_id={eval_run_id}, elapsed={int(elapsed)}s)\n{logs}"
-                )
-            await asyncio.sleep(30)
-    finally:
-        poll_hb.cancel()
-        await asyncio.gather(poll_hb, return_exceptions=True)
+                    log.warning("Failed to persist eval logs for run %s", config.run_id)
+            last_logs = logs
+        if status == "done":
+            # Final fetch: eval_script.py flushes logs.txt before writing status.txt="done",
+            # but re-fetch to capture any content that arrived in the same poll iteration.
+            try:
+                final_logs = await loop.run_in_executor(None, lambda: adapter.logs(eval_run_id))
+                if final_logs and config.run_id:
+                    _get_storage().write_bytes(f"workflow/{config.run_id}/logs.txt", (eval_log_prefix + final_logs).encode())
+            except Exception:
+                log.warning("Failed to persist final eval logs for run %s", config.run_id)
+            break
+        if status == "failed":
+            _forget_job()
+            raise ApplicationError(
+                f"Remote eval failed (backend={config.remote_backend}, "
+                f"eval_run_id={eval_run_id}, elapsed={int(elapsed)}s)\n{logs}"
+            )
+        await asyncio.sleep(30)
 
 
 def _normalise_report_keys(obj: object) -> object:

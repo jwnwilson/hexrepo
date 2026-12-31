@@ -17,6 +17,10 @@ from notion_station.notion import WAITING, Board, Status
 from notion_station.state import StateError
 from notion_station.view import ViewChoice
 
+NO_NAMES = (
+    "Messages show Someone instead of names. To show them, allow the Notion connection "
+    "to read user information."
+)
 TIMEOUT_SECONDS = 60
 
 logger = logging.getLogger("notion_station")
@@ -76,6 +80,8 @@ def check(
         return False
     verify_agent()
     logger.info("Connected to Notion, %s and %s", tool.name, pull_requests.repository())
+    if not board.reads_names():
+        logger.info(NO_NAMES)
     tasks = board.tasks()
     ready = [task for task in tasks if task.status == Status.TO_DO]
     for task in ready:

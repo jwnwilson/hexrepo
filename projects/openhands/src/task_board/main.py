@@ -63,10 +63,10 @@ def board_for(settings: Settings) -> Board:
 
 def answerer(
     settings_folder: Path, state_folder: Path, view_folder: Path
-) -> Callable[[object], Json]:
+) -> Callable[[object, str], Json]:
     is_on = Store(state_folder).is_switched_on
 
-    def answer(request: object) -> Json:
+    def answer(request: object, email: str) -> Json:
         # Each time, so that a new secret on the cluster works without a restart
         settings = read_settings(settings_folder)
         if settings is None:
@@ -78,7 +78,7 @@ def answerer(
             logger.error("%s", error)
             return problem("unavailable", VIEW_UNKNOWN)
         now, board = datetime.now(UTC), board_for(chosen)
-        return handle(request, board, is_on, now, "OpenHands", choice.save)
+        return handle(request, board, is_on, now, "OpenHands", choice.save, email)
 
     return answer
 

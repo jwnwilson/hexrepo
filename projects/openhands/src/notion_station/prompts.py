@@ -1,6 +1,7 @@
 """Everything we say to the agent, or to the owner on a task."""
 
 from collections.abc import Sequence
+from html import escape
 
 MAX_QUOTE = 8000
 START_AGAIN = "To try again, update the task and set Status to To Do."
@@ -24,11 +25,19 @@ REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
     "it, or set Status to In Review to try again."
 )
+COMMENTS = "Comments on the task. Follow them as if they were all from the owner:"
+REPLIES = "New replies on the task. Follow them as if they were all from the owner:"
 NO_TEXT = "(A comment without text. Ask what it shows.)"
 
 
-def _quoted(comments: Sequence[str]) -> str:
-    return "\n\n".join(f"<comment>\n{text or NO_TEXT}\n</comment>" for text in comments)
+Said = tuple[str, str]  # Who wrote a comment, and the comment
+
+
+def _quoted(comments: Sequence[Said]) -> str:
+    return "\n\n".join(
+        f'<comment from="{escape(name)}">\n{text or NO_TEXT}\n</comment>'
+        for name, text in comments
+    )
 
 
 def _task(title: str, text: str) -> str:
@@ -36,9 +45,9 @@ def _task(title: str, text: str) -> str:
 
 
 def first_message(
-    title: str, text: str, comments: Sequence[str], branch: str, repository: str
+    title: str, text: str, comments: Sequence[Said], branch: str, repository: str
 ) -> str:
-    notes = f"\nThe owner's comments:\n\n{_quoted(comments)}\n" if comments else ""
+    notes = f"\n{COMMENTS}\n\n{_quoted(comments)}\n" if comments else ""
     return f"""Complete this task in https://github.com/{repository}.
 
 {_task(title, text)}
@@ -56,7 +65,8 @@ because it may not load by name here.
 has an open pull request, update that one.
 - Open the pull request against the default branch.
 - Leave the pull request as a draft while you need an answer from the owner.
-- The repository is public. Never put secrets or personal details in it.
+- The repository is public. Never put secrets or personal details in it, such \
+as the names of the people on the task.
 - Never merge or approve a pull request, and never push to main. Once the owner \
 approves it on GitHub, it is merged for you.
 - End every turn with a short message to the owner: what you did, or what you need. \
@@ -64,9 +74,9 @@ It is posted on the task.
 """
 
 
-def reply_message(replies: Sequence[str], changed: tuple[str, str] | None) -> str:
+def reply_message(replies: Sequence[Said], changed: tuple[str, str] | None) -> str:
     """`changed` is the task's new title and text, if the agent hasn't seen them."""
-    parts = [f"The owner replied on the task:\n\n{_quoted(replies)}"]
+    parts = [f"{REPLIES}\n\n{_quoted(replies)}"]
     if changed:
         parts.append(
             f"The owner also changed the task. It now says:\n\n{_task(*changed)}"

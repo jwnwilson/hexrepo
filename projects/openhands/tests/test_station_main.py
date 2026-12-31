@@ -28,10 +28,19 @@ class FixedClock(datetime):
 
 def test_the_first_message_has_the_task_and_the_rules() -> None:
     message = first_message(
-        "Footer", "Change it.", ("Keep links",), "agent/notion-1", "me/hexrepo"
+        "Footer",
+        "Change it.",
+        (('Ana "B" <x>', "Keep links"),),
+        "agent/notion-1",
+        "me/hexrepo",
     )
 
-    for expected in ("Footer", "Change it.", "Keep links", "agent/notion-1"):
+    for expected in (
+        "Footer",
+        "Change it.",
+        '<comment from="Ana &quot;B&quot; &lt;x&gt;">\nKeep links',
+        "agent/notion-1",
+    ):
         assert expected in message
     for rule in ("AGENTS.md", "code-workflow/SKILL.md", "Never merge", "public"):
         assert rule in message
@@ -46,6 +55,17 @@ def test_check_changes_nothing(world: World, caplog: pytest.LogCaptureFixture) -
     assert "Waiting for you: 1" in caplog.text
     assert world.status_of("p1") == Status.TO_DO
     assert not world.messages
+
+
+@pytest.mark.parametrize("can_read_names", [True, False])
+def test_check_says_how_to_show_names(
+    world: World, caplog: pytest.LogCaptureFixture, can_read_names: bool
+) -> None:
+    caplog.set_level(logging.INFO)
+    world.can_read_names = can_read_names
+
+    assert run_check(world)
+    assert ("Someone" in caplog.text) is not can_read_names
 
 
 def test_check_reports_board_problems(

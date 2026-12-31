@@ -15,9 +15,10 @@ export function messagesOf() {
   };
 }
 
-function drawMessage({ author, writtenAt, text, parts = [] }) {
+function drawMessage({ author, isAgent, writtenAt, text, parts = [] }) {
   const time = new Date(writtenAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-  const className = author === "You" ? "message mine" : "message";
+  // An older server doesn't say which messages are the agent's
+  const className = (isAgent ?? author === "Agent") ? "message" : "message mine";
   return element(
     "article",
     { className },

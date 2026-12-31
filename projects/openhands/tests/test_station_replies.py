@@ -23,7 +23,7 @@ def test_a_reply_continues_the_conversation_before_any_new_task(
 
     asked.run()
 
-    assert "The blue one" in world.messages[-1]
+    assert '<comment from="Ana">\nThe blue one\n' in world.messages[-1]
     assert len(world.sessions) == 1
     assert world.status_of("p1") == Status.IN_PROGRESS
     assert world.status_of("p2") == Status.TO_DO

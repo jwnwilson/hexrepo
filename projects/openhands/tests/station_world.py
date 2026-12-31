@@ -1,5 +1,6 @@
 """Notion, OpenHands and GitHub together, for tests of whole passes."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -43,6 +44,7 @@ class World:
     received: list[tuple[str, str, datetime]] = field(default_factory=list)
     now: datetime = NOW
     is_full: bool = False
+    can_read_names: bool = True
     bad_tasks: set[str] = field(default_factory=set)
     comments_on: set[str] = field(default_factory=lambda: {"p1"})
     comment_list: list[Comment] = field(default_factory=list)
@@ -97,6 +99,12 @@ class World:
     def comments(self, page_id: str) -> tuple[Comment, ...]:
         self._check(page_id)
         return tuple(self.comment_list) if page_id in self.comments_on else ()
+
+    def reads_names(self) -> bool:
+        return self.can_read_names
+
+    def names(self, comments: Iterable[Comment]) -> dict[str, str]:
+        return {comment.id: "Ana" for comment in comments if not comment.is_ours}
 
     def update(
         self,

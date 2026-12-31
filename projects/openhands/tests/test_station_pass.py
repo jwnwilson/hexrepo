@@ -35,7 +35,7 @@ def test_gives_the_agent_comments_from_before_it_started(
 ) -> None:
     world.owner_says("Keep the links")
     service.run()
-    assert "Keep the links" in world.messages[0]
+    assert '<comment from="Ana">\nKeep the links\n' in world.messages[0]
 
     service.finish_turn()
     service.run()
