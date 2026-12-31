@@ -31,6 +31,7 @@ configMapGenerator:
       - ../../../src/harness/__init__.py
       - ../../../src/harness/agent_profile.py
       - ../../../src/harness/canvas_app.py
+      - ../../../src/harness/claude_fork.py
       - ../../../src/harness/github_token.py
       - ../../../src/harness/weekly_review.py
   # A config map holds no folders, so each layer of the harness helper has its own
@@ -87,6 +88,10 @@ configMapGenerator:
       - ../../../apps/task-board/canvas-extension.json
       - ../../../apps/task-board/extension.js
       - ../../../apps/task-board/icon.svg
+  - name: openhands-start
+    files:
+      - ../../agent/canvas_ui_tool.py
+      - ../../agent/fork-session.mjs
   - name: agent-instructions
     files:
       - ../../agent/CLAUDE.md

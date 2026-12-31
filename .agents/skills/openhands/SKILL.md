@@ -87,7 +87,7 @@ Pi Roam has no job loop of its own: `interactor/pi_roam.py` only runs its tasks,
 4. After the merge, GitHub deploys to the home cluster and verifies it, without asking. Anything the owner must do first, such as a new setting, has to happen before the merge. Hetzner is deployed by hand: with the owner's approval, deploy from an updated `main`, then verify, which interrupts running conversations. If you add a file or folder that runs on the cluster, `tests/test_deploy_workflows.py` checks that a change to it starts a deploy.
 5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
 
-**Extend OpenHands, don't fork it.** Use an OpenHands App like `apps/chat-extras`, so a new release stays a version change.
+**Extend OpenHands, don't fork it.** Use an OpenHands App like `apps/chat-extras`, so a new release stays a version change. The one exception is `src/harness/claude_fork.py`, which changes how the server forks a conversation, because an App can't. Remove it when OpenHands gives each fork its own Claude session.
 
 **Upgrade OpenHands:** run `make check-canvas VERSION=...`, then change the version in both `infra/host/install.sh` and `infra/k3s/app/kustomization.yaml` (with the digest of the multi-platform index). Check that the path in the Makefile's `K3S_CLAUDE` still exists in the new image. After the deploy, check one conversation by hand.
 
@@ -106,6 +106,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
+| **Branch from here** says that forking is off | OpenHands was upgraded. See "Fork a conversation" in the README |
 | The **Approve** button is missing | The board says why. `kubectl logs -n openhands deploy/board -c approver` has the rest |
 | "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands canvas-0 -c harness-helper`. It must be the last comment, only that word, on a task In Review |
 | The agent can't push | Look for `Kept the previous token` in the logs |

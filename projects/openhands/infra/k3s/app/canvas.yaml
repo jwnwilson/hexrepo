@@ -90,6 +90,10 @@ spec:
           env:
             - {name: DOCKER_HOST, value: "unix:///run/docker-agent/docker.sock"}
             - {name: CLAUDE_CONFIG_DIR, value: /home/openhands/.claude}
+            # The last folder comes first. Ours holds canvas_ui_tool.py, which gives
+            # each fork of a conversation its own Claude session
+            - name: OH_EXTRA_PYTHON_PATH
+              value: /opt/agent-canvas/tools:/opt/harness/src:/opt/harness/openhands
             # In seconds. The weekly skills review needs more than the default 30 minutes
             - {name: AUTOMATION_MAX_RUN_DURATION, value: "3600"}
             # Lead to ports 8101 to 8103 here, through the login in sandbox.yaml
@@ -181,6 +185,7 @@ spec:
               mountPath: /opt/harness/apps/task-board/icon.svg
               subPath: icon.svg
               readOnly: true
+            - {name: openhands-start, mountPath: /opt/harness/openhands, readOnly: true}
             - name: agent-instructions
               mountPath: /home/openhands/.claude/CLAUDE.md
               subPath: CLAUDE.md
@@ -319,6 +324,8 @@ spec:
           configMap: {name: chat-extras}
         - name: task-board
           configMap: {name: task-board}
+        - name: openhands-start
+          configMap: {name: openhands-start}
         - name: agent-instructions
           configMap: {name: agent-instructions}
         - name: git-tools

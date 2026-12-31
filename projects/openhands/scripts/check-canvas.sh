@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks that a release of OpenHands still has what our Apps rely on.
 set -euo pipefail
+fork=$(dirname "$0")/../src/harness/claude_fork.py
 
 version=${1:-}
 if [[ -z "$version" ]]; then
@@ -10,6 +11,7 @@ fi
 
 release=$(mktemp -d)
 trap 'rm -rf "$release"' EXIT
+tested=$(sed -n 's/^TESTED_VERSION = "\(.*\)"$/\1/p' "$fork")
 cd "$release"
 if ! archive=$(npm pack --silent "@openhands/agent-canvas@$version"); then
   echo "Couldn't download $version." >&2
@@ -38,4 +40,12 @@ check "following a conversation" 'watch needs a listener'
 check "image access" '/api/auth/workspace-session'
 check "changed files" '/api/git/changes'
 check "file comparison" '/api/git/diff'
+
+# Forking changes the server's own code, so another version has to be tried first
+if grep -qF "\"agentServer\": \"$tested\"" package/config/defaults.json; then
+  echo "ok    forking"
+else
+  echo "FAIL  forking: tested only with server $tested. See the README"
+  failed=1
+fi
 exit "$failed"

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
+from harness.claude_fork import COPY_COMMAND
 from harness.weekly_review import TIME_LIMIT_SECONDS
 from harness_helper.interactor.openhands import WORK_FOLDER
 
@@ -320,6 +321,31 @@ def test_app_files_are_mounted_one_by_one(canvas: Manifest) -> None:
         "/home/openhands/.claude/CLAUDE.md",
     }
     assert all(m["readOnly"] and m["subPath"] for m in mounted.values())
+
+
+def test_openhands_loads_our_fork_before_its_own_module(canvas: Manifest) -> None:
+    """OpenHands puts each folder before the last, so ours has to come last."""
+    env = {e["name"]: e.get("value") for e in container(canvas, "canvas")["env"]}
+    folders = str(env["OH_EXTRA_PYTHON_PATH"]).split(":")
+    mounted = {m["mountPath"]: m for m in container(canvas, "canvas")["volumeMounts"]}
+    script = Path(COPY_COMMAND[-1])
+
+    assert folders[0] == "/opt/agent-canvas/tools"
+    assert folders[-1] == str(script.parent)
+    assert f"{folders[1]}/harness" in mounted
+    assert mounted[folders[-1]]["readOnly"]
+
+
+def test_every_file_of_the_fork_is_deployed(manifests: list[Manifest]) -> None:
+    files = {
+        name
+        for m in manifests
+        if m["kind"] == "ConfigMap"
+        and m["metadata"]["name"].startswith(("openhands-start", "harness-src"))
+        for name in m["data"]
+    }
+
+    assert {"canvas_ui_tool.py", "fork-session.mjs", "claude_fork.py"} <= files
 
 
 def test_a_review_may_take_as_long_as_it_asks_for(canvas: Manifest) -> None:
