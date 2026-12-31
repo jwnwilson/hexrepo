@@ -88,6 +88,10 @@ jobs:
       with:
         terraform_version: "^1.9"
         terraform_wrapper: false
+    # It reads Pi Roam's chats. The plugin's tests check it against a real Pi Roam
+    - name: Test the skills review
+      working-directory: .agents/skills/improve-skills/scripts
+      run: python3 -m unittest
     - name: Lint
       run: make lint
     - name: Test

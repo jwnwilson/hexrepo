@@ -216,11 +216,11 @@ def find_chats(
     return sorted(ours, key=lambda p: p.stat().st_mtime)
 
 
-def find_roam_chats(home: Path, repo: str) -> list[Path]:
-    """Pi Roam's chats that mention the repo. Those without recent messages come out empty"""
+def find_roam_chats(home: Path, repo: str, since: datetime) -> list[Path]:
+    """Pi Roam's recent chats that mention the repo"""
     return [
         path
-        for path in roam_chats.stores(home)
+        for path in roam_chats.stores(home, since)
         if any(repo in json.dumps(entry) for entry in read_entries(path)) and not is_review(path)
     ]
 
@@ -289,7 +289,7 @@ def main() -> int:
         repo = run("gh", "repo", "view", "--json", "name", "-q", ".name").strip()
     paths = find_chats(CHATS, roots, since, repo)
     if repo:
-        paths = [*paths, *find_roam_chats(roam_chats.HOME, repo)]
+        paths = [*paths, *find_roam_chats(roam_chats.HOME, repo, since)]
     seen: set[str] = set()
     chats = [read_chat(path, since, seen) for path in paths]
     chats = [chat for chat in chats if chat["messages"] or chat["failures"]]

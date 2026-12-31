@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import collect
 since = datetime.now(timezone.utc) - timedelta(days=1)
-found = collect.find_roam_chats(Path(sys.argv[1]), "hexrepo")
+found = collect.find_roam_chats(Path(sys.argv[1]), "hexrepo", since)
 print(json.dumps([collect.read_chat(path, since, set()) for path in found]))
 `;
 
