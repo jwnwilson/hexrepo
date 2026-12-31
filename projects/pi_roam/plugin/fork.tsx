@@ -93,7 +93,8 @@ function ForkButton({ held, session, answeredAt }: ForkButtonProps) {
 					</Tooltip.Positioner>
 				</Tooltip.Portal>
 			</Tooltip.Root>
-			{pending || problem ? <output className={styles.status}>{t(problem ?? "forking")}</output> : null}
+			{/* Always there, or a screen reader may miss the first message */}
+			<output className={styles.status}>{pending || problem ? t(problem ?? "forking") : null}</output>
 		</>
 	);
 }

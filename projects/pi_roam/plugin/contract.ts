@@ -55,7 +55,7 @@ export const SessionHistory = tasksPlugin.remote("session-history", {
 		findAnswer: method(obj({ answeredAt: int({ min: 0 }) }), union([Id, nul()])),
 		read: method(obj({ after: union([Id, nul()]), upTo: Id }), obj({ entries: unknown(), isLast: bool() })),
 		write: method(obj({ copied: Pairs, entries: unknown() }), Pairs),
-		writeNote: method(obj({ from: SessionId }), nul()),
+		writeNote: method(obj({ from: SessionId, last: Id }), nul()),
 	},
 });
 

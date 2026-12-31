@@ -26,8 +26,8 @@ export default defineFacet((host) => {
 				// Cast: what `read` gave, passed on by the server
 				write: async ({ copied, entries }, ctx) =>
 					writePage(await main(ctx), copied, entries as readonly EntryRecord[], ctx),
-				writeNote: async ({ from }, ctx) => {
-					await writeNote(await main(ctx), from, ctx);
+				writeNote: async ({ from, last }, ctx) => {
+					await writeNote(await main(ctx), from, last, ctx);
 					return null;
 				},
 			};

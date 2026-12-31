@@ -187,7 +187,7 @@ async function makeSession(folder: string, title: string, project: string, ctx: 
 }
 
 /** The project's own model. Pi's default if it has none, or one that is gone: a project keeps what it was made with. */
-async function modelIn(project: WorkspaceId, ctx: ServerCtx): Promise<ModelChoiceOrNull> {
+export async function modelIn(project: WorkspaceId, ctx: ServerCtx): Promise<ModelChoiceOrNull> {
 	const { model } = await nearestDefaults(project, ctx);
 	if (await isOffered(model, project, ctx)) return model;
 	const things = await ctx.get(Things, {});

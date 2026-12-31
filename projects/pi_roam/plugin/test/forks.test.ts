@@ -4,6 +4,7 @@ import { after, before, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
 	type PersonId,
+	type PiRoamPrincipal,
 	type SessionId,
 	until,
 	Workspace,
@@ -11,7 +12,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { owner, person } from "@earendil-works/pi-roam/v1/testing";
+import { owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
+import { SessionForks, SessionHistory } from "../contract.ts";
 import { type Copy, type Forked, forkSession } from "../forks.ts";
 import { agentOf, sessionFor } from "../sessions.ts";
 import { startWorld, type World } from "./world.ts";
@@ -90,6 +92,25 @@ it("refuses an answer that isn't there, and a person who can't read the session"
 	assert.deepEqual(await fork(session, first!.at, stranger.person), { error: "not_found" });
 	const { parent } = await infoOf(session);
 	assert.deepEqual(await fork(parent as string as SessionId, first!.at), { error: "not_found" });
+});
+
+it("lets nobody but the owner fork, and no person or agent read a history directly", async () => {
+	const guest = await person(world.server, { name: "Guest" }, context);
+	const agent = { kind: "worker", session } as const;
+	const me = await owner(world.server, context);
+	const as = (principal: PiRoamPrincipal, contract: "forks" | "history") =>
+		world.server.host.root(
+			async (ctx) => {
+				if (contract === "forks") return (await ctx.get(SessionForks, {})).fork({ session, answeredAt: 1 }, ctx);
+				return (await ctx.get(SessionHistory, { session })).findAnswer({ answeredAt: 1 }, ctx);
+			},
+			context,
+			{ principal },
+		);
+
+	assert.deepEqual(await as(me, "forks"), { error: "not_found" });
+	for (const principal of [guest, agent]) await refused(as(principal, "forks"), "forbidden");
+	for (const principal of [me, guest, agent]) await refused(as(principal, "history"), "forbidden");
 });
 
 it("archives the new session when the history can't be copied", async () => {

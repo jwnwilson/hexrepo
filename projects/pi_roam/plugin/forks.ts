@@ -2,6 +2,7 @@
 import { setTimeout as pause } from "node:timers/promises";
 import {
 	awaitWithContext,
+	type Context,
 	callerKeyOf,
 	type PersonId,
 	reportError,
@@ -18,7 +19,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { type Forked, SessionHistory } from "./contract.ts";
 import type { Pair } from "./history.ts";
-import { agentOf, isOffered, NAME_MAX, type ServerCtx } from "./sessions.ts";
+import { agentOf, isOffered, modelIn, NAME_MAX, type ServerCtx } from "./sessions.ts";
 
 export type { Forked } from "./contract.ts";
 export type Copy = (from: SessionId, to: SessionId, upTo: EntryId, ctx: ServerCtx) => Promise<void>;
@@ -38,14 +39,14 @@ export async function forkSession(
 	ctx: ServerCtx,
 	copy: Copy = copyHistory,
 ): Promise<Forked> {
-	const original = await sessionReadBy(person, session, ctx);
+	const original = await limited(() => sessionReadBy(person, session, ctx), ctx);
 	if (original === undefined) return NOT_FOUND;
 	const history = await ctx.get(SessionHistory, { session });
-	const upTo = await limited(history.findAnswer({ answeredAt }, ctx), ctx);
+	const upTo = await limited((step) => history.findAnswer({ answeredAt }, step), ctx);
 	if (upTo === null) return NOT_FOUND;
 	const made = await makeFork(session, original, person, ctx);
 	try {
-		await limited(copy(session, made, upTo, ctx), ctx);
+		await copy(session, made, upTo, ctx);
 		return { session: made };
 	} catch (error) {
 		reportError("Agent tasks: could not copy a session's history", error, ctx);
@@ -54,9 +55,10 @@ export async function forkSession(
 	}
 }
 
-/** A session's worker may have to start first, or may never answer. */
-function limited<T>(work: Promise<T>, ctx: ServerCtx): Promise<T> {
-	return awaitWithContext(work, withAbortSignal(AbortSignal.timeout(LIMIT_MS), ctx));
+/** For one step, as a long history takes many. A session's worker may have to start first, or may never answer. */
+function limited<T>(work: (step: Context) => Promise<T>, ctx: ServerCtx): Promise<T> {
+	const step = withAbortSignal(AbortSignal.timeout(LIMIT_MS), ctx);
+	return awaitWithContext(work(step), step);
 }
 
 async function archive(session: SessionId, parent: WorkspaceId, ctx: ServerCtx): Promise<void> {
@@ -82,6 +84,18 @@ async function sessionReadBy(person: PersonId, session: SessionId, ctx: ServerCt
 	return info.present && info.parent !== null ? { ...info, parent: info.parent } : undefined;
 }
 
+/** The model and folder of the session's main agent. */
+async function choicesOf(session: SessionId, ctx: ServerCtx) {
+	const agent = await agentOf(session, ctx);
+	const main = await until(agent.main, (key) => key !== null, ctx);
+	const { rows } = await until(agent.settings, () => true, ctx);
+	const own = rows.find(({ conversation }) => conversation === main);
+	return {
+		model: own?.model ?? (await until(agent.model, () => true, ctx)),
+		location: own?.location ?? (await until(agent.location, () => true, ctx)),
+	};
+}
+
 /** A session like the original. With the project's own model if the original's is gone. */
 async function makeFork(
 	session: SessionId,
@@ -89,12 +103,7 @@ async function makeFork(
 	person: PersonId,
 	ctx: ServerCtx,
 ): Promise<SessionId> {
-	const agent = await agentOf(session, ctx);
-	const main = await until(agent.main, (key) => key !== null, ctx);
-	const { rows } = await until(agent.settings, () => true, ctx);
-	const own = rows.find(({ conversation }) => conversation === main);
-	const model = own?.model ?? (await until(agent.model, () => true, ctx));
-	const location = own?.location ?? (await until(agent.location, () => true, ctx));
+	const { model, location } = await limited(() => choicesOf(session, ctx), ctx);
 	const { workspace } = await makeWorkspace(
 		await ctx.get(Things, {}),
 		SessionWorkspace,
@@ -105,7 +114,7 @@ async function makeFork(
 			input: {
 				shared: !isPrivate,
 				location: location && { kind: "folder", location },
-				...((await isOffered(model, parent, ctx)) && { model }),
+				model: (await isOffered(model, parent, ctx)) ? model : await modelIn(parent, ctx),
 			},
 		},
 		ctx,
@@ -118,9 +127,11 @@ async function copyHistory(from: SessionId, to: SessionId, upTo: EntryId, ctx: S
 	const target = await ctx.get(SessionHistory, { session: to });
 	let copied: readonly Pair[] = [];
 	for (let isLast = false; !isLast; ) {
-		const page = await source.read({ after: copied.at(-1)?.from ?? null, upTo }, ctx);
-		copied = [...copied, ...(await target.write({ copied: [...copied], entries: page.entries }, ctx))];
+		const page = await limited((step) => source.read({ after: copied.at(-1)?.from ?? null, upTo }, step), ctx);
+		const entries = { copied: [...copied], entries: page.entries };
+		copied = [...copied, ...(await limited((step) => target.write(entries, step), ctx))];
 		isLast = page.isLast;
 	}
-	await target.writeNote({ from }, ctx);
+	const last = copied.at(-1)!.to; // At least the answer
+	await limited((step) => target.writeNote({ from, last }, step), ctx);
 }

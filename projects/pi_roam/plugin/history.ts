@@ -16,6 +16,7 @@ export type Pair = { readonly from: EntryId; readonly to: EntryId };
 export type Page = { readonly entries: readonly EntryRecord[]; readonly isLast: boolean };
 
 const PAGE = 50;
+type Transaction = Parameters<Parameters<Conversation["commit"]>[0]>[0];
 /** Pictures are stored in the entries, so a page of them could be tens of megabytes. */
 const PAGE_CHARACTERS = 2_000_000;
 const NOTE = `This session is a fork: a copy of another one up to here. You both go on from this point separately, in the same folder, and neither sees the other's new messages. Before you change files, make your own git worktree and work there. Helper agents, schedules and values that scripts stored stayed in the other session.`;
@@ -60,9 +61,7 @@ export async function writePage(
 	ctx: Context,
 ): Promise<Pair[]> {
 	return to.commit(async (tx) => {
-		const isBusy = (await tx.doc(LiveDoc, to.id)).run !== undefined;
-		if (isBusy || (await tx.latestEntryId(to.id)) !== copied.at(-1)?.to)
-			throw new Error("The new session was used before its history was there");
+		await refuseIfUsed(tx, to, copied.at(-1)?.to);
 		const ids = new Map(copied.map((pair) => [pair.from, pair.to]));
 		for (const entry of entries) ids.set(entry.id, (await tx.appendEntry(to.id, draftOf(entry, ids))).id);
 		return entries.map(({ id }) => ({ from: id, to: ids.get(id)! }));
@@ -70,9 +69,19 @@ export async function writePage(
 }
 
 /** Tells the agent, and whoever reads the transcript, that this is a fork. */
-export async function writeNote(to: Conversation, from: SessionId, ctx: Context): Promise<void> {
+export async function writeNote(to: Conversation, from: SessionId, last: EntryId, ctx: Context): Promise<void> {
 	const message: Message = { role: "user", content: NOTE, timestamp: epochNow() };
-	await to.commit((tx) => tx.appendEntry(ForkNote, to.id, { model: [message], data: { from } }), ctx);
+	await to.commit(async (tx) => {
+		await refuseIfUsed(tx, to, last);
+		await tx.appendEntry(ForkNote, to.id, { model: [message], data: { from } });
+	}, ctx);
+}
+
+/** Something put in between could split a tool call from its result. `last` is the newest entry copied so far. */
+async function refuseIfUsed(tx: Transaction, to: Conversation, last: EntryId | undefined): Promise<void> {
+	const isBusy = (await tx.doc(LiveDoc, to.id)).run !== undefined;
+	if (isBusy || (await tx.latestEntryId(to.id)) !== last)
+		throw new Error("The new session was used before its history was there");
 }
 
 /** The entry as a new one, naming the new entries where it named the original's. */

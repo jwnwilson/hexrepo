@@ -1,4 +1,4 @@
-import { awaitWithContext, BACKGROUND_CONTEXT, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, BACKGROUND_CONTEXT, contribute, defineFacet, reportError } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
 import { BoardKind, SessionForks, TaskBoard } from "./contract.ts";
@@ -34,7 +34,14 @@ export default defineFacet((host) => {
 					if (principal.kind !== "person") throw new Error("Only a person may fork a session");
 					const { host } = runtime.value;
 					// Goes on if the page is closed, so that no half-made session is left
-					const forking = host.root((server) => forkSession(answer, principal.person, server), BACKGROUND_CONTEXT);
+					const forking = host.root(async (server) => {
+						try {
+							return await forkSession(answer, principal.person, server);
+						} catch (error) {
+							reportError("Agent tasks: could not fork a session", error, server);
+							throw error;
+						}
+					}, BACKGROUND_CONTEXT);
 					return awaitWithContext(forking, ctx);
 				},
 			};

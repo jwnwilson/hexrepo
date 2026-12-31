@@ -128,6 +128,8 @@ Press **Fork from here** under any finished answer to try something else from th
 - **Files are shared, not copied.** Forking doesn't undo changes to files. The fork's agent is told to make its own git worktree before it changes any, but check when both are working.
 - **Not copied:** helper agents, schedules, waiting messages, and values that the agent's scripts stored.
 - **A fork of a Notion task isn't part of the task.** It doesn't write to Notion or count towards the daily limit.
+- **Still tied to the original:** uploaded files, and pages or documents made in it. A question that was open when you forked belongs to the original too, so answer it there.
+- **If Pi Roam restarts while it forks,** a "(fork)" session without the "Forked here" line can stay behind. Archive it and fork again.
 - **Cost:** forking is free, and the fork's own cost starts at zero. Its first message sends the whole chat again.
 
 Our plugin adds this. Remove it once Pi Roam can fork sessions by itself. After you raise Pi Roam's version, fork a session and ask the agent what was said before.

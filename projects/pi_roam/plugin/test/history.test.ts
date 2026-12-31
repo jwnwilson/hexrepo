@@ -27,13 +27,14 @@ let server: TestServer;
 let original: TestHarness;
 let fork: TestHarness;
 let other: TestHarness;
+let long: TestHarness;
 before(async () => {
 	server = await testServer({ plugins: [TEST_MODEL_PROVIDER] }, context);
 	const start = () => testHarness(server, { plugins: [] }, context);
-	[original, fork, other] = await Promise.all([start(), start(), start()]);
+	[original, fork, other, long] = await Promise.all([start(), start(), start(), start()]);
 });
 after(async () => {
-	await Promise.allSettled([original, fork, other].map((session) => session?.close(context)));
+	await Promise.allSettled([original, fork, other, long].map((session) => session?.close(context)));
 	await server?.close(context);
 });
 
@@ -130,7 +131,40 @@ it("finds an answer by its time, and nothing else", async () => {
 	assert.equal(await findAnswer(from, 3000, context), null);
 });
 
-it("tells the agent of a fork that it shares its files", async () => {
-	await writeNote(await mainOf(fork), original.session, context);
+it("copies a long history in several pages, and entries that name one from an earlier page", async () => {
+	const from = await mainOf(original);
+	const add = (text: string) => {
+		const model: Message[] = [{ role: "user", content: text, timestamp: 1 }];
+		return from.commit((tx) => tx.appendEntry(from.id, { kind: "test.long", model }), context);
+	};
+	const first = await add("LONG 0");
+	for (let index = 1; index < 110; index++) await add(`LONG ${index}`);
+	// More than fits in one page, together and one of them alone
+	for (const length of [1_200_000, 1_200_000, 2_100_000]) await add("x".repeat(length));
+	const model: Message[] = [{ role: "user", content: "SHORT", timestamp: 1 }];
+	const last = await from.commit(
+		(tx) => tx.appendEntry(from.id, { kind: "pi.compaction", model, head: first.id }),
+		context,
+	);
+
+	const target = await mainOf(long);
+	const copied = await copyInto(target, last.id);
+
+	const all = async (conversation: Conversation) =>
+		(await conversation.entries({ order: "ascending" }, 500, undefined, context)).items;
+	const wanted = (await all(from)).filter(({ id }) => id <= last.id);
+	const got = await all(target);
+	assert.deepEqual(
+		got.map(({ kind, model }) => ({ kind, model })),
+		wanted.map(({ kind, model }) => ({ kind, model })),
+	);
+	assert.equal(got.at(-1)!.head, copied.find((pair) => pair.from === first.id)!.to);
+});
+
+it("tells the agent of a fork that it shares its files, but not in the middle of its work", async () => {
+	const target = await mainOf(fork);
+	const newest = (await target.entries({ order: "descending" }, 2, undefined, context)).items;
+	await assert.rejects(writeNote(target, original.session, newest[1]!.id, context), /was used/);
+	await writeNote(target, original.session, newest[0]!.id, context);
 	assert.match((await sent(fork, "Where are you?")).join(), /worktree/);
 });
