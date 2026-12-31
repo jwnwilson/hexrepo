@@ -33,6 +33,7 @@ MAX_VERSION = 100
 MAX_LINK = 2_000
 MAY_SET = (Status.BACKLOG, Status.TO_DO, Status.IN_REVIEW, Status.DONE)
 
+OWNER = "Owner"  # Signs replies where nobody else can use the board
 NEEDS_YOU = "Needs you"
 # Each column's name, its statuses, and what dropping a card there sets
 COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
@@ -121,10 +122,13 @@ def handle(
     now: datetime,
     tool_name: str,
     save_view: Callable[[str], None],
+    email: str | None = None,
 ) -> Json:
-    """Answers one request of the board's page. Never raises."""
+    """Answers one request of the board's page. Never raises.
+
+    `email` is of who is logged in, or None if only the owner can use the board."""
     try:
-        return {"ok": _answer(request, board, is_on, now, save_view)}
+        return {"ok": _answer(request, board, is_on, now, save_view, email)}
     except Invalid as error:
         return problem("invalid", str(error))
     except PageGone:
@@ -153,6 +157,7 @@ def _answer(
     is_on: Callable[[], bool],
     now: datetime,
     save_view: Callable[[str], None],
+    email: str | None,
 ) -> Json:
     if not isinstance(request, dict):
         raise Invalid("The request is not an object.")
@@ -166,7 +171,7 @@ def _answer(
         case "move":
             return _move(board, request)
         case "reply":
-            return _reply(board, request)
+            return _reply(board, request, email)
         case "archived":
             return {"cards": [_card(page, now) for page in board.archived()]}
         case "archive":
@@ -334,7 +339,8 @@ def _attribute(attribute: Attribute) -> Json:
 def _message(message: Message) -> Json:
     return {
         "id": message.id,
-        "author": "Agent" if message.is_ours else "You",
+        "author": message.author,
+        "isAgent": message.is_ours,
         "writtenAt": message.written_at.isoformat(),
         "text": message.markdown,
         "parts": [{"text": part.text, "link": part.link} for part in message.parts],
@@ -388,7 +394,7 @@ def _move(board: Board, request: dict[str, Any]) -> Json:
     return {}
 
 
-def _reply(board: Board, request: dict[str, Any]) -> Json:
+def _reply(board: Board, request: dict[str, Any], email: str | None) -> Json:
     page_id = _page_id(request)
     text = _words(request, "text", 1, MAX_TEXT)
     after = request.get("after")
@@ -400,7 +406,8 @@ def _reply(board: Board, request: dict[str, Any]) -> Json:
     if opened.page.status not in REPLY_HINTS:
         raise Invalid(NO_REPLY)
     if not _has_arrived(board.messages(page_id), text, after):
-        board.reply_as_owner(page_id, text)
+        author = OWNER if email is None else board.name_of_email(email)
+        board.reply_from_board(page_id, text, author)
     return _show(board, opened)
 
 

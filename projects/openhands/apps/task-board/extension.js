@@ -2968,9 +2968,9 @@ function messagesOf() {
     draw: (task) => draw2(task.messages)
   };
 }
-function drawMessage({ author, writtenAt, text, parts = [] }) {
+function drawMessage({ author, isAgent, writtenAt, text, parts = [] }) {
   const time = new Date(writtenAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-  const className = author === "You" ? "message mine" : "message";
+  const className = isAgent ? "message" : "message mine";
   return element(
     "article",
     { className },

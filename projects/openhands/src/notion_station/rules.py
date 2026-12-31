@@ -39,6 +39,8 @@ class Comment:
     id: str
     text: str
     is_ours: bool
+    user_id: str = ""
+    signed: str = ""  # Who wrote it on a task board, which posts as our connection
 
 
 @dataclass(frozen=True)

@@ -30,7 +30,7 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 
 1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. A task with no Agent goes to OpenHands.
 2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs only "Agent is Pi Roam". The [task board](#task-board) shows the tasks in that view, with only the latest 10 that are Done.
-3. Create a second Notion connection for Pi Roam that can open **only Agent tasks**. The agent can read its token.
+3. Create a second Notion connection for Pi Roam that can open **only Agent tasks**. The agent can read its token. To show [who wrote each message](../openhands/README.md#names-on-messages), allow it to read user information **without email addresses**, because the agent could read those too.
 4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view).
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
@@ -44,6 +44,7 @@ Open **Agent tasks** on Pi Roam's Home page. It is the same board as in OpenHand
 These differ in Pi Roam:
 
 - Only Pi Roam's owner can open it. It uses Pi Roam's own light or dark theme.
+- Replies from this board are signed **Owner**, because nobody else can send one.
 - Images show as links, because Pi Roam's pages don't load anything from other sites.
 - **Change** also changes which tasks Pi Roam's agent takes. Never choose a view that shows OpenHands' tasks.
 

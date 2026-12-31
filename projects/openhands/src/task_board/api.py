@@ -4,7 +4,7 @@ from collections.abc import Callable
 from threading import Lock
 from typing import Annotated, Any
 
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, Header
 from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -46,9 +46,10 @@ class SenderCheck:
 
 
 def create_app(
-    answer: Callable[[object], Json], origin: str, max_wait: float = MAX_WAIT
+    answer: Callable[[object, str], Json], origin: str, max_wait: float = MAX_WAIT
 ) -> FastAPI:
-    """`origin` is where OpenHands lives."""
+    """`answer` gets the request, and the address of who is logged in. `origin` is
+    where OpenHands lives."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(SenderCheck, origin=origin)
     writing = Lock()
@@ -59,14 +60,18 @@ def create_app(
         return {}
 
     @app.post("/board-api/ask")
-    def ask(request: Annotated[Any, Body()]) -> Json:
+    def ask(
+        request: Annotated[Any, Body()],
+        # From the login in front, which replaces one that a browser sends
+        x_forwarded_email: Annotated[str, Header()] = "",
+    ) -> Json:
         if isinstance(request, dict) and request.get("do") in READING:
-            return answer(request)
+            return answer(request, x_forwarded_email)
         # One at a time, so that a second try can see what the first one did
         if not writing.acquire(timeout=max_wait):
             return problem("unavailable", BUSY)
         try:
-            return answer(request)
+            return answer(request, x_forwarded_email)
         finally:
             writing.release()
 

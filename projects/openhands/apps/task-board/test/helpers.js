@@ -38,6 +38,7 @@ export const TASK = {
     {
       id: "c1",
       author: "Agent",
+      isAgent: true,
       writtenAt: "2027-01-05T09:00:00+00:00",
       text: "Well, <script>A or B?</script> [docs](<https://example.com/>)",
     },

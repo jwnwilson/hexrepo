@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fake_notion import OWNER_NAME, FakeNotion, id_of
+from fake_notion import FakeNotion, id_of
 from fastapi.testclient import TestClient
 
 from notion_station.board import NOT_SET_UP, VIEW_GONE, VIEW_UNKNOWN, Json
@@ -62,13 +62,39 @@ def ask(folder: Path, **request: Any) -> Any:
     return response.json()
 
 
-def test_changes_a_task_in_notion(notion: FakeNotion, folder: Path) -> None:
+@pytest.mark.parametrize(
+    ("headers", "name"),
+    [
+        ({"X-Forwarded-Email": "ben@example.com"}, "Ben"),
+        # Never the address itself, because everyone who can open the task sees this
+        ({"X-Forwarded-Email": "guest@example.com"}, "Someone"),
+        ({}, "Someone"),
+    ],
+)
+def test_signs_a_reply_with_the_name_of_who_is_logged_in(
+    notion: FakeNotion, folder: Path, headers: dict[str, str], name: str
+) -> None:
     page = notion.add(1, "Blocked")
+    request = {"do": "reply", "id": page, "text": "Use B", "after": None}
 
-    answer = ask(folder, do="reply", id=page, text="Use B", after=None)
+    response = browser(folder).post("/board-api/ask", json=request, headers=headers)
 
-    assert answer["ok"]["messages"][0]["author"] == "You"
-    assert notion.comments[page][0]["display_name"]["resolved_name"] == OWNER_NAME
+    assert response.json()["ok"]["messages"][0]["author"] == name
+    signature = notion.comments[page][0]["display_name"]["resolved_name"]
+    assert signature == f"{name} (board)"
+
+
+def test_a_reply_is_sent_even_if_names_can_not_be_read(
+    notion: FakeNotion, folder: Path
+) -> None:
+    page = notion.add(1, "Blocked")
+    notion.fail("GET", "/v1/users", 403)
+    request = {"do": "reply", "id": page, "text": "Use B", "after": None}
+    headers = {"X-Forwarded-Email": "ben@example.com"}
+
+    response = browser(folder).post("/board-api/ask", json=request, headers=headers)
+
+    assert response.json()["ok"]["messages"][0]["author"] == "Someone"
 
 
 def test_says_whether_the_service_is_on(notion: FakeNotion, folder: Path) -> None:
@@ -141,7 +167,7 @@ def test_refuses_a_large_request_before_reading_it(folder: Path) -> None:
 def test_a_stuck_change_does_not_hold_up_the_next_one_for_ever() -> None:
     is_stuck, release = threading.Event(), threading.Event()
 
-    def answer(request: object) -> Json:
+    def answer(request: object, _: str) -> Json:
         is_stuck.set()
         release.wait(5)
         return {"ok": {}}

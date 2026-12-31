@@ -46,6 +46,7 @@ configMapGenerator:
       - ../../../src/notion_station/merging.py
       - ../../../src/notion_station/notion.py
       - ../../../src/notion_station/openhands.py
+      - ../../../src/notion_station/people.py
       - ../../../src/notion_station/pi_roam.py
       - ../../../src/notion_station/prompts.py
       - ../../../src/notion_station/rules.py

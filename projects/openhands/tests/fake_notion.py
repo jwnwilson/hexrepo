@@ -7,11 +7,12 @@ from uuid import UUID
 
 import httpx
 
-from notion_station.notion import OWNER_NAME, Board
+from notion_station.notion import Board
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 VIEW = "/v1/views/view/queries"
 VIEW_URL = "https://www.notion.so/tasks?v=view"
+PEOPLE = {"ana": ("Ana", "ana@example.com"), "ben": ("Ben", "Ben@Example.com")}
 
 
 def id_of(number: int) -> str:
@@ -24,6 +25,11 @@ def text(content: str, link: str | None = None) -> dict[str, Any]:
 
 def _answer(status: int, body: Any = None) -> httpx.Response:
     return httpx.Response(status, json=body or {})
+
+
+def _person(user: str) -> Any:
+    name, email = PEOPLE[user]
+    return {"id": user, "type": "person", "name": name, "person": {"email": email}}
 
 
 class FakeNotion:
@@ -118,6 +124,11 @@ class FakeNotion:
             return _answer(200, {"data_sources": [{"id": "ds"}]})
         if path == "/v1/users/me":
             return _answer(200, {"id": "bot"})
+        if path == "/v1/users":
+            return self._people(int(request.url.params.get("start_cursor", 0)))
+        if path.startswith("/v1/users/"):
+            user = path.rsplit("/", 1)[1]
+            return _answer(200, _person(user)) if user in PEOPLE else _answer(404)
         if path == "/v1/data_sources/ds":
             return _answer(200, {"properties": self._schema()})
         if path.startswith("/v1/views/") and path != VIEW:
@@ -135,6 +146,16 @@ class FakeNotion:
         if path.endswith("/markdown"):
             return self._markdown(request.method, page_id, body)
         return self._page(request.method, page_id, body)
+
+    def _people(self, at: int) -> httpx.Response:
+        """One at a time. The first is a connection, which has no address."""
+        everyone = [{"id": "bot", "type": "bot"}, *map(_person, PEOPLE)]
+        answer = {
+            "results": [everyone[at]],
+            "has_more": at + 1 < len(everyone),
+            "next_cursor": str(at + 1),
+        }
+        return _answer(200, answer)
 
     def _schema(self) -> Any:
         columns = {
@@ -231,4 +252,4 @@ class FakeNotion:
         return _answer(200, self.pages[page_id])
 
 
-__all__ = ["NOW", "OWNER_NAME", "VIEW_URL", "FakeNotion", "id_of", "text"]
+__all__ = ["NOW", "VIEW_URL", "FakeNotion", "id_of", "text"]
