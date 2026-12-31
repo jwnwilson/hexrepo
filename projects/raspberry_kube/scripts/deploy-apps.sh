@@ -18,4 +18,4 @@ digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}'
 ../openhands/scripts/k3s-deploy.sh
 IMAGE_DIGEST=$digest ../pi_roam/scripts/deploy.sh
 ./scripts/agent-access-on.sh
-echo "Done. What is left needs you: see Rebuild the apps in README.md."
+echo "Done. What is left needs you: step 9 in docs/rebuild.md."

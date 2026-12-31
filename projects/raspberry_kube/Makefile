@@ -56,7 +56,7 @@ temporal-status:
 tunnel-check:
 	./scripts/check-frp.sh
 
-.PHONY: secrets-check apps-apply
+.PHONY: secrets-check apps-apply cluster-verify
 ## List the secrets that a rebuild needs and can't find. Never shows a value
 secrets-check:
 	@./scripts/check-secrets.sh
@@ -65,6 +65,15 @@ secrets-check:
 apps-apply:
 	@read -p "This installs OpenHands and Pi Roam on the new cluster. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
 	@CLUSTER_LOGIN="$(NEW_CLUSTER)" ./scripts/deploy-apps.sh
+
+## Check nodes, apps, certificates, sites and both agents, on the cluster kubectl uses
+# "make" and not $(MAKE), which would run all of this even for make -n
+cluster-verify:
+	@failed=0; ./scripts/check-cluster.sh || failed=1; \
+	echo "OpenHands"; make -s -C ../openhands k3s-verify k3s-claude-status || failed=1; \
+	echo "Pi Roam"; make -s -C ../pi_roam verify || failed=1; \
+	echo "What the agents may do"; ./scripts/agent-access-verify.sh || failed=1; \
+	[ $$failed = 0 ] && echo "Everything works." || { echo "Something failed. See the lines above."; exit 1; }
 
 ## Save the clipboard as a secret: make secret NAME=DIGITALOCEAN_TOKEN
 secret:

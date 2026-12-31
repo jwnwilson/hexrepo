@@ -11,4 +11,8 @@ if ! kubectl rollout status -n traefik deployment/traefik --timeout=3m; then
   kubectl logs -n traefik deployment/traefik --tail=20 >&2
   exit 1
 fi
-echo "Running. Compare it with ingress-nginx: make traefik-check"
+echo "Traefik is running."
+# A new cluster doesn't have ingress-nginx
+if [[ -n $(kubectl get deployment -n default ingress-nginx-controller --ignore-not-found -o name) ]]; then
+  echo "Compare it with ingress-nginx: make traefik-check"
+fi

@@ -55,4 +55,4 @@ if ! kubectl wait clusterissuer/letsencrypt --for=condition=Ready --timeout=2m; 
   echo "Let's Encrypt didn't accept the account. See kubectl describe clusterissuer letsencrypt" >&2
   exit 1
 fi
-echo "Ready. Next, connect the tunnel: see Rebuild the platform in README.md."
+echo "Ready. Next, connect the tunnel: step 6 in docs/rebuild.md."

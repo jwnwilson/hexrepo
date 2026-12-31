@@ -2,7 +2,7 @@
 
 ## Set up the nodes
 
-[Ansible](infra/nodes) turns fresh machines into a K3s cluster. The [plan](docs/rebuild-plan.md) shows what comes before and after.
+[Ansible](infra/nodes) turns fresh machines into a K3s cluster. The [rebuild guide](docs/rebuild.md) shows what comes before and after.
 
 1. On each Raspberry Pi, write **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its settings, choose a name, a username, Wi-Fi if you need it, and SSH with your public key. On an x86 machine, install Debian with only the SSH server, add your user to `sudo`, then run `ssh-copy-id <user>@<address>`.
 2. Copy `infra/nodes/inventory.example.yaml` to `infra/nodes/inventory.yaml` and fill in your machines. Git ignores the copy, because it has private addresses.
@@ -31,31 +31,19 @@
 - Labels and taints only apply when a node first joins. Change them later with `kubectl`.
 - It never touches disks.
 
-## Rebuild the platform
+## Rebuild the whole cluster
 
-This installs what every app needs, on a cluster that `make nodes-apply` made: Traefik, cert-manager, Rancher and monitoring. The versions are in [versions.env](infra/platform/versions.env), and each one's settings are beside it.
+[Rebuild the cluster from scratch](docs/rebuild.md) has every step, from empty machines to working apps.
 
-1. Install it. You need `helm`, and `projects/openhands/.env.k3s` with your email address for Let's Encrypt:
+| To | Run |
+|---|---|
+| See which secrets a rebuild would miss, before you need them | `make secrets-check` |
+| Check that a cluster has everything, and that every site answers | `make cluster-verify` |
+| Update the platform on a cluster made this way | Change [versions.env](infra/platform/versions.env), then `make platform-apply` |
+| Install the platform on an empty cluster in Docker | `make platform-test` |
 
-   ```bash
-   make platform-apply
-   ```
-
-2. Copy Rancher's first password to the clipboard:
-
-   ```bash
-   KUBECONFIG=~/.kube/new-cluster.yaml kubectl get secret -n cattle-system bootstrap-secret -o go-template='{{.data.bootstrapPassword|base64decode}}' | pbcopy
-   ```
-
-3. Connect the [tunnel](#ingress---frp). **If the old cluster still uses this server, disconnect it first.** Then point DNS at the tunnel, so the certificates can be made:
-
-   ```bash
-   KUBECONFIG=~/.kube/new-cluster.yaml make tunnel-deploy INGRESS=traefik
-   ```
-
-- It uses the new cluster's own login, never your usual one, and **refuses a cluster that already has apps** it didn't install.
-- It is safe to run again, for example after you change a version.
-- `make platform-test` installs all of it in Docker, on an empty cluster, and checks that a visitor reaches Rancher.
+- `platform-apply` and `apps-apply` use the new cluster's own login, never your usual one, and refuse a cluster they didn't set up.
+- `cluster-verify` checks the cluster that `kubectl` uses. The rebuilt one's login is `~/.kube/new-cluster.yaml`.
 
 ## Ingress - frp
 
@@ -167,31 +155,6 @@ spec:
 - Apps with a record of their own are unaffected. `rancher.jwnwilson.co.uk` has one, set by the same commands.
 
 `make dns-plan` shows what would change, and `make dns-apply` changes it after asking. Run it again if the tunnel's address changes. `make tf-test` tests these files and the server's, and needs no accounts.
-
-## Rebuild the apps
-
-On a new cluster, once its platform, tunnel and DNS work:
-
-1. See which secrets are missing. Do this **before** you erase anything, because some exist only in the running cluster or on your computer:
-
-   ```bash
-   make secrets-check
-   ```
-
-2. Install OpenHands and Pi Roam, and give their agents [access](#let-the-agents-use-the-cluster). It refuses a cluster that `make platform-apply` didn't set up:
-
-   ```bash
-   make apps-apply
-   ```
-
-3. In Rancher, download the new cluster's KubeConfig, and check that its address is `https://rancher.jwnwilson.co.uk`. Save it on GitHub, or the deploys still go to the old cluster:
-
-   ```bash
-   base64 -i ~/Downloads/local.yaml | gh secret set KUBE_CONFIG --env production
-   ```
-
-4. On GitHub, under **Actions**, run the workflow of `llm_training_service` on `main`. When it has finished, run `aipet`'s.
-5. Sign in to Claude in [OpenHands](../openhands/README.md) and [Pi Roam](../pi_roam/README.md).
 
 ## App secrets
 
