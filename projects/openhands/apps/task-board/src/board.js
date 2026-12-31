@@ -1,6 +1,7 @@
 import { drawNotice, openArchive, setArchived } from "./archive.js";
 import { button, drawGlyph, drawTrouble, drawer, element, newTab, pageLink, quiet, toneOf, troubleNow, unlessSignedOut, drawIcon, iconButton } from "./dom.js";
 import { keepFresh, problem } from "./server.js";
+import { columnTabs } from "./tabs.js";
 import { changeView } from "./view.js";
 
 const UNSAVED = "This task has unsaved changes. Open it and save them first.";
@@ -14,7 +15,7 @@ export function openBoard(root, memory, app) {
 
   const state = element("p", { className: "quiet" });
   const source = element("div", { className: "source" });
-  // The column may be out of sight on a small screen
+  // The column may be out of sight on a medium screen. A small one has tabs
   const jump = button("", () => {
     columns.querySelector(`.${YOURS}`)?.scrollIntoView({ block: "nearest", inline: "start", behavior: "smooth" });
   }, "jump");
@@ -68,7 +69,7 @@ export function openBoard(root, memory, app) {
 
   const tools = element("div", { className: "tools" }, source, archived);
   const heading = element("h1", { textContent: "Agent tasks" });
-  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble, columns);
+  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble);
   const notice = drawNotice(root, memory, undo);
 
   const move = async (card, { title, drop }) => {
@@ -92,7 +93,7 @@ export function openBoard(root, memory, app) {
   const accepts = ({ drop }) => dragged !== null && moving === null && drop !== null && drop !== dragged.status;
   const drag = (card) => {
     dragged = card;
-    for (const each of columns.children) each.toggleAttribute("data-accepts", accepts(each.column));
+    for (const each of [...columns.children, ...tabs.node.children]) each.toggleAttribute("data-accepts", accepts(each.column));
     if (!card) fresh.draw();
   };
   const drop = (column) => {
@@ -103,9 +104,34 @@ export function openBoard(root, memory, app) {
     drag(null);
     if (!isKept) move(card, column);
   };
-  const drawColumns = drawer(columns, (list, now, unsaved) =>
-    columnsNow(list, now).map((column) => drawColumn(column, { unsaved, address, navigate, accepts, drag, drop, archive })),
+  /** Lets cards be dropped on a column, or on its tab. */
+  const receive = (node, column) => {
+    node.column = column;
+    node.addEventListener("dragover", (event) => {
+      if (accepts(column)) event.preventDefault();
+    });
+    node.addEventListener("drop", (event) => {
+      if (!accepts(column)) return;
+      event.preventDefault();
+      drop(column);
+    });
+  };
+  const drawColumns = drawer(columns, (list, shown, unsaved) =>
+    list.map((column) => {
+      const node = drawColumn(column, { unsaved, address, navigate, drag, archive });
+      node.toggleAttribute("data-shown", column.title === shown);
+      receive(node, column);
+      return node;
+    }),
   );
+  const choose = () => {
+    fresh.draw();
+    // Or a long column would leave the next one scrolled halfway
+    const isScrolled = columns.getBoundingClientRect().top < tabs.node.getBoundingClientRect().bottom;
+    if (isScrolled) columns.scrollIntoView({ block: "start" });
+  };
+  const tabs = columnTabs(memory, choose, receive);
+  root.append(tabs.node, columns);
 
   const fresh = keepFresh(
     () => ask({ do: "list" }),
@@ -127,7 +153,8 @@ export function openBoard(root, memory, app) {
       if (dragged) return;
       const focused = document.activeElement?.dataset.card;
       const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
-      drawColumns(list.columns, moving, unsaved);
+      const drawn = columnsNow(list.columns, moving);
+      drawColumns(drawn, tabs.draw(drawn), unsaved);
       if (focused) focusCard(focused);
     },
     () => {
@@ -168,16 +195,8 @@ function drawColumn(column, tools) {
   const heading = element("h2", {}, drawGlyph(tone), `${title} `, quiet(String(cards.length)));
   const className = tone === YOURS && cards.length > 0 ? YOURS : "";
   const node = element("section", { className, attributes: { "aria-label": title } }, heading);
-  node.column = column;
-  node.addEventListener("dragover", (event) => {
-    if (tools.accepts(column)) event.preventDefault();
-  });
-  node.addEventListener("drop", (event) => {
-    if (!tools.accepts(column)) return;
-    event.preventDefault();
-    tools.drop(column);
-  });
   node.append(...cards.map((card) => drawCard(card, tools)));
+  if (cards.length === 0) node.append(element("p", { className: "quiet nothing", textContent: "No tasks here." }));
   return node;
 }
 

@@ -149,7 +149,9 @@ function factsOf(attributes, pullRequest, conversation, notionUrl) {
     ...(links.length > 0
       ? [element("div", { className: "links" }, ...links.map(([href, name]) => newTab(href, name, drawIcon("outside"))))]
       : []),
-    element("dl", {}, ...attributes.flatMap(({ name, values }) => [element("dt", { textContent: name }), drawValues(values)])),
+    element("dl", {}, ...attributes.map(({ name, values }) =>
+      element("div", { className: values.length === 0 ? "unset" : "" }, element("dt", { textContent: name }), drawValues(values)),
+    )),
   ];
 }
 

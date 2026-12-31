@@ -289,6 +289,40 @@ async function openArchive(root, { ask: ask2, address: address2, navigate }, res
   list.replaceChildren(...cards.length > 0 ? cards.map(drawRow) : [quiet("No archived tasks.")]);
 }
 
+// src/tabs.js
+function firstOf(columns) {
+  const withCards = columns.filter(({ cards }) => cards.length > 0);
+  return (withCards.find(({ title }) => toneOf(title) === "yours") ?? withCards[0] ?? columns[0])?.title;
+}
+function columnTabs(memory, choose, receive) {
+  const node = element("nav", { className: "tabs", attributes: { "aria-label": "Columns" } });
+  const drawTab = (column, isShown) => {
+    const { title, cards } = column;
+    const count = element("span", { className: "count" }, drawGlyph(toneOf(title)), String(cards.length));
+    const name = element("span", { textContent: title });
+    const tab = element("button", { type: "button", attributes: { "aria-pressed": String(isShown) } }, name, " ", count);
+    tab.dataset.tone = toneOf(title);
+    tab.addEventListener("click", () => {
+      memory.column = title;
+      choose();
+    });
+    receive(tab, column);
+    return tab;
+  };
+  const drawTabs = drawer(node, (columns, shown) => columns.map((column) => drawTab(column, column.title === shown)));
+  return {
+    node,
+    /** Returns the title of the column to show. It only changes when the owner chooses another. */
+    draw(columns) {
+      if (!columns.some(({ title }) => title === memory.column)) memory.column = firstOf(columns);
+      const focused = [...node.children].indexOf(document.activeElement);
+      drawTabs(columns, memory.column);
+      node.children[focused]?.focus();
+      return memory.column;
+    }
+  };
+}
+
 // src/view.js
 var EXPLANATION2 = "The board shows the tasks in this view, and agents on this server only take tasks from it. If another tool also takes tasks, its view must not share any with this one. In Notion, open the view and copy its address.";
 function changeView(root, view, save) {
@@ -378,7 +412,7 @@ function openBoard(root, memory, app) {
   };
   const tools = element("div", { className: "tools" }, source, archived);
   const heading = element("h1", { textContent: "Agent tasks" });
-  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble, columns);
+  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble);
   const notice = drawNotice(root, memory, undo);
   const move = async (card, { title, drop: drop2 }) => {
     refusal = null;
@@ -399,7 +433,7 @@ function openBoard(root, memory, app) {
   const accepts = ({ drop: drop2 }) => dragged !== null && moving === null && drop2 !== null && drop2 !== dragged.status;
   const drag = (card) => {
     dragged = card;
-    for (const each of columns.children) each.toggleAttribute("data-accepts", accepts(each.column));
+    for (const each of [...columns.children, ...tabs.node.children]) each.toggleAttribute("data-accepts", accepts(each.column));
     if (!card) fresh.draw();
   };
   const drop = (column) => {
@@ -409,10 +443,33 @@ function openBoard(root, memory, app) {
     drag(null);
     if (!isKept) move(card, column);
   };
+  const receive = (node, column) => {
+    node.column = column;
+    node.addEventListener("dragover", (event) => {
+      if (accepts(column)) event.preventDefault();
+    });
+    node.addEventListener("drop", (event) => {
+      if (!accepts(column)) return;
+      event.preventDefault();
+      drop(column);
+    });
+  };
   const drawColumns = drawer(
     columns,
-    (list, now, unsaved) => columnsNow(list, now).map((column) => drawColumn(column, { unsaved, address: address2, navigate, accepts, drag, drop, archive }))
+    (list, shown, unsaved) => list.map((column) => {
+      const node = drawColumn(column, { unsaved, address: address2, navigate, drag, archive });
+      node.toggleAttribute("data-shown", column.title === shown);
+      receive(node, column);
+      return node;
+    })
   );
+  const choose = () => {
+    fresh.draw();
+    const isScrolled = columns.getBoundingClientRect().top < tabs.node.getBoundingClientRect().bottom;
+    if (isScrolled) columns.scrollIntoView({ block: "start" });
+  };
+  const tabs = columnTabs(memory, choose, receive);
+  root.append(tabs.node, columns);
   const fresh = keepFresh(
     () => ask2({ do: "list" }),
     ({ value: list, at: at2, trouble: now }) => {
@@ -431,7 +488,8 @@ function openBoard(root, memory, app) {
       if (dragged) return;
       const focused = document.activeElement?.dataset.card;
       const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
-      drawColumns(list.columns, moving, unsaved);
+      const drawn = columnsNow(list.columns, moving);
+      drawColumns(drawn, tabs.draw(drawn), unsaved);
       if (focused) focusCard(focused);
     },
     () => {
@@ -466,16 +524,8 @@ function drawColumn(column, tools) {
   const heading = element("h2", {}, drawGlyph(tone), `${title} `, quiet(String(cards.length)));
   const className = tone === YOURS && cards.length > 0 ? YOURS : "";
   const node = element("section", { className, attributes: { "aria-label": title } }, heading);
-  node.column = column;
-  node.addEventListener("dragover", (event) => {
-    if (tools.accepts(column)) event.preventDefault();
-  });
-  node.addEventListener("drop", (event) => {
-    if (!tools.accepts(column)) return;
-    event.preventDefault();
-    tools.drop(column);
-  });
   node.append(...cards.map((card) => drawCard(card, tools)));
+  if (cards.length === 0) node.append(element("p", { className: "quiet nothing", textContent: "No tasks here." }));
   return node;
 }
 function drawCard(card, { unsaved, address: address2, navigate, drag, archive }) {
@@ -3362,7 +3412,9 @@ function factsOf(attributes, pullRequest, conversation, notionUrl) {
   ].filter(([href]) => href);
   return [
     ...links.length > 0 ? [element("div", { className: "links" }, ...links.map(([href, name]) => newTab(href, name, drawIcon("outside"))))] : [],
-    element("dl", {}, ...attributes.flatMap(({ name, values }) => [element("dt", { textContent: name }), drawValues(values)]))
+    element("dl", {}, ...attributes.map(
+      ({ name, values }) => element("div", { className: values.length === 0 ? "unset" : "" }, element("dt", { textContent: name }), drawValues(values))
+    ))
   ];
 }
 function drawValues(values) {
@@ -3375,7 +3427,7 @@ function drawValues(values) {
 }
 
 // src/page.js
-var newMemory = () => ({ tasks: /* @__PURE__ */ new Map(), list: null, isWide: false, notice: null, lastTask: null, open: null });
+var newMemory = () => ({ tasks: /* @__PURE__ */ new Map(), list: null, column: null, isWide: false, notice: null, lastTask: null, open: null });
 function openPage({ container, task, memory, ...app }) {
   const page = { task };
   memory.open = page;
@@ -3482,6 +3534,9 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board .slot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .task-board .slot .icon { position: absolute; top: 0.375rem; right: 0.375rem; width: 2rem; min-height: 2rem; background: var(--hover); opacity: 0; }
 .task-board .slot:is(:hover, :focus-within) .icon { opacity: 1; }
+/* On a wide screen, its heading says 0 */
+.task-board .nothing { display: none; }
+.task-board .tabs { display: none; }
 /* Nobody could see it before touching it. The task has the same button */
 @media (hover: none) { .task-board .slot .icon { display: none; } }
 .task-board .notice { position: fixed; z-index: 1; right: 0; bottom: 1.5rem; left: 0; display: flex; align-items: center; gap: 1rem; width: fit-content; max-width: min(32rem, calc(100vw - 2rem)); margin-inline: auto; padding: 0.5rem 0.5rem 0.5rem 1rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
@@ -3546,6 +3601,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board aside { display: grid; align-content: start; gap: 1.25rem; padding: 0 1.5rem 1.5rem; }
 .task-board aside .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 .task-board aside dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 0.5rem 1rem; }
+.task-board aside dl > div { display: contents; }
 .task-board aside dt { color: var(--muted); }
 .task-board aside dd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; overflow-wrap: anywhere; }
 .task-board dialog > footer { border-top: 1px solid var(--line); background: var(--ground); }
@@ -3565,15 +3621,50 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 }
 @media (width < 40rem) {
   .task-board { padding: 1rem; }
-  .task-board .columns { grid-auto-columns: 78%; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 1rem; scroll-snap-type: x mandatory; }
-  .task-board .tools { gap: 0.375rem; margin-left: 0; }
-  .task-board .tools button { padding-inline: 0.5rem; }
-  .task-board .slot .icon { display: none; }
   .task-board dialog.task { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .task-board dialog.task > header [title*="ull screen"] { display: none; }
   .task-board dialog > header, .task-board .bar { padding-left: 1rem; padding-right: 0.75rem; }
   .task-board :is(.main, .heading-row, aside) { padding-inline: 1rem; }
   .task-board :is(input, textarea:not(.title)) { font-size: 1rem; }
+}
+
+/* A finger needs more room than a mouse */
+@media (pointer: coarse) {
+  .task-board :is(button, .tools button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
+  .task-board button.icon { width: 2.75rem; }
+  .task-board :is(aside .links, .source, .archive li) a { padding-block: 0.75rem; }
+  .task-board aside .links { row-gap: 0; margin-block: -0.75rem; }
+  .task-board .written summary { padding-block: 0.625rem; }
+}
+
+/* Too narrow for columns side by side: one at a time, with tabs to choose */
+@container (width < 40rem) {
+  .task-board .jump { display: none; }
+  .task-board .top { gap: 0 0.75rem; margin-bottom: 0.5rem; }
+  .task-board .tools { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .tools button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
+  .task-board .tools > button { margin-right: -0.625rem; }
+  .task-board .source { flex: 1; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .source :is(a, .quiet) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-board .tabs { position: sticky; z-index: 1; top: 0; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0.25rem; margin-bottom: 0.25rem; padding-block: 0.5rem; background: var(--ground); }
+  .task-board .tabs button { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 0.125rem; min-height: 3.25rem; padding: 0.4375rem 0; border-color: transparent; color: var(--muted); font-size: 0.6875rem; line-height: 1.2; white-space: normal; }
+  .task-board .tabs .count { display: flex; align-items: center; gap: 0.25rem; color: var(--ink); font-size: 0.875rem; line-height: 1.25rem; font-variant-numeric: tabular-nums; }
+  .task-board .tabs button[aria-pressed="true"] { background: var(--hover); color: var(--strong); }
+  .task-board .tabs button[data-tone="yours"][aria-pressed="true"] { background: color-mix(in srgb, var(--yours) 20%, var(--ground)); }
+  .task-board .tabs button[data-accepts] { outline: 2px dashed var(--muted); outline-offset: -2px; }
+  .task-board .columns { display: block; margin: 0; padding: 0 0 1rem; overflow: visible; scroll-margin-top: 4.5rem; }
+  .task-board .columns section:not([data-shown]) { display: none; }
+  .task-board .columns section, .task-board .columns section.yours { min-height: 0; padding: 0; border-radius: 0; background: none; }
+  /* The tab says the same. Screen readers still get the heading */
+  .task-board .columns h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .task-board .nothing { display: block; padding: 2.5rem 1rem; text-align: center; }
+  .task-board .card { padding: 0.875rem 1rem; }
+  .task-board .card .name { font-size: 0.9375rem; }
+  /* Side by side, so that the description comes sooner */
+  .task-board aside { gap: 0.875rem; }
+  .task-board aside dl { display: flex; flex-wrap: wrap; gap: 0.375rem 1rem; font-size: 0.8125rem; }
+  .task-board aside dl > div { display: flex; gap: 0.375rem; min-width: 0; }
+  .task-board aside dl > .unset { display: none; }
 }
 
 /* Markdown */
