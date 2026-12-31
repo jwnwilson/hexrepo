@@ -115,6 +115,9 @@ report "and points at the control plane" grep -q "server: https://$(address 2):6
 on worker sh -c 'systemctl disable --now k3s-agent && rm /etc/systemd/system/k3s-agent.service' > /dev/null 2>&1
 repairs() { play && on worker systemctl is-active k3s-agent; }
 report "repairs an install that was cut short" repairs
+# And just after, before K3s had started
+on worker systemctl stop k3s-agent
+report "starts K3s if the install stopped before that" repairs
 # shellcheck disable=SC2119
 again() { play && ! grep -E 'changed=[1-9]' "$work/log"; }
 report "running it again changes nothing" again

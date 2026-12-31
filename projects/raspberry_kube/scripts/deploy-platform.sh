@@ -47,12 +47,27 @@ install rancher cattle-system https://releases.rancher.com/server-charts/stable 
 webhook_starts() { kubectl rollout status -n cattle-system deployment/rancher-webhook --timeout=20s; }
 for _ in {1..30}; do webhook_starts 2> /dev/null && break; sleep 5; done
 webhook_starts
-for chart in rancher-monitoring-crd rancher-monitoring; do
-  install "$chart" cattle-monitoring-system https://charts.rancher.io "$MONITORING" \
+monitoring() { # release
+  install "$1" cattle-monitoring-system https://charts.rancher.io "$MONITORING" \
     --values infra/platform/monitoring.yaml
-done
+}
+monitoring rancher-monitoring-crd
+# Kubernetes can take a while to offer the new kinds, and monitoring's chart refuses to
+# install without them
+kinds_missing() {
+  local offered kinds
+  offered=$(kubectl api-resources --api-group=monitoring.coreos.com -o name) || return 0
+  kinds=$(kubectl get crd -o name | sed -n 's|.*/\(.*\.monitoring\.coreos\.com\)$|\1|p') || return 0
+  [[ -z $kinds ]] || grep -vxF "$offered" <<< "$kinds" > /dev/null
+}
+for _ in {1..60}; do kinds_missing || break; sleep 5; done
+if kinds_missing; then
+  echo "Kubernetes doesn't offer monitoring's new kinds yet. Run this again." >&2
+  exit 1
+fi
+monitoring rancher-monitoring
 if ! kubectl wait clusterissuer/letsencrypt --for=condition=Ready --timeout=2m; then
   echo "Let's Encrypt didn't accept the account. See kubectl describe clusterissuer letsencrypt" >&2
   exit 1
 fi
-echo "Ready. Next, connect the tunnel: see Rebuild the platform in README.md."
+echo "Ready. Next, connect the tunnel: step 6 in docs/rebuild.md."

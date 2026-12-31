@@ -2,7 +2,7 @@
 
 **Goal:** starting from empty machines, a few `make` commands create a fresh cluster with the same apps, a DigitalOcean droplet and the frp tunnel.
 
-**Status:** the files for phases 1 and 2 are written, and so is the platform in phase 3. The apps in phase 3, and phase 4, are not. Each phase is its own pull request. Checked against the live cluster on 30 December 2026.
+**Status:** everything is written, and the steps are in [the guide](rebuild.md). It was rehearsed in Docker up to the tunnel, with made-up secrets after that: see phase 4. Checked against the live cluster on 30 December 2026.
 
 **The new cluster starts empty.** The owner decided not to back up data. A rebuild loses the llm-api database, Temporal's history, the agents' conversations and any work they didn't push, and monitoring history.
 
@@ -108,11 +108,19 @@ Write `docs/rebuild.md` with the commands above, plus the steps that stay manual
 1. Before: turn off the old cluster's tunnel, Notion services and Temporal workers, so two clusters never do the same work.
 2. Write the SD cards, and install Debian on the desktop.
 3. After `platform-apply`: save Rancher's new login as `KUBE_CONFIG` on GitHub. Without it no workflow can deploy.
-4. After `apps-apply`: sign in to Claude in OpenHands and in Pi Roam, and approve the GitHub deploys.
+4. After `apps-apply`: start the GitHub deploys of llm-api and aipet, sign in to Claude in OpenHands, and choose a model in Pi Roam, which uses an API key.
 
 Rehearse it on virtual machines, with test certificates, no public DNS and made-up secrets.
 
 **Done when** the rehearsal works from the runbook alone, with every fix put back into the repo. It can't prove the real droplet, DNS, ARM hardware or sign-ins.
+
+**Rehearsed on 31 December 2026**, on three machines and a server in Docker:
+
+| Steps | Result |
+|---|---|
+| 4, 5 and 6: nodes, platform, tunnel | Worked first time, from empty machines, after fixing what earlier rehearsals found. A visitor reached Rancher through the tunnel |
+| 9: apps | Everything is created in the right order. The apps can't start with made-up secrets |
+| 7, 8, 10 and 12: DNS, Rancher's login, sign-ins, Notion | Not tried: they need the real accounts |
 
 ## Versions
 
