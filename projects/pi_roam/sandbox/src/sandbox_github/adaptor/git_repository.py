@@ -1,17 +1,18 @@
 """The publisher's own copy of the repository, and the only code that pushes.
 
-Git runs in this folder alone, never in one the agent can write to. A bundle is
-copied here before Git sees it, so the agent can't swap it afterwards.
+Git runs in this folder alone, never in one the agent can write to. The service
+writes a bundle to a file of its own, so only the bytes in it are the agent's.
+One publish runs at a time.
 """
 
 import base64
 import logging
 import os
-import shutil
-import stat
+import signal
 import subprocess
 import tempfile
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,9 @@ BUNDLE_HEADERS = (b"# v2 git bundle\n", b"# v3 git bundle\n")
 WORKFLOW_REFUSAL = "refusing to allow a GitHub App to create or update workflow"
 BEHIND_REFUSALS = ("non-fast-forward", "fetch first")
 MAX_REASON = 1000
+# Tidying up in the background would leave the group, and outlive a timeout
+IN_FOREGROUND = ("-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false")
+
 
 logger = logging.getLogger(__name__)
 
@@ -58,25 +62,22 @@ def _without(token: str, text: str) -> str:
     return text.replace(token, "***").replace(_encoded(token), "***")
 
 
-def _open_plain(path: str, flags: int) -> int:
-    # Don't follow a link, and don't wait for a pipe's other end
-    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
-
-
-def _copy_bundle(bundle: str, copy: Path) -> None:
+def _check_header(bundle: str) -> None:
     try:
-        with open(bundle, "rb", opener=_open_plain) as source:
-            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                raise Refused("The bundle must be a plain file.")
-            header = source.readline(len(BUNDLE_HEADERS[0]))
-            if header not in BUNDLE_HEADERS:
-                raise Refused("That file isn't a Git bundle.")
-            with copy.open("wb") as target:
-                target.write(header)
-                shutil.copyfileobj(source, target)
+        with open(bundle, "rb") as file:
+            header = file.readline(len(BUNDLE_HEADERS[0]))
     except OSError as error:
-        logger.warning("Could not copy a bundle: %r", error)
+        logger.warning("Could not read a bundle: %r", error)
         raise Refused(f"The bundle couldn't be read: {type(error).__name__}.") from None
+    if header not in BUNDLE_HEADERS:
+        raise Refused("That file isn't a Git bundle.")
+
+
+def _kill_group(process: subprocess.Popen[str]) -> None:
+    """Git and everything it started. Returns once they have let go of its output."""
+    with suppress(ProcessLookupError):  # It had already stopped
+        os.killpg(process.pid, signal.SIGKILL)
+    process.communicate()
 
 
 def _behind(branch: str) -> Refused:
@@ -96,6 +97,10 @@ def _why_not_pushed(branch: str, said: str) -> Refused:
     return Refused(f"GitHub refused the push: {said}")
 
 
+class _TooLong(Refused):
+    """Git was stopped, so what it was doing may be half done."""
+
+
 @dataclass(frozen=True)
 class GitRepository:
     folder: Path
@@ -105,6 +110,7 @@ class GitRepository:
     def publish(self, branch: str, bundle: str) -> str:
         """Push the bundle's branch, never by force, and return its new commit."""
         check_branch(branch)  # Again here, because this is what pushes
+        self._remove_locks()
         self._create()
         token = self.token()
         exists = self._fetch_github(branch, token)
@@ -112,41 +118,39 @@ class GitRepository:
         try:
             self._take(branch, bundle)
             commit = self._check(branch, exists)
-            pushed = self._git(
-                *("push", "--no-follow-tags", self.url),
-                f"{incoming}:refs/heads/{branch}",
-                token=token,
-            )
-            if pushed.returncode != 0:
-                logger.warning("The push of %s failed: %r", branch, pushed.stderr)
-                raise _why_not_pushed(branch, pushed.stderr[-MAX_REASON:].strip())
+            self._push(branch, commit, token)
         finally:
-            self._git("update-ref", "-d", incoming)
+            self._forget(incoming)
         return commit
 
     def _git(
         self, *arguments: str, token: str = "", folder: Path | None = None
     ) -> subprocess.CompletedProcess[str]:
         """The token is only for commands that talk to GitHub."""
-        try:
-            done = subprocess.run(
-                ["git", "--git-dir=.", *arguments],
-                cwd=folder or self.folder,
-                env=_environment(token),
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=GIT_SECONDS,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            logger.warning("Git took over %s seconds", GIT_SECONDS)
-            raise Refused("Git took too long. Try again.") from None
+        command = ["git", "--git-dir=.", *IN_FOREGROUND, *arguments]
+        with subprocess.Popen(
+            command,
+            cwd=folder or self.folder,
+            env=_environment(token),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            start_new_session=True,  # A group of its own, to stop all of it
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=GIT_SECONDS)
+            except subprocess.TimeoutExpired:
+                logger.warning("Git took over %s seconds", GIT_SECONDS)
+                raise _TooLong("Git took too long. Try again.") from None
+            finally:
+                if process.returncode is None:
+                    _kill_group(process)
         return subprocess.CompletedProcess(
-            done.args,
-            done.returncode,
-            _without(token, done.stdout),
-            _without(token, done.stderr),
+            command,
+            process.returncode,
+            _without(token, stdout),
+            _without(token, stderr),
         )
 
     def _run(
@@ -162,23 +166,39 @@ class GitRepository:
             raise Refused(f"{failure} {done.stderr[-MAX_REASON:].strip()}")
         return done.stdout.strip()
 
+    def _remove_locks(self) -> None:
+        """A killed Git leaves its locks. No other publish is running to own one."""
+        for lock in self.folder.rglob("*.lock"):
+            logger.warning("Removing a lock left behind: %s", lock.name)
+            lock.unlink(missing_ok=True)
+
     def _create(self) -> None:
         if (self.folder / "HEAD").exists():
             return
         self.folder.mkdir(parents=True, exist_ok=True)
         self._run("init", "--quiet", "--bare", failure="Publishing couldn't start.")
 
+    def _remote_head(self, branch: str, token: str) -> str:
+        """The branch's commit on GitHub, or "" if it has no such branch."""
+        name = f"refs/heads/{branch}"
+        failure = "GitHub couldn't be read. Try again."
+        listed = self._run("ls-remote", self.url, name, token=token, failure=failure)
+        # The pattern also matches longer names that end the same way
+        for line in listed.splitlines():
+            commit, _, ref = line.partition("\t")
+            if ref == name:
+                return commit
+        return ""
+
     def _fetch_github(self, branch: str, token: str) -> bool:
         """Fetch main, and the branch if GitHub has it. Says whether it does."""
         failure = "GitHub couldn't be read. Try again."
         fetch = ("fetch", "--no-tags", self.url)
         self._run(*fetch, f"+refs/heads/main:{MAIN}", token=token, failure=failure)
-        name = f"refs/heads/{branch}"
-        listed = self._run("ls-remote", self.url, name, token=token, failure=failure)
-        # The pattern also matches longer names that end the same way
-        exists = any(line.split("\t")[-1] == name for line in listed.splitlines())
+        exists = bool(self._remote_head(branch, token))
         if exists:
-            self._run(*fetch, f"+{name}:{THEIRS}", token=token, failure=failure)
+            ref = f"+refs/heads/{branch}:{THEIRS}"
+            self._run(*fetch, ref, token=token, failure=failure)
         return exists
 
     def _take(self, branch: str, bundle: str) -> None:
@@ -191,7 +211,7 @@ class GitRepository:
         incoming = f"refs/incoming/{branch}"
         with tempfile.TemporaryDirectory(dir=self.folder, prefix="incoming-") as made:
             scratch = Path(made)
-            _copy_bundle(bundle, scratch / "bundle")
+            _check_header(bundle)
             unpacked = scratch / "unpacked"
             unpacked.mkdir()
             unreadable = "The bundle couldn't be read."
@@ -200,7 +220,8 @@ class GitRepository:
             alternates = unpacked / "objects/info/alternates"
             alternates.write_text(f"{self.folder.resolve() / 'objects'}\n")
             self._run(
-                *("fetch", "--no-tags", "../bundle", f"{name}:{incoming}"),
+                *("fetch", "--no-tags", os.path.abspath(bundle)),
+                f"{name}:{incoming}",
                 folder=unpacked,
                 failure=f"The bundle has no usable {branch}. Make it with "
                 f"`git bundle create <file> origin/main..{branch}`.",
@@ -214,13 +235,55 @@ class GitRepository:
 
     def _check(self, branch: str, exists: bool) -> str:
         incoming = f"refs/incoming/{branch}"
-        kind = self._git("cat-file", "-t", incoming).stdout.strip()
-        if kind != "commit":
+        failure = "The new commits couldn't be checked."
+        if self._run("cat-file", "-t", incoming, failure=failure) != "commit":
             raise Refused(f"{branch} in the bundle isn't a commit.")
-        if self._git("merge-base", MAIN, incoming).returncode != 0:
+        if not self._merge_base(MAIN, incoming):
             raise Refused(f"{branch} doesn't build on the repository's main branch.")
-        if exists:
-            ancestor = self._git("merge-base", "--is-ancestor", THEIRS, incoming)
-            if ancestor.returncode != 0:
-                raise _behind(branch)
-        return self._git("rev-parse", incoming).stdout.strip()
+        if exists and not self._merge_base("--is-ancestor", THEIRS, incoming):
+            raise _behind(branch)
+        return self._run("rev-parse", incoming, failure=failure)
+
+    def _merge_base(self, *arguments: str) -> bool:
+        """Git's exit code 1 means no. Any other but 0 means it couldn't tell."""
+        done = self._git("merge-base", *arguments)
+        if done.returncode not in (0, 1):
+            logger.warning("merge-base failed: %r", done.stderr)
+            reason = done.stderr[-MAX_REASON:].strip()
+            raise Refused(f"The new commits couldn't be checked. {reason}")
+        return done.returncode == 0
+
+    def _push(self, branch: str, commit: str, token: str) -> None:
+        refspec = f"refs/incoming/{branch}:refs/heads/{branch}"
+        try:
+            pushed = self._git(
+                "push", "--no-follow-tags", self.url, refspec, token=token
+            )
+        except _TooLong:
+            self._confirm_push(branch, commit, token)
+            return
+        if pushed.returncode != 0:
+            logger.warning("The push of %s failed: %r", branch, pushed.stderr)
+            raise _why_not_pushed(branch, pushed.stderr[-MAX_REASON:].strip())
+
+    def _confirm_push(self, branch: str, commit: str, token: str) -> None:
+        """A push that was stopped may have arrived all the same."""
+        try:
+            head = self._remote_head(branch, token)
+        except Refused:
+            raise Refused(
+                f"The push took too long, and GitHub couldn't be asked whether it "
+                f"arrived. {branch} may have been published: check it on GitHub."
+            ) from None
+        if head != commit:
+            raise Refused("Git took too long. Try again.")
+
+    def _forget(self, ref: str) -> None:
+        """Clean up, without replacing the publish's own result."""
+        try:
+            done = self._git("update-ref", "-d", ref)
+        except _TooLong:
+            logger.warning("Could not clean up %s: Git took too long", ref)
+            return
+        if done.returncode != 0:
+            logger.warning("Could not clean up %s: %r", ref, done.stderr)

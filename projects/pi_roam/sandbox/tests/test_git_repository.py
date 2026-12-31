@@ -3,7 +3,9 @@
 import base64
 import os
 import shutil
+import signal
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -249,7 +251,7 @@ def test_refuses_a_broken_bundle(world: World) -> None:
 
 
 def test_refuses_a_file_that_points_at_a_repository(world: World) -> None:
-    """Git would run inside the folder it points at, which the agent can write to."""
+    """The bytes are the agent's, and Git would work in the folder they name."""
     world.work()
     pointer = world.folder / "pointer"
     pointer.write_text(f"gitdir: {world.agent / '.git'}\n")
@@ -260,22 +262,9 @@ def test_refuses_a_file_that_points_at_a_repository(world: World) -> None:
     assert "friends" not in world.refs()
 
 
-@pytest.mark.parametrize("kind", ["link", "folder", "pipe", "nothing"])
-def test_only_reads_a_plain_file(world: World, kind: str) -> None:
-    world.work()
-    real = world.bundle(f"origin/main..{BRANCH}")
-    path = world.folder / kind
-    if kind == "link":
-        path.symlink_to(real)
-    elif kind == "folder":
-        path = world.agent
-    elif kind == "pipe":
-        os.mkfifo(path)
-
-    with pytest.raises(Refused, match="bundle"):
-        world.repository.publish(BRANCH, str(path))
-
-    assert "friends" not in world.refs()
+def test_refuses_a_bundle_that_is_not_there(world: World) -> None:
+    with pytest.raises(Refused, match="bundle couldn't be read"):
+        world.repository.publish(BRANCH, str(world.folder / "nothing"))
 
 
 def test_refuses_objects_git_calls_broken(world: World) -> None:
@@ -381,3 +370,173 @@ def test_gives_up_on_git_that_hangs(
 
     with pytest.raises(Refused, match="too long"):
         world.repository.publish(BRANCH, bundle)
+
+
+def running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def ended(pid_file: Path, seconds: float) -> bool:
+    """Whether the process that noted its number here stops in time."""
+    deadline = time.monotonic() + seconds
+    while running(int(pid_file.read_text())):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def stop(pid_file: Path) -> None:
+    if pid_file.exists() and running(int(pid_file.read_text())):
+        os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+
+def test_a_timeout_also_stops_what_git_started(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.work()
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    child = world.folder / "child"
+    hang = f'sleep 30 & echo $! > "{child}"; wait'
+    wrap_git(world.folder, monkeypatch, f'case "$*" in *fetch*) {hang};; esac')
+    monkeypatch.setattr(git_repository, "GIT_SECONDS", 2)
+
+    try:
+        with pytest.raises(Refused, match="too long"):
+            world.repository.publish(BRANCH, bundle)
+
+        assert ended(child, 2)
+    finally:
+        stop(child)
+
+
+def test_a_push_that_timed_out_does_not_arrive_later(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.work()
+    hook = world.folder / "hook"
+    script(world.github / "hooks/pre-receive", f'echo $$ > "{hook}"\nsleep 4')
+    monkeypatch.setattr(git_repository, "GIT_SECONDS", 2)
+
+    try:
+        with pytest.raises(Refused, match="too long"):
+            world.publish()
+
+        assert ended(hook, 6)
+        time.sleep(0.5)  # Whatever outlived the hook would move the branch now
+        assert "friends" not in world.refs()
+    finally:
+        stop(hook)
+
+
+def test_a_push_that_arrived_although_it_timed_out_is_published(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sha = world.work()
+    hook = world.folder / "hook"
+    script(world.github / "hooks/post-receive", f'echo $$ > "{hook}"\nsleep 5')
+    monkeypatch.setattr(git_repository, "GIT_SECONDS", 2)
+
+    try:
+        assert world.publish() == sha
+        assert world.head(BRANCH) == sha
+    finally:
+        ended(hook, 8)
+        stop(hook)
+
+
+def test_says_a_push_may_have_arrived_when_github_cannot_be_asked(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.work()
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    pushed = world.folder / "pushed"
+    wrap_git(
+        world.folder,
+        monkeypatch,
+        f'case "$*" in *" push "*) touch "{pushed}"; exec sleep 30;;\n'
+        f'*ls-remote*) [ -f "{pushed}" ] && exit 128;; esac',
+    )
+    monkeypatch.setattr(git_repository, "GIT_SECONDS", 2)
+
+    with pytest.raises(Refused, match="may have been published"):
+        world.repository.publish(BRANCH, bundle)
+
+
+@pytest.mark.parametrize("failure", ["exit 128", "exec sleep 30"])
+def test_a_failed_clean_up_keeps_the_result(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    sha = world.work()
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    wrap_git(
+        world.folder, monkeypatch, f'case "$*" in *"update-ref -d"*) {failure};; esac'
+    )
+    monkeypatch.setattr(git_repository, "GIT_SECONDS", 2)
+
+    assert world.repository.publish(BRANCH, bundle) == sha
+    assert "clean up" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "command", ["merge-base refs", "merge-base --is-ancestor", "rev-parse", "cat-file"]
+)
+def test_a_git_command_that_fails_stops_the_publish(
+    world: World, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    world.work("first")
+    world.publish()
+    before = world.refs()
+    world.work("second", "friends/next")
+    git(world.agent, "branch", "-f", BRANCH, "friends/next")
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    failure = "echo 'fatal: it broke' >&2; exit 128"
+    wrap_git(world.folder, monkeypatch, f'case "$*" in *"{command}"*) {failure};; esac')
+
+    with pytest.raises(Refused, match="it broke"):
+        world.repository.publish(BRANCH, bundle)
+
+    assert world.refs() == before
+
+
+@pytest.mark.parametrize(
+    "lock",
+    [
+        "refs/github/main.lock",
+        f"refs/incoming/{BRANCH}.lock",
+        "refs/github/branch.lock",
+    ],
+)
+def test_recovers_from_a_lock_a_killed_git_left(world: World, lock: str) -> None:
+    world.work("first")
+    world.publish()
+    left = world.folder / "publisher" / lock
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.touch()
+    world.someone_else("main", "newer")  # So that main's ref has to be written
+    sha = world.work("second")
+
+    assert world.publish() == sha
+    assert world.head(BRANCH) == sha
+
+
+def test_git_never_tidies_up_in_the_background(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process that leaves the group would outlive a timeout, with the token."""
+    world.work()
+    bundle = world.bundle(f"origin/main..{BRANCH}")
+    arguments, _ = wrap_git(world.folder, monkeypatch)
+
+    world.repository.publish(BRANCH, bundle)
+
+    for call in arguments.read_text().splitlines():
+        assert "gc.autoDetach=false" in call
+        assert "maintenance.autoDetach=false" in call
