@@ -388,6 +388,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | **Agent tasks** never appeared on Hetzner | Follow [step 8](#8-start-tasks-from-notion-optional). The deploy leaves it out until the Notion settings are saved |
 | **Agent tasks** is missing from the menu | Turn on the App in **Customize > Apps**, or deploy again |
 | The task board can't be reached | Run `make k3s-status` and look for the `board` pod. On Hetzner, run `make status` and `make logs`, and look for `task-board` |
+| `make k3s-verify` takes many minutes, or says `kubectl or Docker failed` | Your computer may have gone to sleep during the check. Run `caffeinate -i make k3s-verify`, which keeps a Mac awake until it ends |
 
 ## Where things are
 
