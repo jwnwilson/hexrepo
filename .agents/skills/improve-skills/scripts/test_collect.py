@@ -236,7 +236,9 @@ class PartsTest(unittest.TestCase):
     def test_prints_commands_that_show_the_whole_file(self):
         with tempfile.TemporaryDirectory(prefix="a folder ") as folder:
             path = Path(folder) / "lessons.json"
-            path.write_text(json.dumps([{"comment": "é\u2028" * 350}] * 100, indent=1))
+            # Python counts U+2028 as the end of a line, but sed doesn't
+            comments = [{"comment": "é\u2028" * 350}] * 100
+            path.write_text(json.dumps(comments, indent=1, ensure_ascii=False))
 
             commands = collect.reading_commands(path)
             shown = [subprocess.check_output(c, shell=True, text=True) for c in commands]
