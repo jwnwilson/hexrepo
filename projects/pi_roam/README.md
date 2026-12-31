@@ -24,6 +24,22 @@ Run everything from this folder. You need the OpenHands settings (`../openhands/
 
 Put repositories in `/home/pi/projects`. It is the only folder that the agent's Docker can also see.
 
+## Use a ChatGPT plan (optional)
+
+Pi Roam can also use OpenAI's models on a ChatGPT Go, Plus, Pro or Business plan, instead of paying for each token. [OpenAI supports this](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites). It shares the plan's Codex allowance, and the Claude key keeps working next to it.
+
+1. In Pi Roam, open the **Settings** of your project, not of Global. Every session below a place can use its providers, so at Global other people's sessions could spend your plan.
+2. Choose **+ New > Model provider > OpenAI**, then **Sign in with ChatGPT**, and allow it to use your plan.
+3. If the browser ends on a `127.0.0.1` page that can't load, copy that page's whole address into the form in Pi Roam. It holds a sign-in code, so don't share it.
+4. When it says **Signed in**, choose **Make**. Then pick one of its models in a session.
+5. In ChatGPT, open **Settings > Usage** and set a weekly limit for Pi. Leave the use of credits off, so that it stops at the limit instead of costing more.
+
+Keep a Claude model as the default for new sessions if you use [Notion tasks](#start-tasks-from-notion). They use the default, and can't carry on when the plan reaches its limit.
+
+The agent may be able to read this sign-in, as it can the Claude key. To cut it off, open **Settings > Security and login > Sign in with ChatGPT** in ChatGPT and disconnect Pi.
+
+Pi lists the [other plans it can use](https://docs.earendil.com/pi/latest/subscriptions).
+
 ## Updates
 
 GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github), in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
