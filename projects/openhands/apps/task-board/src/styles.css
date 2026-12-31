@@ -86,6 +86,9 @@
 .task-board .slot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .task-board .slot .icon { position: absolute; top: 0.375rem; right: 0.375rem; width: 2rem; min-height: 2rem; background: var(--hover); opacity: 0; }
 .task-board .slot:is(:hover, :focus-within) .icon { opacity: 1; }
+/* On a wide screen, its heading says 0 */
+.task-board .nothing { display: none; }
+.task-board .tabs { display: none; }
 /* Nobody could see it before touching it. The task has the same button */
 @media (hover: none) { .task-board .slot .icon { display: none; } }
 .task-board .notice { position: fixed; z-index: 1; right: 0; bottom: 1.5rem; left: 0; display: flex; align-items: center; gap: 1rem; width: fit-content; max-width: min(32rem, calc(100vw - 2rem)); margin-inline: auto; padding: 0.5rem 0.5rem 0.5rem 1rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45); }
@@ -150,6 +153,7 @@
 .task-board aside { display: grid; align-content: start; gap: 1.25rem; padding: 0 1.5rem 1.5rem; }
 .task-board aside .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 .task-board aside dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 0.5rem 1rem; }
+.task-board aside dl > div { display: contents; }
 .task-board aside dt { color: var(--muted); }
 .task-board aside dd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.375rem; overflow-wrap: anywhere; }
 .task-board dialog > footer { border-top: 1px solid var(--line); background: var(--ground); }
@@ -169,15 +173,52 @@
 }
 @media (width < 40rem) {
   .task-board { padding: 1rem; }
-  .task-board .columns { grid-auto-columns: 78%; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 1rem; scroll-snap-type: x mandatory; }
-  .task-board .tools { gap: 0.375rem; margin-left: 0; }
-  .task-board .tools button { padding-inline: 0.5rem; }
-  .task-board .slot .icon { display: none; }
   .task-board dialog.task { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .task-board dialog.task > header [title*="ull screen"] { display: none; }
   .task-board dialog > header, .task-board .bar { padding-left: 1rem; padding-right: 0.75rem; }
   .task-board :is(.main, .heading-row, aside) { padding-inline: 1rem; }
   .task-board :is(input, textarea:not(.title)) { font-size: 1rem; }
+}
+
+/* A finger needs more room than a mouse */
+@media (pointer: coarse) {
+  .task-board :is(button, .tools button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
+  .task-board :is(input:not([type="checkbox"]), textarea.title) { min-height: 2.75rem; }
+  .task-board button.icon { width: 2.75rem; }
+  .task-board :is(aside .links, .source, .archive li) a { padding-block: 0.75rem; }
+  .task-board aside .links { row-gap: 0; margin-block: -0.75rem; }
+  .task-board .written summary { padding-block: 0.625rem; }
+}
+
+/* Too narrow for columns side by side: one at a time, with tabs to choose */
+@container (width < 40rem) {
+  .task-board .jump { display: none; }
+  .task-board .top { gap: 0 0.75rem; margin-bottom: 0.5rem; }
+  .task-board .tools { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .tools button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
+  .task-board .tools > button { margin-right: -0.625rem; }
+  .task-board .source { flex: 1; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .source :is(a, .quiet) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-board .tabs { position: sticky; z-index: 1; top: 0; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0.25rem; margin-bottom: 0.25rem; padding-block: 0.5rem; background: var(--ground); }
+  .task-board .tabs button { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 0.125rem; min-height: 3.25rem; padding: 0.4375rem 0; border-color: transparent; color: var(--muted); font-size: 0.6875rem; line-height: 1.2; white-space: normal; }
+  .task-board .tabs .count { display: flex; align-items: center; gap: 0.25rem; color: var(--ink); font-size: 0.875rem; line-height: 1.25rem; font-variant-numeric: tabular-nums; }
+  .task-board .tabs button[aria-pressed="true"] { background: var(--hover); color: var(--strong); }
+  .task-board .tabs button[data-tone="yours"][aria-pressed="true"] { background: color-mix(in srgb, var(--yours) 20%, var(--ground)); }
+  .task-board .tabs button[data-accepts] { outline: 2px dashed var(--muted); outline-offset: -2px; }
+  .task-board .columns { display: block; margin: 0; padding: 0 0 1rem; overflow: visible; }
+  .task-board .columns section:not([data-shown]) { display: none; }
+  .task-board .columns section, .task-board .columns section.yours { min-height: 0; padding: 0; border-radius: 0; background: none; }
+  /* The tab says the same. Screen readers still get the heading */
+  .task-board .columns h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .task-board .nothing { display: block; padding: 2.5rem 1rem; text-align: center; }
+  /* Room for the tabs above a card that gets the keyboard */
+  .task-board .card { padding: 0.875rem 1rem; scroll-margin-top: 5.75rem; }
+  .task-board .card .name { font-size: 0.9375rem; }
+  /* Side by side, so that the description comes sooner */
+  .task-board aside { gap: 0.875rem; }
+  .task-board aside dl { display: flex; flex-wrap: wrap; gap: 0.375rem 1rem; font-size: 0.8125rem; }
+  .task-board aside dl > div { display: flex; gap: 0.375rem; min-width: 0; }
+  .task-board aside dl > .unset { display: none; }
 }
 
 /* Markdown */
