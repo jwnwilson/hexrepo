@@ -59,7 +59,7 @@ Friends can join your sessions and start their own, with their own login. Their 
 
 The same pattern goes on up to `sandbox-4` and `sandbox-pi-5`.
 
-**Don't invite anybody before the OpenHands fix is live.** You can do every step below before that, with a second email address of your own.
+Try every step below yourself, with a second email address of your own, before you invite anybody.
 
 ### Before you merge
 
