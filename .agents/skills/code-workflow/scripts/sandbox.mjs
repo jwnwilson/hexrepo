@@ -105,16 +105,22 @@ function sendFile(res, file) {
   createReadStream(file).pipe(res);
 }
 
+// Addresses are shared, so an offline worker would show an older sandbox.
+// A missing one makes the browser drop the copy it has. True if it answered.
+function blockWorker(pathname, res) {
+  if (pathname === "/registerSW.js") res.writeHead(200, { "content-type": TYPES[".js"] }).end();
+  else if (pathname === "/sw.js") res.writeHead(404).end("Not found");
+  else return false;
+  return true;
+}
+
 function serveBuild(dir, pathname, res) {
-  // Addresses are shared, so an offline worker would show an older sandbox.
-  // A missing one makes the browser drop the copy it has.
-  const isWorker = pathname === "/sw.js";
-  if (pathname === "/registerSW.js") return res.writeHead(200, { "content-type": TYPES[".js"] }).end();
+  if (blockWorker(pathname, res)) return res;
   const file = path.join(dir, pathname);
   const isInside = file === dir || file.startsWith(dir + path.sep);
-  if (isInside && !isWorker && existsSync(file) && statSync(file).isFile()) return sendFile(res, file);
+  if (isInside && existsSync(file) && statSync(file).isFile()) return sendFile(res, file);
   const page = path.join(dir, "index.html");
-  if (isWorker || !isInside || path.extname(pathname) || !existsSync(page)) return res.writeHead(404).end("Not found");
+  if (!isInside || path.extname(pathname) || !existsSync(page)) return res.writeHead(404).end("Not found");
   return sendFile(res, page);
 }
 
@@ -155,9 +161,10 @@ const callOptions = ({ port, path }, req, host) => ({
 const stoppedMessage = (port) =>
   `Nothing is running on port ${port} behind this sandbox. Ask the agent to start it again.`;
 
-function forward(options, req, res, message) {
+// "replaced" are headers to send instead of the answer's own
+function forward(options, req, res, message, replaced) {
   const call = http.request(options, (answer) => {
-    res.writeHead(answer.statusCode, answer.headers);
+    res.writeHead(answer.statusCode, { ...answer.headers, ...replaced });
     answer.pipe(res);
   });
   call.on("error", () => (res.headersSent ? res.destroy() : res.writeHead(502).end(message)));
@@ -215,8 +222,11 @@ function handle(record, devServer, req, res) {
     return res.writeHead(410).end("This sandbox was replaced by a newer one. Ask the agent to start it again.");
   }
   if (live) {
+    if (blockWorker(pathname, res)) return res;
     const target = targetOf(req.url, record);
-    return forward(callOptions(target, req, "localhost"), req, res, stoppedMessage(target.port));
+    // A dev server lets some files be kept for a year, at an address that moves on
+    const headers = { "cache-control": "no-store" };
+    return forward(callOptions(target, req, "localhost"), req, res, stoppedMessage(target.port), headers);
   }
   if (api && (!dir || pathname.startsWith("/api/"))) {
     const options = callOptions({ port: api, path: req.url }, req, "127.0.0.1");

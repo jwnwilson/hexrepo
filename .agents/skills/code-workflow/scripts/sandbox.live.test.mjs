@@ -16,7 +16,11 @@ const DEV_SERVER = `
 import http from "node:http";
 const seen = (req) => ["url: " + req.url, "host: " + req.headers.host, "origin: " + req.headers.origin,
   "cookie: " + req.headers.cookie, "browser: " + process.env.BROWSER].join("\\n");
-const server = http.createServer((req, res) => (req.url === "/crash" ? process.exit(1) : res.end(seen(req))));
+const server = http.createServer((req, res) => {
+  if (req.url === "/crash") process.exit(1);
+  res.setHeader("cache-control", "public, max-age=31536000, immutable"); // as Vite does for its dependencies
+  res.end(seen(req));
+});
 server.on("upgrade", (req, socket) => {
   socket.write("HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n" +
     "x-url: " + req.url + "\\r\\nx-origin: " + req.headers.origin + "\\r\\nx-cookie: " + req.headers.cookie + "\\r\\n\\r\\n");
@@ -134,6 +138,18 @@ test("passes pages to the dev server as local ones", async () => {
   assert.match(body, new RegExp(`^host: localhost:${port}$`, "m"));
   assert.match(body, /^cookie: mine=z$/m);
   assert.match(body, /^browser: none$/m);
+});
+
+test("an offline worker can't keep showing an older sandbox, in live mode too", async () => {
+  await startLive();
+  assert.equal((await get("/sw.js")).status, 404);
+  assert.equal(await (await get("/registerSW.js")).text(), "");
+});
+
+// Or the browser would show this dev server's files after the address moves on
+test("never lets the browser keep what a dev server sends", async () => {
+  await startLive();
+  assert.equal((await get("/node_modules/.vite/deps/react.js?v=1")).headers.get("cache-control"), "no-store");
 });
 
 test("passes WebSockets on, both ways", async () => {
