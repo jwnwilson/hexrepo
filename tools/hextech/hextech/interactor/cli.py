@@ -17,13 +17,6 @@ def setup():
 
 
 @app.command()
-def destroy():
-    from .commands import destroy
-
-    destroy()
-
-
-@app.command()
 def create_library():
     from .commands import create_library
 

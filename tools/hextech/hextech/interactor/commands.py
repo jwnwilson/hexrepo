@@ -17,8 +17,6 @@ from hextech.domain.infra.bastion import stop_bastion as stop_bastion_command
 from hextech.domain.infra.deployment import (
     apply_env_infra,
     create_shared_infra,
-    destroy_env_infra,
-    destroy_shared_infra,
     plan_env_infra_command,
     project_infra_apply,
     project_infra_plan,
@@ -50,7 +48,6 @@ from hextech.domain.prompts.common import (
     prompt_project,
 )
 from hextech.domain.prompts.infra import (
-    prompt_destroy,
     prompt_setup_project_infra,
     prompt_setup_shared_infra,
     prompt_setup_tf,
@@ -74,18 +71,6 @@ def setup():
         create_shared_infra(config)
         for env in config.environments:
             apply_env_infra(config, env)
-
-
-@cli_setup
-def destroy():
-    config: HexrepoConfig
-    config, _ = get_or_create_config(no_input=True)
-    if prompt_destroy():
-        for project in get_projects():
-            run_system_command(f"cd projects/{project} && make tf_destroy")
-        for env in config.environments:
-            destroy_env_infra(config, env)
-        destroy_shared_infra(config)
 
 
 @cli_setup

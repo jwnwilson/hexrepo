@@ -221,6 +221,12 @@ class RemoteJobPort(ABC):
         """
         return 0.0, ""
 
+    def cancel(self, run_id: str) -> None:  # noqa: ARG002
+        """Release whatever the job is using, after the user cancels it.
+
+        Override in adapters that rent machines, which are billed until deleted.
+        """
+
     def submit_retry_config(self) -> SubmitRetryConfig:
         """Return retry constraints for submit(). Override per backend to customise."""
         return SubmitRetryConfig()

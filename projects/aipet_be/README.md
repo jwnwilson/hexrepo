@@ -1,5 +1,7 @@
 # aipet_be Project
 
+> **Retired on 2026-12-30.** It no longer runs on AWS, and its database is gone. Don't deploy it. The code, tests and Terraform stay, but the Terraform is locked. See "Retired" in [AGENTS.md](../../AGENTS.md).
+
 
 This is a python hexagonal project that is compatible with the hextech monorepo.
 
@@ -45,11 +47,11 @@ For detailed setup instructions, see [OpenRouter Setup Documentation](docs/OPENR
 
 ## Deploying
 
-CI only tests this project. It is being retired from AWS, so don't apply its Terraform: that would create servers that cost money.
+Don't. CI only tests this project. Terraform refuses to run in `infra/tf/aws/environment`. `infra/tf/aws/shared` still works, because it manages the image repository the owner is keeping.
 
 ### Kubernetes
 
-Both manifests read their secrets from a Kubernetes Secret called `aipet-secrets`. Create it before applying them. Put these in `env/kubernetes-secrets.env` (ignored by git): `DB_URL`, `DB_RO_URL`, `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`. Every name must be present. `DB_URL` and `SECRET_KEY` need a value, and `SECRET_KEY` must be private and random. The others can be blank if you don't use them. Don't wrap values in quotes, because `kubectl` keeps them.
+These manifests were for the old deployment and don't match what is live. Both read their secrets from a Kubernetes Secret called `aipet-secrets`. Create it before applying them. Put these in `env/kubernetes-secrets.env` (ignored by git): `DB_URL`, `DB_RO_URL`, `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `LOGFIRE_WRITE_TOKEN`. Every name must be present. `DB_URL` and `SECRET_KEY` need a value, and `SECRET_KEY` must be private and random. The others can be blank if you don't use them. Don't wrap values in quotes, because `kubectl` keeps them.
 
 ```bash
 kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secrets.env
@@ -57,7 +59,7 @@ kubectl create secret generic aipet-secrets --from-env-file=env/kubernetes-secre
 
 ### Terraform
 
-`TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` are optional. Without the first, pet recommendations fail but the rest of the API works. Without the second, no traces are sent.
+Only if the owner brings this project back. `TF_VAR_gemini_api_key` and `TF_VAR_logfire_write_token` are optional. Without the first, pet recommendations fail but the rest of the API works. Without the second, no traces are sent.
 
 ## Testing
 

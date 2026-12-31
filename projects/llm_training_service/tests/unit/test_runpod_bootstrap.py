@@ -7,6 +7,7 @@ Verifies:
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -269,6 +270,26 @@ class TestBootstrapSelfTermination:
         )
 
         mock_runpod.terminate_pod.assert_called_once_with("pod-restarted-xyz")
+
+    def test_reports_failure_and_terminates_pod_when_install_fails(self, monkeypatch):
+        """A crash before the job starts must not leave the pod running and "pending"."""
+        monkeypatch.setenv("AWS_S3_BUCKET", "test-bucket")
+        monkeypatch.setenv("RUN_ID", "runpod/test-run-abc123")
+        monkeypatch.setenv("RUNPOD_POD_ID", "pod-abc123")
+        monkeypatch.setenv("RUNPOD_API_KEY", "rp-fake-key")
+        mock_runpod = MagicMock()
+        monkeypatch.setitem(sys.modules, "runpod", mock_runpod)
+        s3 = _make_s3_mock()
+        error = subprocess.CalledProcessError(1, ["pip"])
+
+        with patch("boto3.client", return_value=s3), patch("subprocess.run", side_effect=error):
+            sys.modules.pop("adapters.compute.runpod.bootstrap", None)
+            from adapters.compute.runpod import bootstrap
+            with pytest.raises(subprocess.CalledProcessError):
+                bootstrap.main()
+
+        assert s3.put_object.call_args.kwargs["Body"] == b"failed"
+        mock_runpod.terminate_pod.assert_called_once_with("pod-abc123")
 
     def test_does_not_raise_when_pod_id_missing(self, monkeypatch):
         """Missing RUNPOD_POD_ID must not crash — just skip termination gracefully."""
