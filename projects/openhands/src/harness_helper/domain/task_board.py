@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from harness_helper.domain import approvals
+from harness_helper.domain.approval_desk import NotApproved
 from harness_helper.domain.errors import (
     BadRequest,
     PageGone,
@@ -21,18 +21,21 @@ from harness_helper.domain.errors import (
     StateError,
     ViewGone,
 )
-from harness_helper.domain.interfaces import Pages, Progress
+from harness_helper.domain.interfaces import DefaultProject, Desk, Pages, Progress
 from harness_helper.domain.models import (
     MAX_TEXT,
     OWNER,
     SOMEONE,
+    WAITING,
     Attribute,
     Message,
+    Offer,
     Page,
     Status,
 )
+from harness_helper.domain.projects import MAX_PROJECT, Projects, tidy
 from harness_helper.domain.pulls import clean_link
-from harness_helper.domain.rules import MAX_TASKS_PER_DAY, is_approval, may_start
+from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
 from harness_helper.domain.view import view_id_in
 
 MAX_TITLE = 200
@@ -64,12 +67,13 @@ STATUS_HINTS: dict[str, str] = {
     Status.TO_DO: "An agent starts on it",
     Status.DONE: "Closes the task",
 }
-APPROVE = "approve"  # The word that counts in Notion too
-APPROVE_HINT = "Approve to merge the pull request once its checks pass."
-APPROVAL_SENT = "Approval sent. The answer appears here within a minute."
-APPROVED_HINT = "Approved. If the pull request changed since then, approve it again."
-NOTHING_TO_APPROVE = "Only a task In Review with a pull request can be approved."
-NOT_APPROVED = "This task changed, so it wasn't approved. Look again, then approve it."
+NO_DESK = "Approve the pull request on GitHub."
+NO_OFFER = "Can't tell right now what can be approved. You can approve on GitHub."
+DESK_DOWN = (
+    "GitHub or Notion didn't answer in time. The approval may still have worked, so "
+    "look at the task again before you retry."
+)
+RELOAD = "The board has changed. Reload the page, then approve again."
 RESTORE_TO_REPLY = "Restore the task to reply."
 RESTORE_FIRST = "Restore the task before you change its status."
 AGENT_WORKING = "An agent is working on this, so it can't be archived yet."
@@ -145,12 +149,19 @@ def handle(
     tool_name: str,
     save_view: Callable[[str], None],
     email: str | None = None,
+    desk: Desk | None = None,
+    projects: DefaultProject | None = None,
 ) -> Json:
     """Answers one request of the board's page. Never raises.
 
-    `email` is of who is logged in, or None if only the owner can use the board."""
+    `email` is of who is logged in, or None if only the owner can use the board.
+    `desk` is None where pull requests can't be approved, and `projects` for a tool
+    without them."""
     try:
-        return {"ok": _answer(request, board, progress, now, save_view, email)}
+        answer = _answer(
+            request, board, progress, now, save_view, email, desk, projects
+        )
+        return {"ok": _with_offer(answer, desk) if "version" in answer else answer}
     except Invalid as error:
         return problem("invalid", str(error))
     except PageGone:
@@ -158,7 +169,7 @@ def handle(
     except TextRefused:
         return problem("refused", REFUSED)
     except Changed as error:
-        return {**problem("changed", str(error)), "task": error.task}
+        return {**problem("changed", str(error)), "task": _with_offer(error.task, desk)}
     except ViewGone as error:
         logger.error("The task board failed. %s", error)
         return problem("unavailable", VIEW_GONE)
@@ -180,12 +191,14 @@ def _answer(
     now: datetime,
     save_view: Callable[[str], None],
     email: str | None,
+    desk: Desk | None,
+    projects: DefaultProject | None,
 ) -> Json:
     if not isinstance(request, dict):
         raise Invalid("The request is not an object.")
     match request.get("do"):
         case "list":
-            return _list(board, progress, now)
+            return _list(board, progress, now, projects)
         case "read":
             return _show(board, _open(board, _page_id(request)))
         case "save":
@@ -195,7 +208,7 @@ def _answer(
         case "reply":
             return _reply(board, request, email)
         case "approve":
-            return _approve(board, request, email)
+            return _approve(board, request, email, desk)
         case "archived":
             return {
                 "cards": [_card(page, _note(page, now)) for page in board.archived()]
@@ -204,6 +217,9 @@ def _answer(
             return _archive(board, request)
         case "view":
             return _change_view(board, request, save_view)
+        case "project" if projects is not None:
+            projects.save(tidy(_words(request, "name", 1, MAX_PROJECT)))
+            return {}
     raise Invalid("The board doesn't know this request.")
 
 
@@ -274,20 +290,34 @@ def _held_back(
     return waiting - {state.current.page_id} if state.current else waiting
 
 
-def _list(board: Pages, progress: Progress, now: datetime) -> Json:
+def _list(
+    board: Pages,
+    progress: Progress,
+    now: datetime,
+    projects: DefaultProject | None,
+) -> Json:
     pages = board.pages()
+    known_projects = (
+        Projects((page.project for page in pages), projects.default())
+        if projects
+        else None
+    )
     is_on = progress.is_switched_on()
     held_back = _held_back(pages, progress, now)
 
     def card(page: Page) -> Json:
         is_held_back = page.page_id in held_back
-        return _card(page, HELD_BACK if is_held_back else _note(page, now))
+        shown = _card(page, HELD_BACK if is_held_back else _note(page, now))
+        if known_projects is None:
+            return shown
+        return {**shown, "project": known_projects.of(page.project)}
 
     known = {status for _, statuses, _ in COLUMNS for status in statuses}
     return {
         "isOn": is_on,
         "notice": LIMIT_REACHED if held_back else "" if is_on else PAUSED,
         "view": {"name": board.view.name, "url": board.view.link},
+        **(_projects(known_projects) if known_projects else {}),
         "columns": [
             {
                 "title": name,
@@ -301,6 +331,11 @@ def _list(board: Pages, progress: Progress, now: datetime) -> Json:
             for name, statuses, drop in COLUMNS
         ],
     }
+
+
+def _projects(projects: Projects) -> Json:
+    names = {"default": projects.default, "names": list(projects.names)}
+    return {"projects": names}
 
 
 def _in_order(
@@ -375,7 +410,6 @@ def _show(board: Pages, opened: Opened) -> Json:
     hint = None if page.is_archived else REPLY_HINTS.get(page.status)
     closed = RESTORE_TO_REPLY if page.is_archived else NO_REPLY
     others = [status for status in MAY_SET if status != page.status]
-    messages = board.messages(page.page_id)
     return {
         "id": page.page_id,
         "title": page.title,
@@ -392,9 +426,8 @@ def _show(board: Pages, opened: Opened) -> Json:
         "isArchived": bool(page.is_archived),
         "canArchive": _archive_hint(page) == "",
         "archiveHint": _archive_hint(page),
-        "messages": [_message(message) for message in messages],
+        "messages": [_message(each) for each in board.messages(page.page_id)],
         "reply": {"isOpen": hint is not None, "hint": hint or closed},
-        "approve": _approval(page, messages),
     }
 
 
@@ -485,53 +518,48 @@ def _reply(board: Pages, request: dict[str, Any], email: str | None) -> Json:
     return _show(board, opened)
 
 
-def _can_approve(page: Page) -> bool:
-    is_ready = page.status == Status.IN_REVIEW and page.pull_request is not None
-    return is_ready and not page.is_archived
-
-
-def _is_approved(messages: tuple[Message, ...]) -> bool:
-    """Whether the last word was an approval that has no answer yet."""
-    last = messages[-1] if messages else None
-    return last is not None and not last.is_ours and is_approval(last.markdown)
-
-
-def _is_recorded(messages: tuple[Message, ...]) -> bool:
-    last = messages[-1] if messages else None
-    return (
-        last is not None
-        and last.is_ours
-        and last.author == approvals.NAME
-        and last.markdown.startswith(approvals.RECORDED)
-    )
-
-
-def _approval(page: Page, messages: tuple[Message, ...]) -> Json:
-    if not _can_approve(page):
-        return {"isOpen": False, "hint": ""}
-    if _is_approved(messages):
-        return {"isOpen": False, "hint": APPROVAL_SENT}
-    is_recorded = _is_recorded(messages)
-    return {"isOpen": True, "hint": APPROVED_HINT if is_recorded else APPROVE_HINT}
-
-
-def _approve(board: Pages, request: dict[str, Any], email: str | None) -> Json:
-    """Writes the same comment as the owner would. `approvals.py` acts on it."""
+def _approve(
+    board: Pages, request: dict[str, Any], email: str | None, desk: Desk | None
+) -> Json:
     page_id = _page_id(request)
-    version = _words(request, "version", 1, MAX_VERSION)
-    after = _last_seen(request)
-    opened = _open(board, page_id)
-    if opened.version != version:
-        raise Changed(_show(board, opened), NOT_APPROVED)
-    if not _can_approve(opened.page):
-        raise Invalid(NOTHING_TO_APPROVE)
-    messages = board.messages(page_id)
-    if _is_approved(messages):
-        return _show(board, opened)  # An earlier try arrived
-    if after != (messages[-1].id if messages else None):
-        raise Changed(_show(board, opened), NOT_APPROVED)
-    board.reply_from_board(page_id, APPROVE, _author(board, email))
-    return _show(board, opened)
+    if "commit" not in request:
+        raise Invalid(RELOAD)  # A page from before the board could do this
+    commit = _words(request, "commit", 1, MAX_VERSION)
+    page = board.page(page_id)
+    if desk is None:
+        raise Invalid(NO_DESK)
+    try:
+        desk.approve(page.page_id, commit, email)
+    except NotApproved as error:
+        raise Changed(_show(board, _open(board, page_id)), str(error)) from None
+    except ServiceError as error:
+        logger.warning("Could not approve. %s", error)
+        task = _show(board, _open(board, page_id))
+        # Not asked again now, because it would be just as slow
+        raise Changed(_offering(task, Offer(False, NO_OFFER)), DESK_DOWN) from None
+    return _show(board, _open(board, page_id))
+
+
+def _with_offer(task: Json, desk: Desk | None) -> Json:
+    """Asks each time, so that the button always fits what is on GitHub."""
+    if "approve" in task:
+        return task
+    if task["status"] not in WAITING or task["isArchived"]:
+        offer = Offer(is_open=False)
+    elif desk is None:
+        offer = Offer(False, NO_DESK)
+    else:
+        try:
+            offer = desk.look(str(task["id"]))
+        except ServiceError as error:
+            logger.warning("Could not ask what can be approved. %s", error)
+            offer = Offer(False, NO_OFFER)
+    return _offering(task, offer)
+
+
+def _offering(task: Json, offer: Offer) -> Json:
+    shown = {"isOpen": offer.is_open, "hint": offer.hint, "commit": offer.commit}
+    return {**task, "approve": shown}
 
 
 def _author(board: Pages, email: str | None) -> str:

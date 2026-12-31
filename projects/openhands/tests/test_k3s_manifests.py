@@ -382,7 +382,7 @@ def test_the_notion_services_are_not_the_agent(
     ]
     users = {item["securityContext"]["runAsUser"] for item in services}
 
-    assert len(users) == 4
+    assert len(users) == 5
 
 
 @pytest.mark.parametrize("layer", ["domain", "adaptor", "interactor"])
@@ -415,8 +415,12 @@ def board(manifests: list[Manifest]) -> Manifest:
 def test_the_board_gets_only_the_notion_settings_and_the_switch(
     board: Manifest,
 ) -> None:
-    (item,) = containers(board)
-    outside = {v["name"]: v for v in board["volumes"] if "configMap" not in v}
+    item = container(board, "board")
+    outside = {
+        v["name"]: v
+        for v in board["volumes"]
+        if "configMap" not in v and v["name"] in mounts(item).values()
+    }
     folders = {
         m["subPath"]: m.get("readOnly", False)
         for m in item["volumeMounts"]
@@ -443,7 +447,8 @@ def test_the_board_gets_only_the_notion_settings_and_the_switch(
 def test_the_notion_service_reads_the_view_chosen_on_the_board(
     canvas: Manifest, board: Manifest
 ) -> None:
-    station, (item,) = container(canvas, "harness-helper"), containers(board)
+    station = container(canvas, "harness-helper")
+    item = container(board, "board")
 
     def view_folder(each: Manifest) -> Manifest:
         (mount,) = [
@@ -481,13 +486,15 @@ def test_services_can_read_the_secrets_they_get(
 def test_the_board_answers_only_openhands_own_page(
     manifests: list[Manifest], board: Manifest
 ) -> None:
-    env = {e["name"]: e["value"] for e in containers(board)[0]["env"]}
+    env = {e["name"]: e["value"] for e in container(board, "board")["env"]}
     (rule,) = find(manifests, "Ingress", "openhands")["spec"]["rules"]
 
     assert env["UI_HOST"] == rule["host"]
 
 
-def test_only_the_login_can_reach_the_board(manifests: list[Manifest]) -> None:
+def test_only_the_login_and_pi_roams_button_can_reach_the_board(
+    manifests: list[Manifest],
+) -> None:
     policy = find(manifests, "NetworkPolicy", "board")["spec"]
     login = find(manifests, "NetworkPolicy", "login")["spec"]
     ports = [{"port": 8010, "protocol": "TCP"}]
@@ -498,7 +505,18 @@ def test_only_the_login_can_reach_the_board(manifests: list[Manifest]) -> None:
 
     assert policy["podSelector"] == {"matchLabels": {"app": "board"}}
     assert policy["ingress"] == [
-        {"from": [{"podSelector": {"matchLabels": {"app": "login"}}}], "ports": ports}
+        {"from": [{"podSelector": {"matchLabels": {"app": "login"}}}], "ports": ports},
+        {
+            "from": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": "pi-roam"}
+                    },
+                    "podSelector": {"matchLabels": {"app": "roam"}},
+                }
+            ],
+            "ports": [{"port": 8011, "protocol": "TCP"}],
+        },
     ]
     assert to_board in login["egress"]
 
@@ -593,20 +611,26 @@ def test_sandboxes_are_remembered_on_the_volume(canvas: Manifest) -> None:
     assert hook.rstrip().endswith("exit 0")
 
 
-def test_only_the_harness_helper_gets_the_key_that_can_approve(
-    manifests: list[Manifest], canvas: Manifest
+def test_only_two_services_get_the_key_that_can_approve(
+    manifests: list[Manifest], canvas: Manifest, board: Manifest
 ) -> None:
-    """With it, an agent could approve its own work."""
-    holders = [pod for pod in pod_specs(manifests) if "approver" in str(pod)]
-    assert holders == [canvas]
+    """With it, an agent could approve anything on GitHub."""
+    found = {
+        c["name"]: {path: name for path, name in mounts(c).items() if "approv" in name}
+        for pod in pod_specs(manifests)
+        for c in containers(pod)
+        if "approver" in mounts(c).values() or "approver-key" in mounts(c).values()
+    }
+    places = {"/etc/approver/settings": "approver", "/etc/approver/key": "approver-key"}
 
-    for item in containers(canvas):
-        found = {
-            name: path for path, name in mounts(item).items() if "approver" in name
-        }
-        is_helper = item["name"] == "harness-helper"
-        env = {e["name"]: e.get("value") for e in item.get("env", [])}
-        folder = env.get("APPROVER_FOLDER")
-        expected = {"approver": f"{folder}/settings", "approver-key": f"{folder}/key"}
-        assert found == (expected if is_helper else {})
-        assert bool(folder) == is_helper
+    assert found == {"harness-helper": places, "approver": places}
+    folders = {
+        c["name"]: e["value"]
+        for pod in (canvas, board)
+        for c in containers(pod)
+        for e in c.get("env", [])
+        if e["name"] == "APPROVER_FOLDER"
+    }
+    assert folders == {"harness-helper": "/etc/approver"}
+    # It needs no records, so it can't change the ones of the harness helper
+    assert "state" not in mounts(container(board, "approver")).values()

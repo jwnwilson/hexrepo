@@ -1,5 +1,6 @@
 import { drawNotice, openArchive, setArchived } from "./archive.js";
 import { button, drawGlyph, drawTrouble, drawer, element, newTab, pageLink, quiet, toneOf, troubleNow, unlessSignedOut, drawIcon, iconButton } from "./dom.js";
+import { projectBar } from "./projects.js";
 import { keepFresh, problem } from "./server.js";
 import { columnTabs } from "./tabs.js";
 import { changeView } from "./view.js";
@@ -24,11 +25,17 @@ export function openBoard(root, memory, app) {
   const columns = element("div", { className: "columns" });
   jump.hidden = true;
 
-  const saveView = async (link) => {
-    const answer = await fresh.change(() => ask({ do: "view", link }));
+  const saveAnd = async (request) => {
+    const answer = await fresh.change(() => ask(request));
     if ("ok" in answer) await fresh.refresh();
     return answer;
   };
+  const saveView = (link) => saveAnd({ do: "view", link });
+  const projects = projectBar(
+    root,
+    () => fresh.draw(),
+    (name) => saveAnd({ do: "project", name }),
+  );
   const drawSource = drawer(source, (view) => {
     const name = view && `Notion view: ${view.name}`;
     return [
@@ -69,7 +76,7 @@ export function openBoard(root, memory, app) {
 
   const tools = element("div", { className: "tools" }, source, archived);
   const heading = element("h1", { textContent: "Agent tasks" });
-  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble);
+  root.append(element("header", { className: "top" }, heading, state, jump, tools), projects.node, trouble);
   const notice = drawNotice(root, memory, undo);
 
   const move = async (card, { title, drop }) => {
@@ -146,8 +153,10 @@ export function openBoard(root, memory, app) {
         state.textContent = now ? "" : "Loading tasks…";
         return;
       }
-      state.textContent = stateOf(list);
-      const count = list.columns.filter(({ title }) => toneOf(title) === YOURS).flatMap(({ cards }) => cards).length;
+      projects.draw(list.projects ?? null);
+      const inProject = projects.filtered(list.columns);
+      state.textContent = stateOf(list, inProject);
+      const count = inProject.filter(({ title }) => toneOf(title) === YOURS).flatMap(({ cards }) => cards).length;
       jump.hidden = count === 0;
       jump.textContent = count === 1 ? "1 task needs you" : `${count} tasks need you`;
       drawSource(list.view ?? null);
@@ -155,7 +164,7 @@ export function openBoard(root, memory, app) {
       if (dragged) return;
       const focused = document.activeElement?.dataset.card;
       const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
-      const drawn = columnsNow(list.columns, moving);
+      const drawn = columnsNow(inProject, moving);
       drawColumns(drawn, tabs.draw(drawn, at !== null), unsaved);
       if (focused) focusCard(focused);
     },
@@ -178,8 +187,11 @@ export function openBoard(root, memory, app) {
   return { stop, refresh: fresh.refresh, focusCard, archived: leave, restored };
 }
 
-function stateOf({ notice, columns }) {
-  if (columns.every(({ cards }) => cards.length === 0)) return `${notice} No tasks yet. Add one in Notion.`.trim();
+const isEmpty = (columns) => columns.every(({ cards }) => cards.length === 0);
+
+function stateOf({ notice, columns }, inProject) {
+  if (isEmpty(columns)) return `${notice} No tasks yet. Add one in Notion.`.trim();
+  if (isEmpty(inProject)) return `${notice} No tasks in this project.`.trim();
   return notice || "Agents are taking tasks";
 }
 

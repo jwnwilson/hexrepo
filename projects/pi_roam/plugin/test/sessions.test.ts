@@ -8,21 +8,26 @@ import {
 	ThingsList,
 	until,
 	Workspace,
+	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { sessionFor } from "../sessions.ts";
 import { ConversationStore, type Row } from "../store.ts";
-import { automations, eventually, startWorld, type World } from "./world.ts";
+import { automations, chooseModel, eventually, piOf, startWorld, type World } from "./world.ts";
 
 let world: World;
 afterEach(() => world.close());
 
-const start = (conversation: string, text = "Fix the footer") => ({
+const start = (conversation: string, text = "Fix the footer", project = "Hexrepo") => ({
 	ask: "start",
 	conversation,
 	folder: join(world.folder, conversation),
 	text,
 	title: "Footer",
+	project,
 });
 const send = (text: string) => ({ ask: "send", conversation: "c1", text });
 const answers = () => world.ask({ ask: "last_message", conversation: "c1" });
@@ -156,7 +161,8 @@ it("treats an archived session as gone", async () => {
 	await world.ended("c1");
 	const { session } = await stored();
 	const things = await thingsStore(world.server.host, context);
-	await things.setArchived({ workspace: session, parent: things.pi, archived: true }, context);
+	const { id: parent } = await projectOf("c1");
+	await things.setArchived({ workspace: session, parent, archived: true }, context);
 
 	assert.deepEqual(await world.ask({ ask: "status", conversation: "c1" }), { ok: null });
 	assert.deepEqual(await answers(), { error: "not_found" });
@@ -173,6 +179,98 @@ it("checks on a waiting task without starting its worker", async () => {
 
 	assert.deepEqual(await world.ask({ ask: "status", conversation: "c1" }), { ok: "finished" });
 	assert.equal(await isRunning(), false);
+});
+
+/** A project as the owner makes one, below Pi unless `workspace` is another. */
+async function makeProject(name: string, workspace?: WorkspaceId): Promise<WorkspaceId> {
+	return world.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const input = { folder: world.folder };
+		const place = { workspace: workspace ?? (await piOf(ctx)), name, by: { kind: "manual" }, input } as const;
+		return (await makeWorkspace(things, Project, place, ctx)).workspace;
+	});
+}
+
+/** The project that holds a task's session. */
+async function projectOf(conversation: string) {
+	return world.root(async (ctx) => {
+		const workspace = (await sessionFor(conversation, ctx))!;
+		const { parent } = await until((await ctx.get(Workspace, { workspace })).info, () => true, ctx);
+		const place = await ctx.get(Workspace, { workspace: parent! });
+		const { name, kind, parent: above } = await until(place.info, () => true, ctx);
+		return { id: parent!, name, kind, isBelowPi: above === (await piOf(ctx)) };
+	});
+}
+
+it("makes a task's project once, below Pi", async () => {
+	world = await startWorld(["One", "Two", "Three"]);
+	await world.ask(start("c1", "Go", "aipet"));
+	const first = await projectOf("c1");
+	assert.deepEqual(first, { id: first.id, name: "aipet", kind: Project.name, isBelowPi: true });
+	await world.ended("c1");
+	assert.deepEqual(await answers(), { ok: "One" });
+
+	await world.ask(start("c2", "Go", "AIPET"));
+	await world.ask(start("c3", "Go", "llm_trainer"));
+
+	assert.equal((await projectOf("c2")).id, first.id);
+	assert.equal((await projectOf("c3")).name, "llm_trainer");
+});
+
+it("finds a project by the same rules as the board", async () => {
+	world = await startWorld(["One", "Two"]);
+	const spaced = await makeProject("My  Tools");
+	const sharp = await makeProject("Straße");
+
+	await world.ask(start("c1", "Go", "my tools"));
+	await world.ask(start("c2", "Go", "STRASSE"));
+
+	assert.equal((await projectOf("c1")).id, spaced);
+	assert.equal((await projectOf("c2")).id, sharp);
+});
+
+/** What a new task in Hexrepo ends with. */
+async function endOf(conversation: string) {
+	assert.deepEqual(await world.ask(start(conversation)), { ok: null });
+	return [await world.ended(conversation), await world.ask({ ask: "last_message", conversation })];
+}
+
+it("starts tasks once a default model is chosen, in a project from before that", async () => {
+	world = await startWorld();
+	assert.deepEqual((await endOf("c1"))[0], { ok: "error" });
+
+	await chooseModel(world, ["Done"]);
+
+	assert.deepEqual(await endOf("c2"), [{ ok: "finished" }, { ok: "Done" }]);
+});
+
+it("uses the project's own model, or the default once that is gone", async () => {
+	world = await startWorld();
+	const old = await chooseModel(world, ["Old"], "Old");
+	assert.deepEqual(await endOf("c1"), [{ ok: "finished" }, { ok: "Old" }]);
+	await chooseModel(world, ["New"], "New");
+	assert.deepEqual(await endOf("c2"), [{ ok: "finished" }, { ok: "Old" }]);
+
+	const things = await thingsStore(world.server.host, context);
+	await things.remove({ workspace: things.pi, thing: old }, context);
+
+	assert.deepEqual(await endOf("c3"), [{ ok: "finished" }, { ok: "New" }]);
+});
+
+it("uses the owner's project, but no nested or archived one", async () => {
+	world = await startWorld(["One", "Two"]);
+	const mine = await makeProject("Hexrepo");
+	const nested = await makeProject("aipet", mine);
+	const archived = await makeProject("aipet");
+	const things = await thingsStore(world.server.host, context);
+	await things.setArchived({ workspace: archived, parent: things.pi, archived: true }, context);
+
+	await world.ask(start("c1"));
+	await world.ask(start("c2", "Go", "aipet"));
+
+	assert.equal((await projectOf("c1")).id, mine);
+	const made = await projectOf("c2");
+	assert.ok(made.isBelowPi && ![nested, archived].includes(made.id));
 });
 
 it("refuses a question it can't read", async () => {

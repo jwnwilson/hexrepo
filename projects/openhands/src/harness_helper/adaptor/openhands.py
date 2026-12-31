@@ -45,7 +45,9 @@ class OpenHandsAgent:
             return None
         return str(session["execution_status"])
 
-    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
+    def start(
+        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+    ) -> None:
         # It takes no title here. The rules rename it in their next pass
         body = {
             "conversation_id": conversation_id,

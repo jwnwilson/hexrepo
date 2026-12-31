@@ -35,6 +35,9 @@ class FakeGitHub:
     def checks(self, pull: PullRequest) -> Checks:
         raise AssertionError("Only the tasks' job looks at the checks")
 
+    def mark_ready(self, pull: PullRequest) -> None:
+        raise AssertionError("Only the tasks' job does this")
+
     def merge(self, pull: PullRequest) -> None:
         raise AssertionError("Only the tasks' job merges")
 

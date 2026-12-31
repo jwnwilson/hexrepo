@@ -38,11 +38,13 @@ configMapGenerator:
   - name: helper-domain
     files:
       - ../../../src/harness_helper/domain/__init__.py
+      - ../../../src/harness_helper/domain/approval_desk.py
       - ../../../src/harness_helper/domain/approvals.py
       - ../../../src/harness_helper/domain/errors.py
       - ../../../src/harness_helper/domain/interfaces.py
       - ../../../src/harness_helper/domain/merging.py
       - ../../../src/harness_helper/domain/models.py
+      - ../../../src/harness_helper/domain/projects.py
       - ../../../src/harness_helper/domain/prompts.py
       - ../../../src/harness_helper/domain/pulls.py
       - ../../../src/harness_helper/domain/rules.py
@@ -53,6 +55,7 @@ configMapGenerator:
   - name: helper-adaptor
     files:
       - ../../../src/harness_helper/adaptor/__init__.py
+      - ../../../src/harness_helper/adaptor/approval_desk.py
       - ../../../src/harness_helper/adaptor/files.py
       - ../../../src/harness_helper/adaptor/github.py
       - ../../../src/harness_helper/adaptor/github_approver.py
@@ -66,6 +69,7 @@ configMapGenerator:
   - name: helper-interactor
     files:
       - ../../../src/harness_helper/interactor/__init__.py
+      - ../../../src/harness_helper/interactor/approval_server.py
       - ../../../src/harness_helper/interactor/approver_setup.py
       - ../../../src/harness_helper/interactor/board_api.py
       - ../../../src/harness_helper/interactor/board_server.py

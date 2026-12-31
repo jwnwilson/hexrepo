@@ -55,7 +55,7 @@ check_blocked() { # name, address:port
 }
 others_cannot_reach_openhands() {
   ../raspberry_kube/scripts/check-ingress-access.sh "login.$NAMESPACE:4180" \
-    "canvas.$NAMESPACE:8000" "sandbox.$NAMESPACE:8101" "board.$NAMESPACE:8010"
+    "canvas.$NAMESPACE:8000" "sandbox.$NAMESPACE:8101" "board.$NAMESPACE:8010" "board.$NAMESPACE:8011"
 }
 
 pod_address=$(kubectl get pod canvas-0 -n "$NAMESPACE" -o jsonpath='{.status.podIP}')
@@ -114,11 +114,18 @@ check_blocked "the control plane's kubelet" "$kubernetes_api:10250"
 
 # Running first, or "cannot reach" would prove nothing
 check "task board is running" kubectl rollout status -n "$NAMESPACE" deployment/board --timeout=10s
-check "task board can read its Notion settings" kubectl exec -n "$NAMESPACE" deploy/board -- \
+check "task board can read its Notion settings" kubectl exec -n "$NAMESPACE" deploy/board -c board -- \
   sh -c "! test -e /etc/notion/NOTION_TOKEN || test -r /etc/notion/NOTION_TOKEN"
-check "task board can save the chosen view" kubectl exec -n "$NAMESPACE" deploy/board -- test -w /var/lib/notion-view
+check "task board can save the chosen view" kubectl exec -n "$NAMESPACE" deploy/board -c board -- test -w /var/lib/notion-view
 board_address=$(kubectl get service board -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
 check_blocked "the task board" "$board_address:8010"
+check "approval service answers" kubectl exec -n "$NAMESPACE" deploy/board -c board -- \
+  curl -fsS -m 10 http://127.0.0.1:8011/approvals/health
+check "approval service can read its key, if it has one" kubectl exec -n "$NAMESPACE" deploy/board -c approver -- \
+  sh -c "! test -e /etc/approver/key/approver-app.pem || test -r /etc/approver/key/approver-app.pem"
+check "task board cannot see that key" kubectl exec -n "$NAMESPACE" deploy/board -c board -- \
+  sh -c "! test -e /etc/approver"
+check_blocked "the approval service" "$board_address:8011"
 
 check "harness helper can read the key that approves, if it has one" in_pod harness-helper \
   "! test -e /etc/approver/key/approver-app.pem || test -r /etc/approver/key/approver-app.pem"

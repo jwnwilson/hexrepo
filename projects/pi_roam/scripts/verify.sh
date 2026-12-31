@@ -83,6 +83,16 @@ check "Pi Roam accepts its public name" answers "$ui_host" 200
 check "Pi Roam refuses other names" answers other.example 403
 check "the ingress only reaches the login" ingress_only_reaches_the_login
 check "OpenHands cannot reach Pi Roam" openhands_cannot_reach_it
+# OpenHands is deployed separately, and may still have the version without it
+if [[ $(kubectl get service board -n openhands -o jsonpath='{.spec.ports[*].port}') == *8011* ]]; then
+  check "the Approve button reaches the service that approves" in_pod roam \
+    "curl -fsS -m 10 http://board.openhands:8011/approvals/health"
+else
+  echo "skip  the Approve button: OpenHands has no approval service yet. Run this again after its deploy"
+fi
+check "nothing else there answers" in_pod roam \
+  "! curl -s -m 5 http://board.openhands:8010/board-api/health"
+check "agent cannot see the key that approves" in_pod roam "! test -e /etc/approver"
 
 check "agent has a GitHub token" in_pod roam "test -s /run/harness/github-token"
 check "agent has the Claude key" in_pod roam "test -s /etc/roam-key/ANTHROPIC_API_KEY"

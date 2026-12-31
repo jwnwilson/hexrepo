@@ -289,6 +289,101 @@ async function openArchive(root, { ask: ask2, address: address2, navigate }, res
   list.replaceChildren(...cards.length > 0 ? cards.map(drawRow) : [quiet("No archived tasks.")]);
 }
 
+// src/ask.js
+function askFor(root, { title, explanation, label, placeholder = "", action, value, type = "url" }, save) {
+  const leave = () => closeDialog(dialog);
+  const field = element("input", { type, value: value ?? "", placeholder });
+  const trouble = element("div");
+  const use = button(action, () => {
+  }, "primary");
+  use.type = "submit";
+  const form = element(
+    "form",
+    { noValidate: true },
+    element("p", { textContent: explanation }),
+    labelled(label, field),
+    trouble,
+    element("div", { className: "actions" }, button("Cancel", leave), use)
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    use.disabled = true;
+    const answer = await save(field.value.trim());
+    use.disabled = false;
+    if ("ok" in answer) leave();
+    else trouble.replaceChildren(...drawTrouble(answer));
+  });
+  const heading = element("header", {}, element("h2", { textContent: title }), iconButton("Close", "close", leave));
+  const dialog = openDialog(root, title, "small", leave, heading, form);
+  field.select();
+}
+
+// src/projects.js
+var KEY = "task-board.project";
+var ALL = "";
+var WORDS = {
+  title: "Change the default project",
+  explanation: "Tasks without a project in Notion start in this one. If Pi Roam has no project with this name, it is created with the next task. Sessions that exist already stay where they are.",
+  label: "Name of the project",
+  action: "Save",
+  type: "text"
+};
+var isSame = (one, other) => one.toLowerCase() === other.toLowerCase();
+function remembered() {
+  try {
+    return document.defaultView.localStorage.getItem(KEY) ?? ALL;
+  } catch {
+    return ALL;
+  }
+}
+function remember(name) {
+  try {
+    document.defaultView.localStorage.setItem(KEY, name);
+  } catch {
+  }
+}
+function projectBar(root, choose, save) {
+  let projects = null;
+  let picked = remembered();
+  const filter = element("select");
+  filter.addEventListener("change", () => {
+    picked = filter.value;
+    remember(picked);
+    choose();
+  });
+  const current = element("span");
+  const change = button("Change", () => askFor(root, { ...WORDS, value: projects.default }, save));
+  change.setAttribute("aria-label", "Change default project");
+  const field = labelled("Project", filter);
+  const node = element("div", { className: "projects", hidden: true }, field, element("div", {}, current, change));
+  const drawOptions = drawer(
+    filter,
+    (names) => [["All projects", ALL], ...names.map((name) => [name, name])].map(
+      ([textContent, value]) => element("option", { textContent, value })
+    )
+  );
+  const drawDefault = drawer(current, (name) => [quiet("Default project: "), name]);
+  return {
+    node,
+    draw(next) {
+      projects = next;
+      node.hidden = !projects;
+      if (!projects) return;
+      const spelled = projects.names.find((name) => isSame(name, picked));
+      const isMissing = picked !== ALL && spelled === void 0;
+      drawOptions(isMissing ? [...projects.names, picked] : projects.names);
+      filter.value = spelled ?? picked;
+      drawDefault(projects.default);
+    },
+    isFiltering: () => projects !== null && picked !== ALL,
+    /** The columns with only the picked project's cards. */
+    filtered(columns) {
+      if (!this.isFiltering()) return columns;
+      return columns.map((column) => ({ ...column, cards: column.cards.filter(({ project }) => isSame(project, picked)) }));
+    }
+  };
+}
+
 // src/tabs.js
 function firstOf(columns) {
   const withCards = columns.filter(({ cards }) => cards.length > 0);
@@ -331,44 +426,15 @@ function columnTabs(memory, choose, receive) {
   };
 }
 
-// src/link.js
-function askForLink(root, { title, explanation, label, placeholder, action, value }, save) {
-  const leave = () => closeDialog(dialog);
-  const link = element("input", { type: "url", value: value ?? "", placeholder });
-  const trouble = element("div");
-  const use = button(action, () => {
-  }, "primary");
-  use.type = "submit";
-  const form = element(
-    "form",
-    { noValidate: true },
-    element("p", { textContent: explanation }),
-    labelled(label, link),
-    trouble,
-    element("div", { className: "actions" }, button("Cancel", leave), use)
-  );
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    use.disabled = true;
-    const answer = await save(link.value.trim());
-    use.disabled = false;
-    if ("ok" in answer) leave();
-    else trouble.replaceChildren(...drawTrouble(answer));
-  });
-  const heading = element("header", {}, element("h2", { textContent: title }), iconButton("Close", "close", leave));
-  const dialog = openDialog(root, title, "small", leave, heading, form);
-  link.select();
-}
-
 // src/view.js
-var WORDS = {
+var WORDS2 = {
   title: "Change the Notion view",
   explanation: "The board shows the tasks in this view, and agents on this server only take tasks from it. If another tool also takes tasks, its view must not share any with this one. In Notion, open the view and copy its address.",
   label: "Link to a Notion view",
   placeholder: "https://www.notion.so/…?v=…",
   action: "Use this view"
 };
-var changeView = (root, view, save) => askForLink(root, { ...WORDS, value: view?.url }, save);
+var changeView = (root, view, save) => askFor(root, { ...WORDS2, value: view?.url }, save);
 
 // src/board.js
 var UNSAVED = "This task has unsaved changes. Open it and save them first.";
@@ -387,11 +453,17 @@ function openBoard(root, memory, app) {
   const showTrouble = drawer(trouble, drawTrouble);
   const columns = element("div", { className: "columns" });
   jump.hidden = true;
-  const saveView = async (link) => {
-    const answer = await fresh.change(() => ask2({ do: "view", link }));
+  const saveAnd = async (request) => {
+    const answer = await fresh.change(() => ask2(request));
     if ("ok" in answer) await fresh.refresh();
     return answer;
   };
+  const saveView = (link) => saveAnd({ do: "view", link });
+  const projects = projectBar(
+    root,
+    () => fresh.draw(),
+    (name) => saveAnd({ do: "project", name })
+  );
   const drawSource = drawer(source, (view) => {
     const name = view && `Notion view: ${view.name}`;
     return [
@@ -429,7 +501,7 @@ function openBoard(root, memory, app) {
   };
   const tools = element("div", { className: "tools" }, source, archived);
   const heading = element("h1", { textContent: "Agent tasks" });
-  root.append(element("header", { className: "top" }, heading, state, jump, tools), trouble);
+  root.append(element("header", { className: "top" }, heading, state, jump, tools), projects.node, trouble);
   const notice = drawNotice(root, memory, undo);
   const move = async (card, { title, drop: drop2 }) => {
     refusal = null;
@@ -499,15 +571,17 @@ function openBoard(root, memory, app) {
         state.textContent = now ? "" : "Loading tasks…";
         return;
       }
-      state.textContent = stateOf(list);
-      const count = list.columns.filter(({ title }) => toneOf(title) === YOURS).flatMap(({ cards }) => cards).length;
+      projects.draw(list.projects ?? null);
+      const inProject = projects.filtered(list.columns);
+      state.textContent = stateOf(list, inProject);
+      const count = inProject.filter(({ title }) => toneOf(title) === YOURS).flatMap(({ cards }) => cards).length;
       jump.hidden = count === 0;
       jump.textContent = count === 1 ? "1 task needs you" : `${count} tasks need you`;
       drawSource(list.view ?? null);
       if (dragged) return;
       const focused = document.activeElement?.dataset.card;
       const unsaved = list.columns.flatMap(({ cards }) => cards.map(({ id }) => id)).filter(isUnsaved);
-      const drawn = columnsNow(list.columns, moving);
+      const drawn = columnsNow(inProject, moving);
       drawColumns(drawn, tabs.draw(drawn, at2 !== null), unsaved);
       if (focused) focusCard(focused);
     },
@@ -528,8 +602,10 @@ function openBoard(root, memory, app) {
   };
   return { stop, refresh: fresh.refresh, focusCard, archived: leave, restored };
 }
-function stateOf({ notice, columns }) {
-  if (columns.every(({ cards }) => cards.length === 0)) return `${notice} No tasks yet. Add one in Notion.`.trim();
+var isEmpty = (columns) => columns.every(({ cards }) => cards.length === 0);
+function stateOf({ notice, columns }, inProject) {
+  if (isEmpty(columns)) return `${notice} No tasks yet. Add one in Notion.`.trim();
+  if (isEmpty(inProject)) return `${notice} No tasks in this project.`.trim();
   return notice || "Agents are taking tasks";
 }
 var without = (columns, id) => columns.map((column) => ({ ...column, cards: column.cards.filter((card) => card.id !== id) }));
@@ -607,30 +683,34 @@ function isOutdated({ base, title, text }, task) {
 }
 
 // src/approve.js
+var CHANGED = "The code changed while this task was open. Look at the pull request again.";
 function approveOf({ kept, send }) {
   let task = null;
+  let seen = null;
   const hint = element("p");
-  const post = () => {
-    const after = task.messages.at(-1)?.id ?? null;
-    send({ do: "approve", version: task.version, after }, (draft) => draft);
-  };
-  const approve = button("Approve", post, "primary");
-  const bar = element("div", { className: "bar approve" }, hint, approve);
-  return {
-    bar,
-    draw(next) {
-      task = next;
-      const { isOpen, hint: words } = task.approve ?? { isOpen: false, hint: "" };
-      bar.hidden = words === "" || changesOf(kept.draft, task) !== null;
-      hint.textContent = words;
-      approve.hidden = !isOpen;
-      approve.disabled = !isOpen || kept.isBusy;
-    }
-  };
+  const approve = button("Approve", () => send({ do: "approve", commit: seen }, (draft) => draft), "primary");
+  const look = button("I looked again", () => {
+    seen = task.approve.commit;
+    draw2(task);
+  });
+  const bar = element("div", { className: "bar approve" }, hint, look, approve);
+  function draw2(now) {
+    task = now;
+    const offer = task.approve ?? { isOpen: false, hint: "" };
+    const isOpen = offer.isOpen && Boolean(offer.commit);
+    if (isOpen) seen ??= offer.commit;
+    const isNewer = isOpen && offer.commit !== seen;
+    bar.hidden = offer.hint === "" || changesOf(kept.draft, task) !== null;
+    hint.textContent = isNewer ? CHANGED : offer.hint;
+    look.hidden = !isNewer;
+    approve.hidden = !isOpen || isNewer;
+    for (const each of [look, approve]) each.disabled = each.hidden || kept.isBusy;
+  }
+  return { bar, draw: draw2 };
 }
 
 // src/facts.js
-var WORDS2 = {
+var WORDS3 = {
   explanation: "Approving this task approves this pull request, which is then merged. Agents also continue on it. It must be in the repository they work in. To remove it, clear the link.",
   label: "Link to a pull request",
   placeholder: "https://github.com/…/pull/…",
@@ -640,7 +720,7 @@ function factsOf(root, saveLink) {
   let link = null;
   const links = element("div", { className: "links" });
   const columns = element("dl");
-  const change = button("", () => askForLink(root, { ...WORDS2, title: change.textContent, value: link }, saveLink), "change-link");
+  const change = button("", () => askFor(root, { ...WORDS3, title: change.textContent, value: link }, saveLink), "change-link");
   const drawLinks = drawer(links, linksOf);
   const drawColumns = drawer(columns, columnsOf);
   const node = element("aside", { attributes: { "aria-label": "Details" } }, element("div", {}, links, change), columns);
@@ -2946,8 +3026,8 @@ function partsOf(source, names) {
   const parts = [];
   for (let found = next.exec(source); found; found = next.exec(source)) {
     const from = next.lastIndex;
-    const isEmpty = found[2].endsWith("/");
-    const end = isEmpty ? { from, to: from } : endOf(source, from, found[1]) ?? { from: source.length, to: source.length };
+    const isEmpty2 = found[2].endsWith("/");
+    const end = isEmpty2 ? { from, to: from } : endOf(source, from, found[1]) ?? { from: source.length, to: source.length };
     parts.push(source.slice(from, end.from));
     next.lastIndex = end.to;
   }
@@ -3131,8 +3211,8 @@ function replyOf({ kept, setDraft, send }) {
   const submit = button("Send", post, "primary");
   box.addEventListener("input", () => {
     const { reply = "", after } = kept.draft;
-    const isSame = box.value.trim() === reply.trim();
-    setDraft({ ...withoutReply(kept.draft), reply: box.value, ...isSame && { after } });
+    const isSame2 = box.value.trim() === reply.trim();
+    setDraft({ ...withoutReply(kept.draft), reply: box.value, ...isSame2 && { after } });
   });
   box.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !submit.disabled) post();
@@ -3547,7 +3627,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board :is(p, div, dl):empty { display: none; }
 .task-board a { color: var(--strong); text-underline-offset: 3px; text-decoration: underline; text-decoration-color: var(--edge); }
 .task-board a:hover { text-decoration-color: currentColor; }
-.task-board :is(a, input, textarea, button, summary, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
+.task-board :is(a, input, select, textarea, button, summary, pre, .wide):focus-visible { outline: 2px solid var(--oh-focus, #fff); outline-offset: 2px; }
 .task-board .quiet { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
 .task-board .trouble { padding: 0.75rem 1rem; border-radius: 8px; background: color-mix(in srgb, var(--oh-danger, #e76a5e) 16%, transparent); overflow-wrap: anywhere; }
 
@@ -3588,6 +3668,10 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board .tools { margin-left: auto; }
 .task-board .source a { margin-right: 0.25rem; }
 .task-board .tools button { min-height: 2rem; padding-block: 0.125rem; }
+.task-board .projects { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; margin: -0.5rem 0 1.25rem; }
+.task-board .projects > div { display: flex; align-items: center; gap: 0.5rem; }
+.task-board .projects button { min-height: 2rem; padding-block: 0.125rem; }
+.task-board select { max-width: 16rem; min-height: 2rem; padding: 0.125rem 0.5rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--ground); color: var(--strong); font: inherit; }
 .task-board > div > .trouble { margin-bottom: 1.25rem; }
 .task-board .columns { display: grid; grid-auto-columns: minmax(10.5rem, 1fr); grid-auto-flow: column; align-items: start; gap: 0.75rem; margin-inline: -1.25rem; padding: 0.125rem 1.25rem 1rem; overflow-x: auto; scroll-padding-inline: 1.25rem; scroll-snap-type: x proximity; }
 .task-board .columns section { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.5rem; min-height: 9rem; padding: 0.625rem; border-radius: 12px; background: color-mix(in srgb, var(--raised) 45%, transparent); scroll-snap-align: start; }
@@ -3699,12 +3783,12 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
   .task-board dialog.task > header [title*="ull screen"] { display: none; }
   .task-board dialog > header, .task-board .bar { padding-left: 1rem; padding-right: 0.75rem; }
   .task-board :is(.main, .heading-row, aside) { padding-inline: 1rem; }
-  .task-board :is(input, textarea:not(.title)) { font-size: 1rem; }
+  .task-board :is(input, select, textarea:not(.title)) { font-size: 1rem; }
 }
 
 /* A finger needs more room than a mouse */
 @media (pointer: coarse) {
-  .task-board :is(button, .tools button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
+  .task-board :is(button, select, .tools button, .projects button, .row button, .jump, .bar.reply button, .bar.reply textarea) { min-height: 2.75rem; }
   .task-board :is(input:not([type="checkbox"]), textarea.title) { min-height: 2.75rem; }
   .task-board button.icon { width: 2.75rem; }
   .task-board :is(aside .links, .source, .archive li) a { padding-block: 0.75rem; }
@@ -3717,7 +3801,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
   .task-board .jump { display: none; }
   .task-board .top { gap: 0 0.75rem; margin-bottom: 0.5rem; }
   .task-board .tools { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
-  .task-board .tools button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
+  .task-board :is(.tools, .projects) button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
   .task-board .tools > button { margin-right: -0.625rem; }
   .task-board .source { flex: 1; flex-wrap: nowrap; gap: 0; min-width: 0; }
   .task-board .source :is(a, .quiet) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

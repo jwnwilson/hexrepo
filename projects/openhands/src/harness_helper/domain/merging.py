@@ -28,8 +28,10 @@ class Merger:
             return self._block(task, prompts.CLOSED_BY_HAND)
         if not pull.is_for_main:
             return self._block(task, prompts.WRONG_BRANCH)
-        if pull.is_draft or not self.pull_requests.is_approved(pull):
+        if not self.pull_requests.is_approved(pull):
             return Status.IN_REVIEW
+        if pull.is_draft:
+            return self._mark_ready(task, pull)
         match self.pull_requests.checks(pull):
             case Checks.RUNNING:
                 return Status.IN_REVIEW
@@ -37,6 +39,16 @@ class Merger:
                 return self._block(task, prompts.CHECK_FAILED)
             case Checks.PASSED:
                 return self._merge(task, pull)
+
+    def _mark_ready(self, task: Task, pull: PullRequest) -> Status:
+        """The owner approved a draft as it is. Merged in a later pass, because this
+        can start more checks."""
+        try:
+            self.pull_requests.mark_ready(pull)
+        except Refused as error:
+            logger.warning("%s stays a draft. %s", pull.url, error)
+            return self._block(task, prompts.STILL_A_DRAFT)
+        return Status.IN_REVIEW
 
     def _merge(self, task: Task, pull: PullRequest) -> Status:
         try:

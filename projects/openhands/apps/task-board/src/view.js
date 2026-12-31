@@ -1,6 +1,6 @@
 // Which Notion view the board shows, and changing it.
 
-import { askForLink } from "./link.js";
+import { askFor } from "./ask.js";
 
 const WORDS = {
   title: "Change the Notion view",
@@ -12,4 +12,4 @@ const WORDS = {
 };
 
 /** `save` resolves to what the server answered. */
-export const changeView = (root, view, save) => askForLink(root, { ...WORDS, value: view?.url }, save);
+export const changeView = (root, view, save) => askFor(root, { ...WORDS, value: view?.url }, save);

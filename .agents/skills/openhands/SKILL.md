@@ -29,6 +29,7 @@ On the cluster, all in the `openhands` namespace:
 ```
 Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0 (OpenHands) -> Claude Code
                                                                       -> board (/board-api/) -> Notion
+                                                    Pi Roam's board, and that board -> approver -> GitHub
 ```
 
 | Container in `canvas-0` | Purpose |
@@ -40,7 +41,7 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
 | `harness-helper` | Does [each job](#add-logic-to-the-harness-helper) every 30 seconds. Holds the Notion token and the key that records approvals |
 
-The harness helper records an "approve" comment on tasks In Review, for Pi Roam's too, on GitHub with a second GitHub App. The agents never get that comment. Any other comment goes to the agent. It keeps its records in folders called `notion-station`, its old name. Don't rename them: they hold the on switch.
+The **Approve** button of both boards asks the container `approver`, beside the board, which approves on GitHub at once with a second GitHub App (`domain/approval_desk.py`). The harness helper does the same for an "approve" comment on tasks In Review, for Pi Roam's too. The agents never get that comment. Any other comment goes to the agent. It keeps its records in folders called `notion-station`, its old name. Don't rename them: they hold the on switch.
 
 ## Keep these protections
 
@@ -56,7 +57,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - OpenHands' page holds that key, so only the login may load it. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
 - Images are pinned by version and digest.
 - The agent has no rights on GitHub to approve or merge its own pull requests. The harness helper merges one only after an approval of that exact commit, on GitHub, on a task board or by commenting "approve" on the task in Notion.
-- Only the `harness-helper` container gets the key that records those comments on GitHub (`approver-key`). It trusts comments from the owner's Notion user, and those that a task board signed with the owner's name. An agent can fake the second kind. The owner accepted that on 2026-12-31, so don't loosen it further, and never write such a comment yourself. It runs plain code: never let an agent or a model decide an approval.
+- Only the containers `harness-helper` and `approver` get the key that approves on GitHub (`approver-key`). The first trusts comments from the owner's Notion user, and those that a task board signed with the owner's name. The second trusts the two boards, so only they can reach it: OpenHands' agents can't, but Pi Roam's share a pod with its board and can. So an agent can fake an approval. The owner accepted that on 2026-12-31, so don't loosen it further, and never write such a comment or ask `approver` yourself. Both run plain code: never let an agent or a model decide an approval.
 
 `tests/test_k3s_manifests.py` checks most of these. If one fails, fix the manifest, not the test.
 
@@ -68,6 +69,8 @@ Anything that should happen by itself around the agents goes in `src/harness_hel
 2. If it talks to something new, add a module in `adaptor`.
 3. Add one entry to `jobs` in `interactor/openhands.py`. Each pass is a new process, so keep what it must remember with an adaptor in `files.py`. A job must be safe to run again after it failed halfway.
 4. Add each new file to `infra/k3s/app/kustomization.yaml`. A test names the ones you forget.
+
+A task gets the link to its agent's pull request from the helper, as soon as there is one on the task's branch, drafts included. Keep that in code: agents forget, and OpenHands' agents can't write to Notion.
 
 Pi Roam has no job loop of its own: `interactor/pi_roam.py` only runs its tasks, because its agent can read everything in its pod. Jobs with a secret belong in OpenHands' helper.
 
@@ -104,6 +107,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
 | **Branch from here** says that forking is off | OpenHands was upgraded. See "Fork a conversation" in the README |
+| The **Approve** button is missing | The board says why. `kubectl logs -n openhands deploy/board -c approver` has the rest |
 | "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands canvas-0 -c harness-helper`. It must be the last comment, only that word, on a task In Review |
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
