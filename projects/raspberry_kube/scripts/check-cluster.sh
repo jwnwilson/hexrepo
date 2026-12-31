@@ -93,7 +93,7 @@ if address=$(./scripts/tunnel-address.sh); then
       sed 's/.*host: //; s/"//g' | sort)
   for site in $sites; do
     # Asked elsewhere, because /etc/hosts and the home network can answer differently
-    found=$(dig +short @1.1.1.1 "$site" A | tail -1) || found=""
+    found=$(dig +short @1.1.1.1 "$site" A | grep -E '^[0-9.]+$' | sort -u) || found=""
     # Through the tunnel, whatever DNS says. curl fails for a bad certificate too
     status=$(curl -s -o /dev/null -m 20 --resolve "$site:443:$address" -w '%{http_code}' "https://$site/") ||
       status="nothing usable, or has a bad certificate"

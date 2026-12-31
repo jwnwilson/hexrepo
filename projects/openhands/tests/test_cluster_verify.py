@@ -46,6 +46,7 @@ echo 403
 """
 DIG = """#!/bin/bash
 [[ -n ${MOVED:-} && "$*" == *"$MOVED"* ]] && { echo 203.0.113.99; exit; }
+[[ -n ${EXTRA:-} && "$*" == *"$EXTRA"* ]] && echo 203.0.113.99
 [[ -n ${NO_DNS:-} && "$*" == *"$NO_DNS"* ]] && exit 9
 echo 203.0.113.7
 """
@@ -219,6 +220,7 @@ def test_finds_what_is_wrong_in_the_cluster(
         {"BROKEN": "roam.", "ANSWER": "000", "CODE": "60"},
         {"BROKEN": "roam.", "ANSWER": "200", "CODE": "28"},
         {"MOVED": "roam."},
+        {"EXTRA": "roam."},
         {"NO_DNS": "roam."},
     ],
     ids=[
@@ -226,6 +228,7 @@ def test_finds_what_is_wrong_in_the_cluster(
         "bad certificate",
         "stops halfway",
         "DNS points elsewhere",
+        "DNS also points elsewhere",
         "DNS doesn't answer",
     ],
 )
