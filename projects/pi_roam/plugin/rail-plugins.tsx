@@ -29,8 +29,11 @@ function PluginsSection({ root, model }: RailProps) {
 	const { t } = useMessages(messages);
 	const board = useBoardRow({ root, model });
 	const Automations = model.sections.find(({ part }) => part === AUTOMATIONS)?.component;
+	// Not in the folds of a project, which offer to disable the board there or enable it again
 	const moved = [
-		...(board ? [`[data-coding-places] [data-coding-item="${CSS.escape(board.thing)}"]`] : []),
+		...(board
+			? [`[data-coding-places] [data-coding-item="${CSS.escape(board.thing)}"]:not([data-coding-folded])`]
+			: []),
 		...(Automations ? [`[data-coding-section="${AUTOMATIONS}"]`] : []),
 	];
 	useStyles(moved.map((entry) => `${entry} { display: none; }`).join(""));

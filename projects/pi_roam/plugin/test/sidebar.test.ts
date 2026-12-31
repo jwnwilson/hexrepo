@@ -4,11 +4,14 @@ import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type KindName, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, openPage, owner, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type KindName, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import { DESKTOP, openPage, owner, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { tasksPlugin } from "../plugin.ts";
 import { sessionFor } from "../sessions.ts";
 import { LIST, TASK } from "./stand-in.ts";
-import { automations, eventually, installed, worldOn } from "./world.ts";
+import { automations, boardIn, eventually, installed, worldOn } from "./world.ts";
 
 const ENTRY = '[data-coding-rail] a[href*="/t/"]';
 const AUTOMATIONS = "[data-automation-section]";
@@ -100,6 +103,32 @@ it("lists the plugins together above the sessions, with a line between them", as
 			);
 		});
 		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("still lists the board where a project has it disabled, to enable it again", async () => {
+	const page = await openPage({ plugins: [await installed()], as: owner, viewport: DESKTOP }, context);
+	const { browser, server } = page;
+	try {
+		const { host } = server;
+		const things = await thingsStore(host, context);
+		const machine = await host.root(async (ctx) => {
+			const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name });
+			return until(thing, (id) => id !== "", ctx);
+		}, context);
+		const input = { machine, folder: await mkdtemp(join(tmpdir(), "shop-")) };
+		const by = { kind: "plugin", plugin: tasksPlugin.name } as const;
+		const kind = "pi.coding.project" as KindName;
+		const shop = await things.makeWorkspace({ kind, workspace: things.pi, name: "Shop", input, by }, context);
+		const board = await host.root(boardIn, context);
+		await things.setSwitch({ workspace: shop, item: { kind: "thing", thing: board }, shown: false }, context);
+
+		await page.open(`/w/${things.pi}/${shop}?app=pi.coding.app`);
+		await browser.click("[data-coding-things-switch]");
+		await browser.click(`[data-coding-level="${shop}"] [data-coding-things-fold="hidden"]`);
+		await browser.wait(`document.querySelector('[data-coding-folded="hidden"]')?.checkVisibility()`);
 	} finally {
 		await page.close(context);
 	}
