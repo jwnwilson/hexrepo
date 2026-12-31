@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from harness.claude_fork import TESTED_VERSION
+
 SCRIPT = Path(__file__).parents[1] / "scripts/check-canvas.sh"
 RELEASE = {
     "message box": '"data-testid":"interactive-chat-box"',
@@ -19,17 +21,23 @@ RELEASE = {
     "changed files": "get(`/api/git/changes`)",
     "file comparison": "get(`/api/git/diff`)",
 }
+DEFAULTS = f'{{"agentServer": "{TESTED_VERSION}"}}'
 NPM = """#!/bin/bash
 [[ "$*" == "pack --silent @openhands/agent-canvas@9.9.9" ]] || exit 1
 tar -czf release.tgz -C RELEASE package && echo release.tgz
 """
 
 
-def check(tmp_path: Path, code: list[str], *args: str) -> tuple[int, str]:
+def check(
+    tmp_path: Path, code: list[str], *args: str, defaults: str = DEFAULTS
+) -> tuple[int, str]:
     build = tmp_path / "package/build/assets"
     build.mkdir(parents=True)
     for number, line in enumerate(code):
         (build / f"{number}.js").write_text(line)
+    config = tmp_path / "package/config"
+    config.mkdir()
+    (config / "defaults.json").write_text(defaults)
     (tmp_path / "npm").write_text(NPM.replace("RELEASE", str(tmp_path)))
     (tmp_path / "npm").chmod(0o755)
     result = subprocess.run(
@@ -59,7 +67,7 @@ def test_names_what_a_release_is_missing(tmp_path: Path, missing: str) -> None:
 
     assert status == 1
     assert f"FAIL  {missing}" in output
-    assert output.count("ok    ") == len(code)
+    assert output.count("ok    ") == len(code) + 1  # And forking
 
 
 def test_needs_a_version(tmp_path: Path) -> None:
@@ -74,3 +82,12 @@ def test_reports_a_release_that_cannot_be_downloaded(tmp_path: Path) -> None:
 
     assert status == 1
     assert "Couldn't download 0.0.0" in output
+
+
+def test_reports_a_server_that_forking_was_not_tested_with(tmp_path: Path) -> None:
+    code = list(RELEASE.values())
+
+    status, output = check(tmp_path, code, "9.9.9", defaults='{"agentServer": "9"}')
+
+    assert status == 1
+    assert "FAIL  forking" in output

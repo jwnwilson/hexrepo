@@ -298,6 +298,20 @@ To turn the App off, use **Customize > Apps**. The next deploy turns it on again
 
 Before you move to a new version of OpenHands, run `make check-canvas VERSION=...`. It looks for the parts the App relies on, but can't tell whether everything looks right. After the update, check one conversation by hand: an image, a reply, the **Changes** and **Replies** tabs and a reload. Open **Agent tasks** too. If something is missing, the chat itself still works.
 
+## Fork a conversation
+
+Point at a message and choose **Branch from here** to try another way without losing the first one. The new conversation remembers everything up to that message, and both can carry on.
+
+- **From the agent's message,** the fork starts right after it. **From your own message,** it starts just before it, with your text ready to change.
+- **Files are shared, not copied.** Going back in the chat doesn't undo changes to files. The fork's agent is told to make its own git worktree before it changes any, but check when both are working.
+- **A fork of a Notion task isn't part of the task.** It doesn't write to Notion or count towards the daily limit.
+- **Cost:** forking is free. The fork's first message reads the whole history again, which uses your Claude plan.
+- **If it can't be done,** a message says why, and nothing is created. In the middle of a step, pick another message or wait.
+
+By itself, OpenHands leaves a fork on the original's Claude session, so each would see the other's messages. On the home cluster, `src/harness/claude_fork.py` gives the fork a session of its own. `infra/agent/canvas_ui_tool.py` loads it into OpenHands' server. The Hetzner server doesn't have this, so don't fork there.
+
+It works only with the server version it was tested with, and refuses to fork on any other. When `make check-canvas` says `FAIL  forking`, try these with the new version, then change `TESTED_VERSION`: fork from an early message, check that the fork doesn't know what came later, and use both conversations again after a restart.
+
 ## Task board
 
 **Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
