@@ -181,6 +181,15 @@ class Docker(http.server.BaseHTTPRequestHandler):
     do_HEAD = do_POST = do_GET
 socketserver.UnixStreamServer("/run/docker-agent/docker.sock", Docker).serve_forever()'
 
+# Where a job is at work, a restart must move nothing
+keeps_a_job() {
+  docker exec "$SANDBOX" sh -c 'echo mine > ~/at-work' &&
+    docker restart "$SANDBOX" > /dev/null && wait_for_ssh &&
+    over_ssh right 'grep -qx mine ~/at-work && test ! -e ~/.set-aside &&
+      /opt/sandbox/bin/clean --check'
+}
+report "keeps a job's files when it restarts" keeps_a_job
+
 # The files that a job leaves, some of which would run or instruct the next one
 comes_back_clean() {
   local restarts files day
@@ -194,7 +203,9 @@ comes_back_clean() {
     ln -s /opt/sandbox link && mkdir /tmp/job && echo too > /tmp/job/file &&
     { setsid nohup sleep 1000 > /dev/null 2>&1 & }' || return 1
   day=$(date -u +%F)
-  over_ssh right "/opt/sandbox/bin/clean check-1" || return 1
+  # Something can still leave a file between the answer and the restart
+  over_ssh right "/opt/sandbox/bin/clean check-1 && echo late > ~/work &&
+    ! /opt/sandbox/bin/clean --check" || return 1
   for _ in {1..30}; do
     restarts=$(docker inspect -f '{{.RestartCount}}' "$SANDBOX")
     ((restarts == 0)) || break
@@ -202,10 +213,11 @@ comes_back_clean() {
   done
   ((restarts == 1)) && wait_for_ssh || return 1
   files=$(over_ssh right "cd && find . -path ./.set-aside -prune -o ! -type d -print | sort &&
-    cat .set-aside/*-check-1/{work/new,tmp/job/file} &&
+    cat .set-aside/*-check-1/{work/new,tmp/job/file,later/work,at-work} &&
+    /opt/sandbox/bin/clean --check &&
     cmp .config/pi/AGENTS.md /opt/sandbox/AGENTS.md &&
     ls -A .set-aside && ! pgrep -x sleep") || return 1
-  [[ $files == "$(printf '%s\n' ./.cache/kept ./.config/pi/AGENTS.md mine too "$day-check-1")" ]]
+  [[ $files == "$(printf '%s\n' ./.cache/kept ./.config/pi/AGENTS.md mine too late mine "$day-check-1")" ]]
 }
 report "comes back clean, with the job's files set aside" comes_back_clean
 

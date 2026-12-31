@@ -81,6 +81,8 @@ def sandbox(tmp_path: Path) -> Iterator[Sandbox]:
     (tmp_path / "opt/AGENTS.md").symlink_to(FILES / "AGENTS.md")
     box = Sandbox(tmp_path)
     box.stand_in("sshd")
+    box.stand_in("clean")
+    (tmp_path / "opt/bin/clean").symlink_to(tmp_path / "bin/clean")
     box.stand_in("node")
     box.stand_in("ssh-keygen", MAKE_KEY)
     yield box
@@ -176,6 +178,23 @@ def test_writes_its_settings_whatever_the_agent_left_there(
 
     assert code == 0, output
     assert "PermitUserRC no" in sandbox.config
+
+
+@pytest.mark.parametrize("ending", ["true", "exit 1"], ids=["works", "fails"])
+def test_finishes_a_cleaning_before_anybody_can_come_in(
+    sandbox: Sandbox, ending: str
+) -> None:
+    # Before it makes the new files too, or it would set those aside
+    look = f'ls -A "{sandbox.root}/home" "{sandbox.root}/sshd.calls" 2> /dev/null'
+    sandbox.stand_in("clean", f'{look} > "{sandbox.root}/seen"\n{ending}')
+
+    code, output = sandbox.start()
+
+    assert code == 0, output
+    assert sandbox.calls("clean") == ["--sweep"]
+    assert (sandbox.root / "seen").read_text().split() == [f"{sandbox.root}/home:"]
+    assert sandbox.calls("sshd")
+    assert ("clean it again" in output) == (ending == "exit 1")
 
 
 def test_accepts_only_its_own_machines_key(sandbox: Sandbox) -> None:

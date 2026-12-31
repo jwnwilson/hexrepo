@@ -15,6 +15,12 @@ if [[ ! "$HOSTNAME" =~ ^sandbox-(0|[1-9][0-9]*)$ ]]; then
 fi
 number=${BASH_REMATCH[1]}
 
+# After a cleaning, it takes what a program could still leave until this restart. SSH
+# isn't open yet, so nobody's new files are here. After any other restart, or if this
+# was tried before, it moves nothing.
+"$(dirname "$0")/clean" --sweep ||
+  echo "The last job's files may still be here: clean it again" >&2
+
 # Pi Roam reads these for every folder here. The image's replace older ones, but
 # only if they differ, or a full disk would leave none.
 give_instructions() {
