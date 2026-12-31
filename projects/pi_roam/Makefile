@@ -32,7 +32,7 @@ lint: plugin-tools
 	cd sandbox && uv run --frozen ruff format --check . bin/open-pr
 	cd sandbox && uv run --frozen mypy src tests
 	cd sandbox && uv run --frozen mypy bin/open-pr
-	shellcheck scripts/*.sh image/notion-tasks
+	shellcheck scripts/*.sh image/notion-tasks image/sandbox/start image/sandbox/profile.sh
 	cd plugin && npm run check
 
 # The cluster's x86 node runs it. Starts from projects/, to reuse OpenHands' git setup.

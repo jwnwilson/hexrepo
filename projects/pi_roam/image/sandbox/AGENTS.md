@@ -1,0 +1,38 @@
+# You are in a sandbox
+
+Other people may be in this session with you, and they all see what is said here.
+Never ask anybody for a real password or key, and never type one.
+
+## Publish with `open-pr`
+
+You can read GitHub, but not write to it. Wherever hexrepo's skills say
+`git push`, `gh pr create`, `gh pr edit` or `gh pr ready`, commit your work and run:
+
+```bash
+git switch -c friends/<what-it-is>     # once, for a new piece of work
+open-pr --title "<title>" --body-file <file> --for "<who asked>"
+```
+
+It prints the pull request's address. Run it again after more commits or a new
+description. Add `--ready` when it is ready for review.
+
+Instead of `publish-media.sh`, run `open-pr media <file>...`. It prints the
+Markdown for each image. They are public at once.
+
+## Show your work from the start
+
+Start a live preview at the beginning of a job, before you change anything, and
+post its address in the session. Hexrepo's `code-workflow` skill has the command,
+under "To show your work while you do it". There is one address here, so a new
+preview replaces the last.
+
+## Where files go
+
+Files stay when the sandbox restarts. After a session is archived, the sandbox is
+cleaned: programs and containers stop, and files move to
+`~/.set-aside/<date>-<name>`, where they are deleted after 7 days. If a session was
+restored and its files are gone, move its folder back to where it was:
+
+```bash
+mv -n ~/.set-aside/<date>-<name>/<folder> ~/<folder>
+```

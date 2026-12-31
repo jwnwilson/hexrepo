@@ -1,19 +1,22 @@
 #!/bin/bash
 # Starts the image as locked down as on the cluster, and checks what it needs.
-# Uses a made-up key and sends nothing to Claude.
+# Uses made-up keys and sends nothing to Claude or GitHub.
 set -euo pipefail
 
 IMAGE=${1:?Name the image}
 NAME=pi-roam-check-$$
+SANDBOX=$NAME-sandbox
+PUBLISHER=$NAME-github
 
 OWNER=owner@example.com
 key=$(mktemp -d)
+made_up=$(mktemp -d)
 echo "$OWNER" > "$key/OWNER_EMAIL"
 chmod -R a+rX "$key"
 
 cleanup() {
-  docker rm -f "$NAME" > /dev/null 2>&1 || true
-  rm -rf "$key"
+  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" > /dev/null 2>&1 || true
+  rm -rf "$key" "$made_up"
 }
 trap cleanup EXIT
 inside() { docker exec "$NAME" sh -c "$1"; }
@@ -27,14 +30,15 @@ for _ in {1..45}; do
   sleep 1
 done
 
-check() { # description, script
-  if inside "$2" > /dev/null 2>&1; then
+report() { # description, command and its arguments
+  if "${@:2}" > /dev/null 2>&1; then
     echo "ok    $1"
   else
     echo "FAIL  $1" >&2
     exit 1
   fi
 }
+check() { report "$1" inside "$2"; } # description, script
 
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
 sign_in="curl -s -X POST -H 'Host: pi.example.com' -H 'X-Forwarded-Email: $OWNER' \
@@ -70,5 +74,66 @@ check "keeps the plugin and rules from the agent" \
   "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path ! -user root -o -type f -perm /022 -o -type d -perm /022)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"
 check "refuses the agent as the owner" "$sign_in -o /dev/null -w '%{http_code}' | grep -qx 403"
-login_signs_in || { echo "FAIL  signs in the owner after the login" >&2; exit 1; }
-echo "ok    signs in the owner after the login"
+report "signs in the owner after the login" login_signs_in
+check "holds no SSH host key" "! ls /etc/ssh/ssh_host_*"
+check "keeps a sandbox's commands off its own PATH" \
+  "! command -v open-pr && ! bash -lc 'command -v open-pr'"
+
+# The same image as a sandbox, and as the publisher beside it
+mkdir "$made_up/public"
+for name in right wrong; do
+  ssh-keygen -q -t ed25519 -N '' -C made-up -f "$made_up/$name"
+done
+cp "$made_up/right.pub" "$made_up/public/sandbox-0"
+ssh-keygen -q -t rsa -b 2048 -m PEM -N '' -C made-up -f "$made_up/app-key"
+chmod -R a+rX "$made_up/public" "$made_up/app-key"
+
+locked_down() { # name, user, folders to write in, more arguments
+  local folder folders=()
+  for folder in $3; do
+    folders+=(--tmpfs "$folder:uid=$2,gid=10001,mode=0770,exec")
+  done
+  docker run -d --name "$1" --platform linux/amd64 --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --tmpfs /tmp --user "$2:10001" \
+    "${folders[@]}" "${@:4}" > /dev/null
+}
+locked_down "$SANDBOX" 10001 "/home/pi /var/lib/sandbox-ssh /run/sshd-config" \
+  --hostname sandbox-0 -p 127.0.0.1::2222 \
+  -v "$made_up/public:/run/ssh-keys:ro" "$IMAGE" /opt/sandbox/bin/start
+port=$(docker port "$SANDBOX" 2222 | cut -d : -f 2)
+
+over_ssh() { # key, script
+  ssh -F /dev/null -p "$port" -i "$made_up/$1" -o IdentitiesOnly=yes \
+    -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$made_up/known" \
+    pi@127.0.0.1 "$2"
+}
+for _ in {1..30}; do
+  over_ssh right true 2> /dev/null && break
+  sleep 1
+done
+lets_in() { [[ $(over_ssh right 'id -u') == 10001 ]]; }
+refuses_others() { [[ $(over_ssh wrong true 2>&1) == *"Permission denied"* ]]; }
+
+report "is a sandbox that its own key opens" lets_in
+report "refuses other keys to a sandbox" refuses_others
+# shellcheck disable=SC2016 # The sandbox expands it
+tools='for tool in open-pr git node docker uv; do command -v $tool || exit 1; done'
+report "has a sandbox's tools over SSH" over_ssh right "$tools"
+# Pi Roam can start its programs through one, and /etc/profile sets PATH again
+report "has them in a login shell too" over_ssh right "bash -lc '$tools'"
+# shellcheck disable=SC2016 # The same
+report "gives a sandbox no Claude key" over_ssh right \
+  'test -z "${ANTHROPIC_API_KEY+set}" && test ! -e /etc/roam-key'
+
+# Without a network, so that the made-up key goes nowhere
+locked_down "$PUBLISHER" 10002 "/run/open-pr /run/harness /data" --network none \
+  -v "$made_up/app-key:/etc/harness/github-app.pem:ro" \
+  -e GITHUB_APP_ID=1 -e GITHUB_APP_INSTALLATION_ID=1 -e GITHUB_REPOSITORY=owner/name \
+  -e PYTHONPATH=/opt/sandbox-github/src "$IMAGE" \
+  /opt/sandbox-github/.venv/bin/python -m sandbox_github.interactor.server
+has_socket() {
+  docker exec "$PUBLISHER" \
+    timeout 30 sh -c 'until test -S /run/open-pr/socket; do sleep 1; done'
+}
+report "starts the publisher" has_socket

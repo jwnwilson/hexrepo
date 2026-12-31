@@ -1,0 +1,65 @@
+#!/bin/bash
+# Starts a sandbox: an SSH server that Pi Roam uses as a machine.
+# Its pod is called sandbox-0, sandbox-1 and so on.
+set -euo pipefail
+
+SSH_FOLDER=${SSH_FOLDER:-/var/lib/sandbox-ssh}
+KEYS_FOLDER=${KEYS_FOLDER:-/run/ssh-keys}
+CONFIG_FOLDER=${CONFIG_FOLDER:-/run/sshd-config}
+HOST_KEY=$SSH_FOLDER/host_key
+CONFIG=$CONFIG_FOLDER/config
+
+if [[ ! "$HOSTNAME" =~ ^sandbox-(0|[1-9][0-9]*)$ ]]; then
+  echo "A sandbox must be called sandbox-<number>, not $HOSTNAME" >&2
+  exit 1
+fi
+number=${BASH_REMATCH[1]}
+
+# Pi Roam reads these for every folder here. The image's replace older ones.
+mkdir -p "$HOME/.config/pi"
+install -m 644 "$(dirname "$0")/../AGENTS.md" "$HOME/.config/pi/AGENTS.md"
+
+# Kept when the sandbox restarts, or Pi Roam would no longer trust it. It gets its
+# name last, so that an interrupted start never leaves half a key.
+if [[ ! -f "$HOST_KEY" ]]; then
+  rm -f "$HOST_KEY.new"
+  ssh-keygen -q -t ed25519 -N '' -C "$HOSTNAME" -f "$HOST_KEY.new"
+  mv "$HOST_KEY.new" "$HOST_KEY"
+fi
+chmod 600 "$HOST_KEY" # sshd refuses one that others can read
+
+# For the preview here, and below for every session
+export DOCKER_HOST=unix:///run/docker-agent/docker.sock
+export SANDBOX_URLS=https://sandbox-pi-$((number + 1)).jwnwilson.co.uk
+export SANDBOX_FIRST_PORT=8101
+export SANDBOX_STATE=$HOME/.local/state/previews
+export OPEN_PR_SOCKET=/run/open-pr/socket
+export PATH=/opt/sandbox/bin:$PATH
+mkdir -p "$SANDBOX_STATE"
+
+# StrictModes would refuse the keys, because others can write to a mounted folder.
+# It is mounted read-only here.
+cat > "$CONFIG" << CONFIG
+Port 2222
+HostKey $HOST_KEY
+PidFile none
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthorizedKeysFile $KEYS_FOLDER/$HOSTNAME
+StrictModes no
+AllowUsers pi
+AllowAgentForwarding no
+AllowTcpForwarding no
+X11Forwarding no
+Subsystem sftp internal-sftp
+SetEnv DOCKER_HOST=$DOCKER_HOST SANDBOX_URLS=$SANDBOX_URLS SANDBOX_FIRST_PORT=$SANDBOX_FIRST_PORT SANDBOX_STATE=$SANDBOX_STATE OPEN_PR_SOCKET=$OPEN_PR_SOCKET "PATH=$PATH"
+CONFIG
+
+# In the background: a preview that hangs or fails must not keep people out
+if [[ -f "$SANDBOX_STATE/sandbox.mjs" ]]; then
+  { node "$SANDBOX_STATE/sandbox.mjs" restore || echo "The preview didn't come back" >&2; } &
+fi
+
+sshd=$(command -v sshd) # It only starts by its full path
+exec "$sshd" -D -e -f "$CONFIG"
