@@ -148,7 +148,7 @@ Our plugin adds this. Remove it once Pi Roam can fork sessions by itself. After 
 |---|---|
 | `make setup` | Create `.env.roam` and list what is left to do |
 | `make secret NAME=...` | Save the clipboard as a setting, without showing it |
-| `make plan`, `make apply` | Show or make the DNS record |
+| `make plan`, `make apply` | Show or make the DNS records |
 | `make deploy` | Install, or apply changed settings. Only restarts Pi Roam if something changed |
 | `make verify` | Check the login and the agent's limits |
 | `make login-link` | Print a one-time link that signs a browser in as the owner, if Auth0 alone doesn't |
@@ -157,7 +157,7 @@ Our plugin adds this. Remove it once Pi Roam can fork sessions by itself. After 
 | `make notion-resume`, `make notion-pause` | Start taking tasks from Notion, or stop |
 | `make image`, `make check-image` | Build the image here and test it |
 | `make test`, `make lint` | Check this code. Needs no accounts, but Node 26.15.1 or newer |
-| `make destroy` | Delete the DNS record, Pi Roam and all its files |
+| `make destroy` | Delete the DNS records, Pi Roam and all its files |
 
 After `make destroy`, remove the Auth0 URL, the Console key and the GitHub package by hand.
 

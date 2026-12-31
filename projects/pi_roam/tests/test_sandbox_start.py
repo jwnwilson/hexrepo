@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from rendered import find, render
 
 FILES = Path(__file__).resolve().parents[1] / "image/sandbox"
 WAIT_SECONDS = 10
@@ -222,6 +223,18 @@ def test_gives_sessions_this_sandboxs_address_only(sandbox: Sandbox) -> None:
         f"PATH=/opt/sandbox/bin:{sandbox.root / 'bin'}:/usr/bin:/bin",
         "SHLVL=1",
     ]
+
+
+def test_the_address_is_the_one_that_leads_here(sandbox: Sandbox) -> None:
+    manifests = render("5")
+    for index in range(5):
+        code, output = sandbox.start(f"sandbox-{index}")
+        assert code == 0, output
+        ingress = find(manifests, "Ingress", f"preview-{index + 1}")
+
+        address = f"https://{ingress['spec']['rules'][0]['host']}"
+
+        assert f"SANDBOX_URLS={address}" in sandbox.settings
 
 
 @pytest.mark.parametrize("ending", ["exec sleep 60", "exit 1"], ids=["hangs", "fails"])

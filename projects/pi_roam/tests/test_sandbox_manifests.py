@@ -153,12 +153,13 @@ def test_only_pi_roam_reaches_ssh(manifests: list[Manifest]) -> None:
 
     assert policy["podSelector"] == {"matchLabels": {"app": "sandbox"}}
     assert policy["policyTypes"] == ["Ingress", "Egress"]
-    assert policy["ingress"] == [
-        {
-            "from": [{"podSelector": {"matchLabels": {"app": "roam"}}}],
-            "ports": [{"port": 2222, "protocol": "TCP"}],
-        }
-    ]
+    ssh, preview = policy["ingress"]
+    assert ssh == {
+        "from": [{"podSelector": {"matchLabels": {"app": "roam"}}}],
+        "ports": [{"port": 2222, "protocol": "TCP"}],
+    }
+    # test_previews.py checks who may open it
+    assert preview["ports"] == [{"port": 8101, "protocol": "TCP"}]
 
 
 def test_no_other_policy_opens_a_sandbox(manifests: list[Manifest]) -> None:

@@ -216,6 +216,10 @@ def test_deploy_changes_nothing_if_the_agent_would_be_an_admin(cluster: Path) ->
     assert "apply" not in recorded(cluster, "calls")
 
 
+# Pi Roam, its login and the sandboxes, then a preview for each sandbox
+RESTARTED = 3 + int((PROJECT / "infra/app/sandbox-count").read_text())
+
+
 def secrets_versions(project: Path) -> list[str]:
     return re.findall(r"pi-roam/secrets: (\w+)", recorded(project, "applied"))
 
@@ -226,10 +230,10 @@ def test_deploy_only_restarts_pods_when_a_secret_changed(cluster: Path) -> None:
     write_env(cluster / ".env.roam", {**ROAM_ENV, "ANTHROPIC_API_KEY": "n" * 40})
     run(cluster, "deploy.sh")
 
-    # Kubernetes restarts a pod when this changes. Each deploy sets it on all three.
+    # Kubernetes restarts a pod when this changes. Each deploy sets it on all.
     versions = secrets_versions(cluster)
     first, third = versions[0], versions[-1]
-    assert versions == [first] * 6 + [third] * 3
+    assert versions == [first] * 2 * RESTARTED + [third] * RESTARTED
     assert third != first
     assert len(first) == 64
 
@@ -323,7 +327,7 @@ def test_github_deploys_without_the_secrets(cluster: Path) -> None:
     code, output = run(cluster, "deploy.sh", "--keep-secrets", SECRETS_VERSION="c" * 64)
 
     assert code == 0, output
-    assert secrets_versions(cluster) == ["c" * 64] * 3
+    assert secrets_versions(cluster) == ["c" * 64] * RESTARTED
     assert "kind: Secret" not in recorded(cluster, "applied")
     assert "delete" not in recorded(cluster, "calls")
 

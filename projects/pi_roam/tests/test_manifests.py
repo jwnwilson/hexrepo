@@ -232,7 +232,8 @@ def test_visitors_only_reach_the_login(manifests: list[Manifest]) -> None:
         for path in rule["http"]["paths"]
     }
 
-    assert services == {"login"}
+    # test_previews.py checks that a preview's service is its login
+    assert services == {"login", "preview-1", "preview-2"}
     assert not [
         m
         for m in manifests
@@ -294,5 +295,6 @@ def test_dns_leaves_openhands_records_alone() -> None:
     code = "".join(path.read_text() for path in (PROJECT / "infra/tf").glob("*.tf"))
 
     assert re.findall(r'^resource "(\S+)" "(\S+)"', code, re.MULTILINE) == [
-        ("aws_route53_record", "ui")
+        ("aws_route53_record", "ui"),
+        ("aws_route53_record", "preview"),
     ]

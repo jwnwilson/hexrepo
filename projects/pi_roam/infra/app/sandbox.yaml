@@ -215,6 +215,13 @@ spec:
             matchLabels: {app: roam}
       ports:
         - {port: 2222, protocol: TCP}
+    # The agent's work, for whoever signed in. Each login's own policy holds it to one
+    # sandbox: see preview.yaml
+    - from:
+        - podSelector:
+            matchLabels: {app: preview-login}
+      ports:
+        - {port: 8101, protocol: TCP}
   egress:
     - to:
         - namespaceSelector:

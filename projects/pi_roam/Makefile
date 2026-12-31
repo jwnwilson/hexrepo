@@ -4,7 +4,7 @@
 
 IMAGE := ghcr.io/jwnwilson/pi-roam:1.12.0
 TF := terraform -chdir=infra/tf
-# Signs in to AWS, and points the DNS record at the cluster's tunnel
+# Signs in to AWS, and points the DNS records at the cluster's tunnel
 LOGIN = creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; eval "$$creds"; \
 	TF_VAR_ui_host=$$(./scripts/setting.sh UI_HOST) || exit 1; \
@@ -96,7 +96,7 @@ notion-pause:
 	@$(NOTION_TASKS) pause
 	@echo "Paused."
 
-# Deletes the DNS record, then Pi Roam and its files on the node
+# Deletes the DNS records, then Pi Roam and its files on the node
 destroy:
 	@echo "This deletes every session, sign-in and any work not pushed to GitHub."
 	@read -p "Type pi-roam to delete them: " name; [ "$$name" = "pi-roam" ]
