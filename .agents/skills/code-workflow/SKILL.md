@@ -137,13 +137,23 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 - Run it again after every push that changes the app. The address stays the same.
 - There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
 
-**To show your work while you do it,** add the app's dev server instead of a build. It reloads when you save, and its log is in `$SANDBOX_STATE`. This works for `aipet_fe`; `aipet`'s client doesn't work live yet:
+**To show your work while you do it,** add the app's dev server instead of a build. It reloads when you save, and its log is in `$SANDBOX_STATE`. This works for `aipet_fe` and `aipet`. For `aipet_fe`:
 
 ```bash
 node ../../$S/sandbox.mjs start "$(git branch --show-current)" --live "VITE_API_BASE_URL=/api/v1 npx pnpm@10 dev" --port 8088 --api 8200
 ```
 
-Before you mark the pull request ready, start it again from a build, so that what the link shows stops changing while you do something else.
+For `aipet`, from `projects/aipet`, start the game server, then the client:
+
+```bash
+npx pnpm@10 install --frozen-lockfile
+setsid nohup npx pnpm@10 --filter server dev > /tmp/aipet-server.log 2>&1 &
+node ../../$S/sandbox.mjs start "$(git branch --show-current)" --live "VITE_SERVER_URL=/game npx pnpm@10 --filter client exec webpack serve --config webpack.dev.js" --port 8080 --route /game=3000
+```
+
+The game server must be on port 3000, because it calls itself there. Don't use the client's `pnpm dev` here, as it adds `--open`. Behind the sandbox the game starts at its login screen: choose **Quick Play**. A build can't reach the game server, so leave `aipet`'s sandbox live.
+
+Before you mark the pull request ready, start `aipet_fe` again from a build, so that what the link shows stops changing while you do something else.
 
 If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
 
