@@ -31,7 +31,7 @@ const SOURCE = fileURLToPath(new URL("../", import.meta.url));
 const newFolder = () => mkdtemp(join(tmpdir(), "agent-tasks-"));
 
 /** As in the image: Pi Roam refuses a plugin that has Pi Roam itself inside its folder. */
-async function installed(): Promise<string> {
+export async function installed(): Promise<string> {
 	const target = join(await newFolder(), "agent-tasks");
 	const left = ["node_modules", "test"].map((name) => join(SOURCE, name));
 	await cp(SOURCE, target, { recursive: true, filter: (path) => !left.includes(path) });
