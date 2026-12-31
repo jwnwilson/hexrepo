@@ -1,6 +1,7 @@
 """Run with: python3 -m unittest discover -s .agents/skills/improve-skills/scripts"""
 
 import json
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -221,6 +222,28 @@ class FindChatsTest(unittest.TestCase):
                 path.write_text(chat(text))
             found = collect.find_chats(Path(folder), [Path("/src")], SINCE, "hexrepo")
         self.assertEqual({p.stem for p in found}, {"link", "name"})
+
+
+class PartsTest(unittest.TestCase):
+    def test_covers_every_line_once_and_keeps_parts_short(self):
+        text = "\n".join("x" * size for size in (4, 4, 4, 30, 1))
+
+        found = collect.parts(text, limit=10)
+
+        # The long line can't be split, so it gets a part of its own
+        self.assertEqual(found, [(1, 2), (3, 3), (4, 4), (5, 5)])
+
+    def test_prints_commands_that_show_the_whole_file(self):
+        with tempfile.TemporaryDirectory(prefix="a folder ") as folder:
+            path = Path(folder) / "lessons.json"
+            path.write_text(json.dumps([{"comment": "é\u2028" * 350}] * 100, indent=1))
+
+            commands = collect.reading_commands(path)
+            shown = [subprocess.check_output(c, shell=True, text=True) for c in commands]
+
+            self.assertGreater(len(shown), 1)
+            self.assertLessEqual(max(map(len, shown)), collect.MAX_PART)
+            self.assertEqual("".join(shown).strip(), path.read_text())
 
 
 class IsInsideTest(unittest.TestCase):
