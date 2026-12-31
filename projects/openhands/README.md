@@ -214,6 +214,7 @@ GitHub deploys to the cluster, but not to Hetzner. When a change to what runs th
 2. Deploys, and runs the same checks as `make k3s-verify`. If something fails, GitHub emails you.
 
 - **To deploy again, or without waiting,** open the workflow under **Actions** and choose **Run workflow** on `main`. **Don't wait** interrupts working agents.
+- **If you skip a deploy, or it fails,** the next change asks again. GitHub compares with the tag `deployed-openhands` (or `deployed-pi-roam`), which moves after each deploy that passed.
 - **To undo a change,** revert its pull request and approve that deploy. An older deploy stops if `main` has a newer version.
 - **Your settings never go to GitHub.** It keeps the ones on the cluster. After you change `.env.k3s`, run `make k3s-deploy` yourself. If a change needs a new setting, do that before you approve its deploy.
 - **It logs in with `KUBE_CONFIG`,** the secret that [aipet's deploy](../aipet/README.md#deployment) uses too. When its Rancher token expires, the deploy stops before it changes anything.

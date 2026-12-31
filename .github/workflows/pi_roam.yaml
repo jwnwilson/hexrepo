@@ -50,6 +50,7 @@ env:
     projects/openhands/infra/k3s/app
     projects/openhands/src/harness
     projects/openhands/src/notion_station
+    projects/pi_roam/scripts/deploy.sh
     :!projects/pi_roam/plugin/test
 
 permissions:
@@ -93,17 +94,17 @@ jobs:
       run: make image
     - name: Check the image
       run: make check-image
-    # Most changes don't touch what runs on the cluster, so they need no approval
+    # Most changes don't touch what runs on the cluster, so they need no approval.
+    # Compared with the last deploy, or a change whose own tests failed would be forgotten
     - name: See whether the cluster needs a deploy
       id: changes
       if: github.event_name == 'push'
       working-directory: .
-      env:
-        BEFORE: ${{ github.event.before }}
       run: |
-        git fetch -q --depth=1 origin "$BEFORE" || true
+        last=refs/tags/deployed-pi-roam
+        git fetch -q --depth=1 origin "$last:$last" || echo "Nothing was deployed from here yet."
         # shellcheck disable=SC2086 # One argument for each path
-        git diff --quiet "$BEFORE" "$GITHUB_SHA" -- $DEPLOYED || echo "deploy=true" >> "$GITHUB_OUTPUT"
+        git diff --quiet "$last" "$GITHUB_SHA" -- $DEPLOYED || echo "deploy=true" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: test
@@ -129,6 +130,8 @@ jobs:
       id: publish
       run: |
         make image
+        # Built again, so checked again
+        make check-image
         digest=$(make -s publish-image)
         echo "Published $digest"
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -138,6 +141,8 @@ jobs:
     needs: [ test, publish ]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
     environment: production
+    permissions:
+      contents: write # Only to move the tag at the end
     runs-on: ubuntu-latest
     timeout-minutes: 120
     concurrency:
@@ -169,11 +174,22 @@ jobs:
         git fetch -q --depth=1 origin main
         # shellcheck disable=SC2086 # One argument for each path
         git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
-          { echo "::error::main has a newer version. Approve its deploy instead."; exit 1; }
+          { echo "::error::main has a newer version. Approve its deploy, or fix it if its tests failed."; exit 1; }
     - name: Deploy
       env:
         IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
       run: ./scripts/deploy.sh --keep-secrets
     # Pi Roam may still be starting the first time
     - name: Check the login and the agent's limits
-      run: ./scripts/verify.sh || { sleep 60; ./scripts/verify.sh; }
+      run: |
+        # One check runs inside OpenHands, whose own deploy may be restarting it
+        kubectl rollout status -n openhands statefulset/canvas --timeout=10m
+        ./scripts/verify.sh || { sleep 60; ./scripts/verify.sh; }
+    - name: Remember what was deployed
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REFS: repos/${{ github.repository }}/git/refs
+      run: |
+        gh api --silent -X PATCH "$REFS/tags/deployed-pi-roam" -f sha="$GITHUB_SHA" -F force=true ||
+          gh api --silent "$REFS" -f ref=refs/tags/deployed-pi-roam -f sha="$GITHUB_SHA" ||
+          echo "::warning::Deployed, but the tag deployed-pi-roam didn't move. Later changes will ask for a deploy they may not need."

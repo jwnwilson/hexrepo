@@ -14,6 +14,11 @@ PROJECTS = REPO / "projects"
 WORKFLOWS = REPO / ".github/workflows"
 APPS = {"openhands": "openhands/infra/k3s/app", "pi_roam": "pi_roam/infra/app"}
 
+SCRIPTS = {
+    "openhands": "openhands/scripts/k3s-deploy.sh",
+    "pi_roam": "pi_roam/scripts/deploy.sh",
+}
+
 
 def load(name: str) -> dict[str, Any]:
     workflow: dict[str, Any] = yaml.safe_load((WORKFLOWS / f"{name}.yaml").read_text())
@@ -46,6 +51,8 @@ def test_every_file_on_the_cluster_starts_a_deploy(name: str, app: str) -> None:
         for entry in generator["files"]
     ]
     files = [(folder / one).resolve() for one in [*settings["resources"], *listed]]
+    # This also decides what is installed
+    files.append(PROJECTS / SCRIPTS[name])
 
     assert [str(file) for file in files if not is_covered(file, name)] == []
 
@@ -84,7 +91,14 @@ def test_it_waits_for_the_agents_then_deploys_and_checks(name: str) -> None:
     steps = load(name)["jobs"]["deploy"]["steps"]
     commands = "\n".join(step.get("run", "") for step in steps)
 
-    order = ["add-mask", "wait-for-agents.sh", "FETCH_HEAD", "--keep-secrets", "verify"]
+    order = [
+        "add-mask",
+        "wait-for-agents.sh",
+        "FETCH_HEAD",
+        "--keep-secrets",
+        "verify",
+        "refs/tags/deployed-",
+    ]
     places = [commands.index(one) for one in order]
     assert places == sorted(places)
 
@@ -146,26 +160,37 @@ def repo(tmp_path: Path) -> Path:
     return folder
 
 
+def asks_for_approval(repo: Path, output: Path) -> bool:
+    output.write_text("")
+    sha = git(repo, "rev-parse", "HEAD")
+    env = {"GITHUB_SHA": sha, "GITHUB_OUTPUT": str(output)}
+    assert run_step(repo, "test", "deploy=true", **env) == 0
+    return output.read_text() == "deploy=true\n"
+
+
 @CHANGES
 def test_only_a_change_to_what_is_deployed_asks_for_approval(
     repo: Path, tmp_path: Path, changed: str, is_deployed: bool
 ) -> None:
-    before = git(repo, "rev-parse", "HEAD")
-    after = commit(repo, changed)
-    output = tmp_path / "output"
-    output.touch()
+    git(repo, "tag", "deployed-openhands")
+    commit(repo, changed)
 
-    code = run_step(
-        repo,
-        "test",
-        "deploy=true",
-        BEFORE=before,
-        GITHUB_SHA=after,
-        GITHUB_OUTPUT=str(output),
-    )
+    assert asks_for_approval(repo, tmp_path / "output") is is_deployed
 
-    assert code == 0
-    assert output.read_text() == ("deploy=true\n" if is_deployed else "")
+
+def test_a_change_that_was_not_deployed_is_not_forgotten(
+    repo: Path, tmp_path: Path
+) -> None:
+    """Its own tests may have failed, and the fix may only touch a test."""
+    git(repo, "tag", "deployed-openhands")
+    commit(repo, "projects/openhands/src/x.py")
+    commit(repo, "projects/openhands/tests/test_x.py")
+
+    assert asks_for_approval(repo, tmp_path / "output")
+
+
+def test_the_first_deploy_needs_no_earlier_one(repo: Path, tmp_path: Path) -> None:
+    assert asks_for_approval(repo, tmp_path / "output")
 
 
 @CHANGES
