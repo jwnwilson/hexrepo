@@ -244,7 +244,7 @@ class PartsTest(unittest.TestCase):
             shown = [subprocess.check_output(c, shell=True, text=True) for c in commands]
 
             self.assertGreater(len(shown), 1)
-            self.assertLessEqual(max(map(len, shown)), collect.MAX_PART)
+            self.assertLessEqual(max(len(part.encode()) for part in shown), collect.MAX_PART)
             self.assertEqual("".join(shown).strip(), path.read_text())
 
 

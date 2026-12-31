@@ -24,7 +24,7 @@ import roam_chats
 CHATS = Path.home() / ".claude" / "projects"
 MAX_TEXT = 700
 MAX_BEFORE = 300  # The end of an answer or error says the most
-MAX_PART = 20_000  # Characters. Agents' tools cut longer output, some without an error
+MAX_PART = 20_000  # Bytes. Agents' tools cut longer output, some without an error
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 SECRET_NAME = r"[\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*"
@@ -276,7 +276,7 @@ def parts(text: str, limit: int) -> list[tuple[int, int]]:
     found: list[tuple[int, int]] = []
     size = 0
     for number, line in enumerate(text.split("\n"), start=1):
-        length = len(line) + 1  # With its line end
+        length = len(line.encode()) + 1  # With its line end
         if found and size + length <= limit:
             found = [*found[:-1], (found[-1][0], number)]
             size += length
