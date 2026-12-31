@@ -102,3 +102,4 @@ export const SandboxesKind = tasksPlugin.thing("sandboxes", {
 	state: { sandboxes: arr(Sandbox) },
 	ticks: { read: { label: messages.message("seeSandboxes"), for: "people", gives: ["sandboxes"], atLeast: viewer } },
 });
+export const SandboxesView = tasksPlugin.view("sandboxes");

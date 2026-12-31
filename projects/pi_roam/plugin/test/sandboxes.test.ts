@@ -14,6 +14,7 @@ import {
 	editor,
 	idOf,
 	type PiRoamPrincipal,
+	type Reference,
 	type ThingId,
 	ThingsList,
 	until,
@@ -269,6 +270,39 @@ it("shows a session's name only to people who can see the session", async () => 
 	assert.deepEqual([mine?.state, mine?.sessions], ["in_use", [{ id, name: "Seen" }]]);
 	const stranger = await person(world.server, { name: "Kim" }, context);
 	await refused(read(stranger, friends), "forbidden");
+});
+
+it("a friend can read the item, but not make, move, rename or delete one", async () => {
+	const friend = await person(world.server, { name: "Sam", in: [friends], role: editor }, context);
+	assert.deepEqual(await read(friend, friends), []);
+	const as = <T>(workspace: WorkspaceId, act: (place: Reference<typeof Workspace>, ctx: Context) => Promise<T>) =>
+		world.server.host.root(async (ctx) => act(await ctx.get(Workspace, { workspace }), ctx), context, {
+			principal: friend,
+		});
+	const made = { kind: SandboxesKind.name, name: "Mine", input: {} };
+
+	// In Shared, where it lives, Pi Roam gives them no way to do any of it
+	assert.equal(await as(shared, async (place) => withTicks(place, "make") ?? withTicks(place, "move")), undefined);
+	await refused(
+		as(friends, async (place, ctx) => withTicks(place, "make")!.makeThing(made, ctx)),
+		"forbidden",
+	);
+	// Nothing done from Friends reaches it either
+	await refused(
+		as(friends, async (place, ctx) => withTicks(place, "move")!.removeThing({ thing: item }, ctx)),
+		"invalid",
+	);
+	await refused(
+		as(friends, async (place, ctx) => withTicks(place, "move")!.moveThing({ thing: item, from: shared }, ctx)),
+		"invalid",
+	);
+	const renamed = { thing: item, name: "Mine" };
+	await refused(
+		as(friends, async (place, ctx) => withTicks(place, "rename")!.renameThing(renamed, ctx)),
+		"invalid",
+	);
+	const home = await (await thingsStore(world.server.host, context)).placeOf(item, context);
+	assert.equal(home?.workspace, shared);
 });
 
 it("ignores an item that the owner didn't make", async () => {

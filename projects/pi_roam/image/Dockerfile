@@ -37,7 +37,8 @@ COPY --chmod=644 \
   pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
   pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
   pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
-  pi_roam/plugin/sandbox-keeper.ts pi_roam/plugin/sandbox-sight.ts \
+  pi_roam/plugin/sandbox-keeper.ts pi_roam/plugin/sandbox-list.tsx \
+  pi_roam/plugin/sandbox-sight.ts \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \

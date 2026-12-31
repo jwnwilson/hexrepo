@@ -24,6 +24,7 @@
 !pi_roam/plugin/rail-plugins.module.css
 !pi_roam/plugin/rail-plugins.tsx
 !pi_roam/plugin/sandbox-keeper.ts
+!pi_roam/plugin/sandbox-list.tsx
 !pi_roam/plugin/sandbox-sight.ts
 !pi_roam/plugin/sandboxes.ts
 !pi_roam/plugin/server.ts
