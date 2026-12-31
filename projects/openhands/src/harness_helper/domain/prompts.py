@@ -57,14 +57,21 @@ def first_message(
 {_task(title, text)}
 {notes}
 How to work:
-- Clone the repository into this folder, or use the copy already here.
+- Get the repository straight into this folder, not a folder inside it: \
+`git init && git remote add origin https://github.com/{repository} && git fetch origin \
+&& git remote set-head origin -a && git checkout origin/HEAD`. An empty Git repository \
+may be here already, which is fine. If a copy with commits is here, even in a folder \
+inside this one, continue in that instead.
 - Follow AGENTS.md if the repository has one.
 - Investigate first. If the task is unclear, or has a choice only the owner can \
 make, ask before you build: end your turn with the questions.
+- If the repository has skills in .agents/skills, read the whole SKILL.md of each one \
+that matches the task before you change anything, and of each one those tell you to \
+read. Open the files yourself, because skills may not load by name here.
 - Then follow .agents/skills/code-workflow/SKILL.md from start to finish, if the \
 repository has it. That includes running the app, screenshots and a GIF when anything \
-on screen changed, and marking the pull request ready. Read that file yourself, \
-because it may not load by name here.
+on screen changed, and marking the pull request ready. Under Checks in the pull \
+request, list any skills you read.
 - Work on the branch {branch}. If it is already on GitHub, continue from it. If it \
 has an open pull request, update that one.
 - Open the pull request against the default branch.
