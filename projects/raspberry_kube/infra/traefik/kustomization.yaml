@@ -4,6 +4,7 @@ namespace: traefik
 
 resources:
   - namespace.yaml
+  - class.yaml
   - permissions.yaml
   - network.yaml
   - traefik.yaml

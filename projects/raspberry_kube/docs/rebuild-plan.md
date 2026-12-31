@@ -2,7 +2,7 @@
 
 **Goal:** starting from empty machines, a few `make` commands create a fresh cluster with the same apps, a DigitalOcean droplet and the frp tunnel.
 
-**Status:** the files for phases 1 and 2 are written. Phases 3 and 4 are not started. Each phase is its own pull request. Checked against the live cluster on 30 December 2026.
+**Status:** the files for phases 1 and 2 are written, and so is the platform in phase 3. The apps in phase 3, and phase 4, are not. Each phase is its own pull request. Checked against the live cluster on 30 December 2026.
 
 **The new cluster starts empty.** The owner decided not to back up data. A rebuild loses the llm-api database, Temporal's history, the agents' conversations and any work they didn't push, and monitoring history.
 
@@ -33,9 +33,10 @@ All in `projects/raspberry_kube`, in the order to run them:
 | `make edge-apply` | Creates the droplet and its firewall |
 | `make tunnel-server` | Installs frp on the droplet |
 | `make nodes-apply` | Prepares every node, installs K3s, and sets labels and taints |
-| `make platform-apply` | cert-manager, the certificate issuer, Traefik, frp's client, Rancher, monitoring, agent access |
+| `make platform-apply` | Traefik, cert-manager, the certificate issuer, Rancher, monitoring |
+| `make tunnel-deploy INGRESS=traefik` | Connects the cluster to the droplet. Nothing is public before this |
 | `make dns-apply`, and each project's own | Points DNS at the tunnel, once it is connected |
-| `make apps-apply` | OpenHands and Pi Roam, then starts the GitHub deploys of the other apps |
+| `make apps-apply` | OpenHands and Pi Roam, their access to the cluster, then starts the GitHub deploys of the other apps |
 | `make cluster-verify` | Checks nodes, pods, certificates, sites and both agents |
 
 They stay separate, so a person looks at each result before the next. Those that change the cluster, the nodes, DNS or DigitalOcean say what they will change, and ask first. `tunnel-server` doesn't ask. `nodes-apply` and `platform-apply` refuse to run on the current cluster.

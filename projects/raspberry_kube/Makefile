@@ -9,7 +9,7 @@ ROLLOUT_TIMEOUT ?= 300s
 	tunnel-check tunnel-server tunnel-deploy tunnel-status \
 	traefik-deploy traefik-check traefik-status \
 	agent-access-on agent-access-off agent-access-verify \
-	nodes-check nodes-apply nodes-test \
+	nodes-check nodes-apply nodes-test platform-apply platform-test \
 	secret edge-plan edge-apply edge-forget dns-plan dns-apply tf-test
 
 DNS_TF := terraform -chdir=infra/tf/aws/dns
@@ -27,6 +27,8 @@ EDGE_LOGIN = DIGITALOCEAN_TOKEN=$$(ENV_FILE=../raspberry_kube/.env.edge ../openh
 	creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
 	export DIGITALOCEAN_TOKEN TF_VAR_ssh_key_fingerprint; eval "$$creds"
+# The login that nodes-apply saves
+NEW_CLUSTER ?= $(HOME)/.kube/new-cluster.yaml
 ANSIBLE := 2.21.7
 ANSIBLE_PLAYBOOK := uvx --from ansible-core==$(ANSIBLE) ansible-playbook
 # The server Terraform made, unless you give another with IP=<address>
@@ -85,6 +87,16 @@ nodes-apply: infra/nodes/inventory.yaml
 ## Build a small cluster in Docker with the same playbook. Touches no real node
 nodes-test:
 	@ANSIBLE_PLAYBOOK="$$(uv tool run --from ansible-core==$(ANSIBLE) which ansible-playbook)" ./scripts/check-nodes.sh
+
+## Install Traefik, cert-manager, Rancher and monitoring on the new cluster. Asks first
+platform-apply:
+	@KUBECONFIG="$(NEW_CLUSTER)" kubectl get nodes
+	@read -p "This installs or updates the platform on the cluster above. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
+	@CLUSTER_LOGIN="$(NEW_CLUSTER)" ./scripts/deploy-platform.sh
+
+## Install the platform on an empty cluster in Docker. Touches no real cluster
+platform-test:
+	@./scripts/check-platform.sh
 
 infra/nodes/inventory.yaml:
 	@echo "Copy infra/nodes/inventory.example.yaml to infra/nodes/inventory.yaml, and fill in your machines."; exit 1

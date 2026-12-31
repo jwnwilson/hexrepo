@@ -31,6 +31,32 @@
 - Labels and taints only apply when a node first joins. Change them later with `kubectl`.
 - It never touches disks.
 
+## Rebuild the platform
+
+This installs what every app needs, on a cluster that `make nodes-apply` made: Traefik, cert-manager, Rancher and monitoring. The versions are in [versions.env](infra/platform/versions.env), and each one's settings are beside it.
+
+1. Install it. You need `helm`, and `projects/openhands/.env.k3s` with your email address for Let's Encrypt:
+
+   ```bash
+   make platform-apply
+   ```
+
+2. Copy Rancher's first password to the clipboard:
+
+   ```bash
+   KUBECONFIG=~/.kube/new-cluster.yaml kubectl get secret -n cattle-system bootstrap-secret -o go-template='{{.data.bootstrapPassword|base64decode}}' | pbcopy
+   ```
+
+3. Connect the [tunnel](#ingress---frp). **If the old cluster still uses this server, disconnect it first.** Then point DNS at the tunnel, so the certificates can be made:
+
+   ```bash
+   KUBECONFIG=~/.kube/new-cluster.yaml make tunnel-deploy INGRESS=traefik
+   ```
+
+- It uses the new cluster's own login, never your usual one, and **refuses a cluster that already has apps** it didn't install.
+- It is safe to run again, for example after you change a version.
+- `make platform-test` installs all of it in Docker, on an empty cluster, and checks that a visitor reaches Rancher.
+
 ## Ingress - frp
 
 Internet traffic reaches the cluster through [frp](https://github.com/fatedier/frp). A small server passes ports 80 and 443 to `ingress-nginx`, and HTTPS still ends in the cluster.

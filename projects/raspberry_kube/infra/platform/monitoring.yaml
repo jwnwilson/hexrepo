@@ -1,0 +1,40 @@
+global:
+  cattle:
+    clusterId: local
+    clusterName: local
+    url: https://rancher.jwnwilson.co.uk
+
+k3sServer:
+  enabled: true
+k3sControllerManager:
+  enabled: true
+k3sScheduler:
+  enabled: true
+k3sProxy:
+  enabled: true
+
+prometheus:
+  prometheusSpec:
+    retentionSize: 50GiB
+    resources:
+      requests:
+        memory: 1750Mi
+
+# Off the control plane, which the adapter slowed down, and off the node for models
+prometheus-adapter:
+  affinity: &workers
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+              - {key: dedicated, operator: NotIn, values: [inference]}
+grafana:
+  affinity: *workers
+kube-state-metrics:
+  affinity: *workers
+prometheusOperator:
+  affinity: *workers
+alertmanager:
+  alertmanagerSpec:
+    affinity: *workers
