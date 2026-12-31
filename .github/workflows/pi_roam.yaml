@@ -14,6 +14,7 @@ on:
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
+      - .agents/skills/code-workflow/scripts/**
       - .github/workflows/pi_roam.yaml
   pull_request:
     branches: [ main ]
@@ -27,6 +28,7 @@ on:
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
+      - .agents/skills/code-workflow/scripts/**
       - .github/workflows/pi_roam.yaml
 
   # To deploy again without a change. "Don't wait" interrupts working agents
@@ -90,6 +92,9 @@ jobs:
       run: make lint
     - name: Test
       run: make test
+    - name: Test the sandbox script
+      working-directory: .
+      run: node --test .agents/skills/code-workflow/scripts/*.test.mjs
     - name: Build the image
       run: make image
     - name: Check the image
