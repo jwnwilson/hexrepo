@@ -33,8 +33,11 @@ class PiRoamAgent:
             return status
         raise ServiceError("Pi Roam sent an unexpected status")
 
-    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
-        self._ask("start", conversation_id, folder=folder, text=prompt, title=title)
+    def start(
+        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+    ) -> None:
+        values = {"folder": folder, "text": prompt, "title": title, "project": project}
+        self._ask("start", conversation_id, **values)
 
     def send(self, conversation_id: str, text: str) -> None:
         self._ask("send", conversation_id, text=text)

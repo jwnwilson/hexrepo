@@ -6,12 +6,14 @@ from typing import Any
 
 from harness_helper.adaptor.notion_markdown import plain, safe_link
 from harness_helper.domain.models import Attribute, Value
+from harness_helper.domain.projects import tidy
 
 STATUS = "Status"
 PULL_REQUEST = "Pull request"
 CONVERSATION = "Conversation"
 ARCHIVED = "Archived"
 AGENT = "Agent"
+PROJECT = "Project"  # Optional
 # What the page of a task shows in a place of its own
 SHOWN_ELSEWHERE = (STATUS, PULL_REQUEST, CONVERSATION, ARCHIVED)
 ID = "unique_id"  # Notion numbers the tasks itself, and allows one such column
@@ -122,6 +124,20 @@ def task_id(columns: Mapping[str, Any]) -> str:
         for each in _values(columns[name]) or ()
     ]
     return found[0] if found else ""
+
+
+def project_columns(columns: Mapping[str, Any]) -> tuple[str, ...]:
+    """Only a select, because a task belongs to one project at most."""
+    return (PROJECT,) if columns.get(PROJECT, {}).get("type") == "select" else ()
+
+
+def project(columns: Mapping[str, Any]) -> str:
+    found = [
+        each.text
+        for name in project_columns(columns)
+        for each in _values(columns[name]) or ()
+    ]
+    return tidy(found[0]) if found else ""
 
 
 def attributes(columns: Mapping[str, Any]) -> tuple[Attribute, ...]:

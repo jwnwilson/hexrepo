@@ -23,7 +23,14 @@ async function visit(url: string, headers: Record<string, string>) {
 
 it("opens the session behind a link, although a browser sends no sign-in with it", async () => {
 	world = await startWorld(["One"]);
-	await world.ask({ ask: "start", conversation: "c1", folder: join(world.folder, "c1"), text: "Go", title: "Footer" });
+	await world.ask({
+		ask: "start",
+		conversation: "c1",
+		folder: join(world.folder, "c1"),
+		text: "Go",
+		title: "Footer",
+		project: "Hexrepo",
+	});
 	const origin = `http://127.0.0.1:${world.server.port}`;
 	const open = (path: string, from = "cross-site") =>
 		visit(origin + path, { "sec-fetch-site": from, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" });
@@ -62,7 +69,14 @@ it("keeps one board, at the same address, after a restart", async () => {
 
 it("shows the board to the owner only", async () => {
 	world = await startWorld(["One"]);
-	await world.ask({ ask: "start", conversation: "c1", folder: join(world.folder, "c1"), text: "Go", title: "Footer" });
+	await world.ask({
+		ask: "start",
+		conversation: "c1",
+		folder: join(world.folder, "c1"),
+		text: "Go",
+		title: "Footer",
+		project: "Hexrepo",
+	});
 	const session = await world.root((ctx) => sessionFor("c1", ctx));
 	const guest = await person(world.server, { name: "Guest" }, context);
 	const agent = { kind: "worker", session: session! } as const;

@@ -1,7 +1,7 @@
 // What else is known about a task: its links and its other columns in Notion.
 
 import { button, drawIcon, drawer, element, newTab } from "./dom.js";
-import { askForLink } from "./link.js";
+import { askFor } from "./ask.js";
 
 const WORDS = {
   explanation:
@@ -16,7 +16,7 @@ export function factsOf(root, saveLink) {
   let link = null;
   const links = element("div", { className: "links" });
   const columns = element("dl");
-  const change = button("", () => askForLink(root, { ...WORDS, title: change.textContent, value: link }, saveLink), "change-link");
+  const change = button("", () => askFor(root, { ...WORDS, title: change.textContent, value: link }, saveLink), "change-link");
   const drawLinks = drawer(links, linksOf);
   const drawColumns = drawer(columns, columnsOf);
   const node = element("aside", { attributes: { "aria-label": "Details" } }, element("div", {}, links, change), columns);

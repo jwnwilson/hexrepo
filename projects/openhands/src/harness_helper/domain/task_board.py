@@ -21,7 +21,7 @@ from harness_helper.domain.errors import (
     StateError,
     ViewGone,
 )
-from harness_helper.domain.interfaces import Pages, Progress
+from harness_helper.domain.interfaces import DefaultProject, Pages, Progress
 from harness_helper.domain.models import (
     MAX_TEXT,
     OWNER,
@@ -31,6 +31,7 @@ from harness_helper.domain.models import (
     Page,
     Status,
 )
+from harness_helper.domain.projects import MAX_PROJECT, Projects, tidy
 from harness_helper.domain.pulls import clean_link
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY, is_approval, may_start
 from harness_helper.domain.view import view_id_in
@@ -145,12 +146,15 @@ def handle(
     tool_name: str,
     save_view: Callable[[str], None],
     email: str | None = None,
+    projects: DefaultProject | None = None,
 ) -> Json:
     """Answers one request of the board's page. Never raises.
 
-    `email` is of who is logged in, or None if only the owner can use the board."""
+    `email` is of who is logged in, or None if only the owner can use the board.
+    `projects` is None for a tool without them."""
     try:
-        return {"ok": _answer(request, board, progress, now, save_view, email)}
+        answer = _answer(request, board, progress, now, save_view, email, projects)
+        return {"ok": answer}
     except Invalid as error:
         return problem("invalid", str(error))
     except PageGone:
@@ -180,12 +184,13 @@ def _answer(
     now: datetime,
     save_view: Callable[[str], None],
     email: str | None,
+    projects: DefaultProject | None,
 ) -> Json:
     if not isinstance(request, dict):
         raise Invalid("The request is not an object.")
     match request.get("do"):
         case "list":
-            return _list(board, progress, now)
+            return _list(board, progress, now, projects)
         case "read":
             return _show(board, _open(board, _page_id(request)))
         case "save":
@@ -204,6 +209,9 @@ def _answer(
             return _archive(board, request)
         case "view":
             return _change_view(board, request, save_view)
+        case "project" if projects is not None:
+            projects.save(tidy(_words(request, "name", 1, MAX_PROJECT)))
+            return {}
     raise Invalid("The board doesn't know this request.")
 
 
@@ -274,20 +282,34 @@ def _held_back(
     return waiting - {state.current.page_id} if state.current else waiting
 
 
-def _list(board: Pages, progress: Progress, now: datetime) -> Json:
+def _list(
+    board: Pages,
+    progress: Progress,
+    now: datetime,
+    projects: DefaultProject | None,
+) -> Json:
     pages = board.pages()
+    known_projects = (
+        Projects((page.project for page in pages), projects.default())
+        if projects
+        else None
+    )
     is_on = progress.is_switched_on()
     held_back = _held_back(pages, progress, now)
 
     def card(page: Page) -> Json:
         is_held_back = page.page_id in held_back
-        return _card(page, HELD_BACK if is_held_back else _note(page, now))
+        shown = _card(page, HELD_BACK if is_held_back else _note(page, now))
+        if known_projects is None:
+            return shown
+        return {**shown, "project": known_projects.of(page.project)}
 
     known = {status for _, statuses, _ in COLUMNS for status in statuses}
     return {
         "isOn": is_on,
         "notice": LIMIT_REACHED if held_back else "" if is_on else PAUSED,
         "view": {"name": board.view.name, "url": board.view.link},
+        **(_projects(known_projects) if known_projects else {}),
         "columns": [
             {
                 "title": name,
@@ -301,6 +323,11 @@ def _list(board: Pages, progress: Progress, now: datetime) -> Json:
             for name, statuses, drop in COLUMNS
         ],
     }
+
+
+def _projects(projects: Projects) -> Json:
+    names = {"default": projects.default, "names": list(projects.names)}
+    return {"projects": names}
 
 
 def _in_order(

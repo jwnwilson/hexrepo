@@ -59,6 +59,23 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 
 Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of OpenHands' 10.
 
+### Projects
+
+Each task's session goes into a project in Pi Roam's sidebar, so you can work on several without mixing them. This is only in Pi Roam. In OpenHands, the project is a tag on the task.
+
+1. In Notion, add a **select** column called **Project** to Agent tasks, with an option for each project, such as `aipet`. It's optional, and any other type of column is ignored.
+2. Choose a project on a task before you set it to To Do. Pi Roam uses its project with the same name, whatever the capitals, or creates it.
+3. A task without one goes to the default project, **Hexrepo**. **Default project: Change** on the task board sets another.
+
+**Project** at the top of the task board shows only one project's tasks. It doesn't change which tasks the agent takes, and your browser remembers it.
+
+Good to know:
+
+- **A session stays where it started.** If you change a task's project later, or for sessions from before this, use **Move to** in Pi Roam. If you rename an option in Notion, new tasks go to a project with the new name.
+- **Only projects at the top of the sidebar count**, not one inside another. If you share such a project, the people in it see its tasks' sessions too.
+- **A new project copies your default model** as it is then. If you change the default later, change it in each project too.
+- Every task still works on the same repository, in a folder of its own. The agent is told the project you chose.
+
 ### Task board
 
 Open **Agent tasks** in the sidebar, above your sessions, or on Pi Roam's Home page. The sidebar stays in view, so you can switch between the board and a session. It is the same board as in OpenHands, and works the same way: see [how to use it](../openhands/README.md#task-board). It shows the tasks in Pi Roam's Notion view, and Notion stays the only place where they are stored.

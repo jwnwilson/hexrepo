@@ -2,6 +2,7 @@
 // projects/openhands/src/harness_helper.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import {
 	type Context,
@@ -17,9 +18,11 @@ import {
 	ThingsList,
 	until,
 	Workspace,
+	type WorkspaceId,
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -64,7 +67,7 @@ const STATUSES: Record<RunState["kind"], string> = {
 
 const KINDS = new Map<unknown, Kind>([
 	["status", { needs: [], answer: async ({ conversation }, ctx) => ({ ok: await status(conversation!, ctx) }) }],
-	["start", { needs: ["folder", "text", "title"], answer: start }],
+	["start", { needs: ["folder", "text", "title", "project"], answer: start }],
 	["rename", { needs: ["title"], answer: rename }],
 	["send", { needs: ["text"], answer: send }],
 	["has_message", { needs: ["text", "since"], answer: hasMessage }],
@@ -135,13 +138,13 @@ async function runsOf(session: SessionId, ctx: ServerCtx) {
 	return { main: all.find(({ conversation }) => conversation === main), all };
 }
 
-async function start({ conversation, folder, text, title }: Fields, ctx: ServerCtx): Promise<Answer> {
+async function start({ conversation, folder, text, title, project }: Fields, ctx: ServerCtx): Promise<Answer> {
 	const row =
 		(await liveRow(conversation!, ctx)) ??
 		(await save(
 			{
 				conversation: conversation!,
-				session: await makeSession(folder!, title!, ctx),
+				session: await makeSession(folder!, title!, project!, ctx),
 				request: "",
 				digest: "",
 				sentAt: epochNow(),
@@ -154,7 +157,7 @@ async function start({ conversation, folder, text, title }: Fields, ctx: ServerC
 	return DONE;
 }
 
-async function makeSession(folder: string, title: string, ctx: ServerCtx): Promise<SessionId> {
+async function makeSession(folder: string, title: string, project: string, ctx: ServerCtx): Promise<SessionId> {
 	await mkdir(folder, { recursive: true });
 	const things = await ctx.get(Things, {});
 	const device = await ctx.get(OneThing, { kind: ThisDevice.name });
@@ -163,7 +166,7 @@ async function makeSession(folder: string, title: string, ctx: ServerCtx): Promi
 		things,
 		SessionWorkspace,
 		{
-			workspace: await things.pi({}, ctx),
+			workspace: await projectCalled(project, dirname(dirname(folder)), ctx),
 			name: nameOf(title),
 			by: BY,
 			input: { location: { kind: "folder", location: { machine, folder } } },
@@ -171,6 +174,27 @@ async function makeSession(folder: string, title: string, ctx: ServerCtx): Promi
 		ctx,
 	);
 	return sessionOf(workspace);
+}
+
+/** The oldest one with this name right below Pi, not a nested one, which may be shared. Made if there is none. */
+async function projectCalled(name: string, folder: string, ctx: ServerCtx): Promise<WorkspaceId> {
+	const things = await ctx.get(Things, {});
+	const pi = await things.pi({}, ctx);
+	const { rows } = await until((await ctx.get(Workspace, { workspace: pi })).children, () => true, ctx);
+	const wanted = name.toLowerCase();
+	const [found] = rows
+		.filter((row) => row.kind === Project.name && row.name.trim().toLowerCase() === wanted)
+		.map(({ workspace }) => workspace)
+		.sort(); // By age, because IDs start with the time
+	if (found !== undefined) return found;
+	// Sessions that the owner starts there begin in `folder`. Tasks have folders of their own
+	const made = await makeWorkspace(
+		things,
+		Project,
+		{ workspace: pi, name: nameOf(name), by: BY, input: { folder } },
+		ctx,
+	);
+	return made.workspace;
 }
 
 async function rename({ conversation, title }: Fields, ctx: ServerCtx): Promise<Answer> {

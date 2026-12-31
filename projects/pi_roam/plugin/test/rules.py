@@ -35,7 +35,7 @@ with TemporaryDirectory() as state:
     world = World()
     world.add("p1", edited_at=now - timedelta(hours=1))
     agent = PiRoamAgent(sys.stdin, sys.stdout)
-    tool = Tool("Pi Roam", "https://roam.example.com/x/p/session", folder)
+    tool = Tool("Pi Roam", "https://roam.example.com/x/p/session", folder, "Hexrepo")
     service = Service(world, Path(state), now, tool, agent)
     service.switch(is_on=True)
 
