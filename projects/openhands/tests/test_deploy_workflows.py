@@ -1,0 +1,185 @@
+"""GitHub deploys both apps to the home cluster, each time with approval."""
+
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[3]
+PROJECTS = REPO / "projects"
+WORKFLOWS = REPO / ".github/workflows"
+APPS = {"openhands": "openhands/infra/k3s/app", "pi_roam": "pi_roam/infra/app"}
+
+
+def load(name: str) -> dict[str, Any]:
+    workflow: dict[str, Any] = yaml.safe_load((WORKFLOWS / f"{name}.yaml").read_text())
+    return workflow
+
+
+def deployed_paths(name: str) -> list[str]:
+    """What the workflow compares, to see whether the cluster needs a deploy."""
+    paths: str = load(name)["env"]["DEPLOYED"]
+    return paths.split()
+
+
+def is_covered(file: Path, name: str) -> bool:
+    path = file.relative_to(REPO).as_posix()
+    return any(
+        path == one or path.startswith(f"{one}/")
+        for one in deployed_paths(name)
+        if not one.startswith(":")
+    )
+
+
+@pytest.mark.parametrize(("name", "app"), APPS.items())
+def test_every_file_on_the_cluster_starts_a_deploy(name: str, app: str) -> None:
+    """A missing one would merge, and quietly never go live."""
+    folder = PROJECTS / app
+    settings = yaml.safe_load((folder / "kustomization.yaml").read_text())
+    listed = [
+        entry.split("=")[-1]
+        for generator in settings["configMapGenerator"]
+        for entry in generator["files"]
+    ]
+    files = [(folder / one).resolve() for one in [*settings["resources"], *listed]]
+
+    assert [str(file) for file in files if not is_covered(file, name)] == []
+
+
+def test_every_file_in_the_image_starts_a_deploy() -> None:
+    dockerfile = (PROJECTS / "pi_roam/image/Dockerfile").read_text()
+    dockerfile = dockerfile.replace("\\\n", " ")
+    copies = re.findall(
+        r"^COPY (?!--from)(?:--\S+ )*(.+) \S+$", dockerfile, re.MULTILINE
+    )
+    files = [PROJECTS / one for copy in copies for one in copy.split()]
+
+    assert len(files) > 10
+    assert [str(file) for file in files if not is_covered(file, "pi_roam")] == []
+
+
+@pytest.mark.parametrize("name", APPS)
+def test_compared_paths_exist(name: str) -> None:
+    paths = [one.removeprefix(":!") for one in deployed_paths(name)]
+
+    assert [one for one in paths if not (REPO / one).exists()] == []
+
+
+@pytest.mark.parametrize("name", APPS)
+def test_a_deploy_needs_passed_tests_and_approval(name: str) -> None:
+    job = load(name)["jobs"]["deploy"]
+
+    assert "test" in job["needs"]
+    assert job["environment"] == "production"
+    assert job["if"].startswith("github.ref == 'refs/heads/main' && (")
+    assert job["concurrency"]["cancel-in-progress"] is False
+
+
+@pytest.mark.parametrize("name", APPS)
+def test_it_waits_for_the_agents_then_deploys_and_checks(name: str) -> None:
+    steps = load(name)["jobs"]["deploy"]["steps"]
+    commands = "\n".join(step.get("run", "") for step in steps)
+
+    order = ["add-mask", "wait-for-agents.sh", "FETCH_HEAD", "--keep-secrets", "verify"]
+    places = [commands.index(one) for one in order]
+    assert places == sorted(places)
+
+
+def git(folder: Path, *args: str) -> str:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    done = subprocess.run(
+        ["git", *identity, *args],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+def commit(folder: Path, name: str) -> str:
+    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text(name)
+    git(folder, "add", ".")
+    git(folder, "commit", "-qm", name)
+    return git(folder, "rev-parse", "HEAD")
+
+
+def run_step(folder: Path, job: str, marker: str, **env: str) -> int:
+    """Runs one real step of the workflow in another repository."""
+    workflow = load("openhands")
+    steps = workflow["jobs"][job]["steps"]
+    script = next(s["run"] for s in steps if marker in s.get("run", ""))
+    variables = {
+        "DEPLOYED": workflow["env"]["DEPLOYED"],
+        "GITHUB_WORKSPACE": str(folder),
+    }
+    return subprocess.run(
+        ["bash", "-e", "-c", script],
+        cwd=folder,
+        env=os.environ | variables | env,
+        check=False,
+    ).returncode
+
+
+CHANGES = pytest.mark.parametrize(
+    ("changed", "is_deployed"),
+    [
+        ("projects/openhands/src/x.py", True),
+        ("projects/openhands/apps/task-board/test/x.js", False),
+        ("README.md", False),
+    ],
+)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    git(folder, "init", "-q", "-b", "main")
+    git(folder, "remote", "add", "origin", ".")
+    commit(folder, "first")
+    return folder
+
+
+@CHANGES
+def test_only_a_change_to_what_is_deployed_asks_for_approval(
+    repo: Path, tmp_path: Path, changed: str, is_deployed: bool
+) -> None:
+    before = git(repo, "rev-parse", "HEAD")
+    after = commit(repo, changed)
+    output = tmp_path / "output"
+    output.touch()
+
+    code = run_step(
+        repo,
+        "test",
+        "deploy=true",
+        BEFORE=before,
+        GITHUB_SHA=after,
+        GITHUB_OUTPUT=str(output),
+    )
+
+    assert code == 0
+    assert output.read_text() == ("deploy=true\n" if is_deployed else "")
+
+
+@CHANGES
+def test_an_older_deploy_never_replaces_a_newer_version(
+    repo: Path, changed: str, is_deployed: bool
+) -> None:
+    commit(repo, changed)
+    git(repo, "checkout", "-q", "--detach", "HEAD~1")
+
+    assert run_step(repo, "deploy", "FETCH_HEAD") == (1 if is_deployed else 0)
+
+
+@pytest.mark.parametrize("name", APPS)
+def test_both_checks_compare_the_same_files(name: str) -> None:
+    text = (WORKFLOWS / f"{name}.yaml").read_text()
+
+    assert text.count("-- $DEPLOYED") == 2

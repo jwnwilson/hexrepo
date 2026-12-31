@@ -67,7 +67,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
    kubectl kustomize --load-restrictor LoadRestrictionsNone infra/k3s/app
    ```
 3. If you changed `src/harness`, `src/notion_station`, `apps/task-board`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
-4. After the merge, and with the owner's approval, deploy from an updated `main`, then verify. A deploy restarts OpenHands and interrupts running conversations.
+4. After the merge, GitHub deploys to the home cluster and verifies it, once the owner approves the waiting job. Never approve it yourself. Hetzner is deployed by hand: with the owner's approval, deploy from an updated `main`, then verify, which interrupts running conversations. If you add a file or folder that runs on the cluster, `tests/test_deploy_workflows.py` checks that a change to it starts a deploy.
 5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
 
 **Extend OpenHands, don't fork it.** Use an OpenHands App like `apps/chat-extras`, so a new release stays a version change.

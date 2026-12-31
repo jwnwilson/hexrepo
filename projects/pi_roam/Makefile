@@ -38,11 +38,10 @@ image:
 check-image:
 	./scripts/check-image.sh $(IMAGE)
 
-# GitHub Actions runs this on main
+# GitHub Actions runs this on main, then deploys the digest it prints
 publish-image:
-	docker push $(IMAGE)
-	@echo "Put this digest in infra/app/kustomization.yaml:"
-	@docker inspect --format '{{index .RepoDigests 0}}' $(IMAGE)
+	@docker push -q $(IMAGE) > /dev/null
+	@docker inspect --format '{{index .RepoDigests 0}}' $(IMAGE) | cut -d @ -f 2
 
 # Creates .env.roam and lists what is left to do
 setup:

@@ -29,6 +29,29 @@ on:
       - projects/openhands/scripts/**
       - .github/workflows/pi_roam.yaml
 
+  # To deploy again without a change. "Don't wait" interrupts working agents
+  workflow_dispatch:
+    inputs:
+      skip_wait:
+        description: Don't wait for working agents
+        type: boolean
+        default: false
+
+env:
+  # What runs on the cluster. Only a change to one of these needs a deploy
+  DEPLOYED: >-
+    projects/pi_roam/image
+    projects/pi_roam/infra/app
+    projects/pi_roam/plugin
+    projects/pi_roam/pyproject.toml
+    projects/pi_roam/uv.lock
+    projects/openhands/apps/task-board/extension.js
+    projects/openhands/infra/host
+    projects/openhands/infra/k3s/app
+    projects/openhands/src/harness
+    projects/openhands/src/notion_station
+    :!projects/pi_roam/plugin/test
+
 permissions:
   contents: read
 
@@ -40,6 +63,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.changes.outputs.deploy }}
     defaults:
       run:
         working-directory: projects/pi_roam
@@ -68,11 +93,24 @@ jobs:
       run: make image
     - name: Check the image
       run: make check-image
+    # Most changes don't touch what runs on the cluster, so they need no approval
+    - name: See whether the cluster needs a deploy
+      id: changes
+      if: github.event_name == 'push'
+      working-directory: .
+      env:
+        BEFORE: ${{ github.event.before }}
+      run: |
+        git fetch -q --depth=1 origin "$BEFORE" || true
+        # shellcheck disable=SC2086 # One argument for each path
+        git diff --quiet "$BEFORE" "$GITHUB_SHA" -- $DEPLOYED || echo "deploy=true" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -88,4 +126,54 @@ jobs:
       env:
         TOKEN: ${{ github.token }}
     - name: Build and publish
-      run: make image && make publish-image
+      id: publish
+      run: |
+        make image
+        digest=$(make -s publish-image)
+        echo "Published $digest"
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # Waits for the owner's approval, and uses production credentials
+  deploy:
+    needs: [ test, publish ]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: deploy-pi-roam
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: projects/pi_roam
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    # First, so that an expired login stops the deploy before anything changes
+    - name: Log in to the cluster
+      env:
+        KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      run: |
+        mkdir -p ~/.kube
+        (umask 077 && base64 -d <<< "$KUBE_CONFIG" > ~/.kube/config)
+        kubectl get namespace pi-roam
+        # This log is public, so hide the home network's addresses if an error shows one
+        kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    - name: Wait until no agent is working
+      if: ${{ !inputs.skip_wait }}
+      run: ../openhands/scripts/wait-for-agents.sh pi-roam
+    # Or approving two waiting deploys in the wrong order would bring the old one back
+    - name: Stop if main has a newer version
+      run: |
+        git fetch -q --depth=1 origin main
+        # shellcheck disable=SC2086 # One argument for each path
+        git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
+          { echo "::error::main has a newer version. Approve its deploy instead."; exit 1; }
+    - name: Deploy
+      env:
+        IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+      run: ./scripts/deploy.sh --keep-secrets
+    # Pi Roam may still be starting the first time
+    - name: Check the login and the agent's limits
+      run: ./scripts/verify.sh || { sleep 60; ./scripts/verify.sh; }

@@ -41,10 +41,12 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run(project: Path, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+def run(
+    project: Path, script: str, *args: str, **env: str
+) -> subprocess.CompletedProcess[str]:
     path = f"{project / 'bin'}{os.pathsep}{os.environ['PATH']}"
     return subprocess.run(
-        [project / "scripts" / script],
+        [project / "scripts" / script, *args],
         env={**os.environ, "PATH": path, **env},
         capture_output=True,
         text=True,
@@ -119,6 +121,7 @@ case "$*" in
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
   "exec "*) exit "${EXEC_EXIT:-0}" ;;
+  "get secret "*) exit "${SECRETS_EXIT:-0}" ;;
   "apply -f -")
     content=$(cat)
     if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
@@ -283,6 +286,40 @@ def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
     assert calls(cluster).count("delete secret") == 1
 
 
+def test_github_deploys_without_the_secrets(cluster: Path) -> None:
+    """GitHub has none of them, so it must leave the ones on the cluster alone."""
+    (cluster / ".env.k3s").unlink()
+    (cluster / APP_KEY_FILE).unlink()
+
+    result = run(cluster, "k3s-deploy.sh", "--keep-secrets")
+
+    assert result.returncode == 0, result.stderr
+    assert "kind: StatefulSet" in applied(cluster)
+    assert "kind: Secret" not in applied(cluster)
+    assert "delete" not in calls(cluster)
+    assert "rollout restart" not in calls(cluster)
+    assert f"https://{UI_HOST}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("option", "env", "message"),
+    [
+        ("--keep-secrets", {"SECRETS_EXIT": "1"}, "make k3s-deploy"),
+        ("--keep-secrets", {"AGENT_ALLOWED": "true"}, "permissions"),
+        ("--keep-secret", {}, "Usage"),
+    ],
+    ids=["never installed", "agent is an admin", "unknown option"],
+)
+def test_github_deploy_changes_nothing_when_it_cannot_be_right(
+    cluster: Path, option: str, env: dict[str, str], message: str
+) -> None:
+    result = run(cluster, "k3s-deploy.sh", option, **env)
+
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert "apply" not in calls(cluster)
+
+
 # Runs the checks that the agent is blocked, locally: nc answers for the hosts in
 # OPEN. The addresses are for documentation, so they are never real.
 VERIFY_STAND_INS = {
@@ -338,7 +375,6 @@ def test_verify_says_why_the_agent_was_not_blocked(
     for name, script in VERIFY_STAND_INS.items():
         (project / "bin" / name).write_text(f"#!/bin/bash\n{script}\n")
         (project / "bin" / name).chmod(0o755)
-    write_env(project / ".env.k3s", {**HOST_ENV, "UI_HOST": UI_HOST})
 
     result = run(project, "k3s-verify.sh", OPEN=open_hosts, EXEC_EXIT=exec_exit)
 

@@ -14,15 +14,21 @@ Run everything from this folder. You need the OpenHands settings (`../openhands/
 
 1. **Image.** GitHub Actions publishes it when a change reaches `main`.
    1. After the first time, make the package public: on GitHub, open your profile, then **Packages > pi-roam > Package settings > Change visibility**. It holds no secrets.
-   2. Copy the digest from the end of the workflow's `publish` job to `infra/app/kustomization.yaml`, after the version: `newTag: 1.12.0@sha256:...`. `make deploy` refuses to run without it.
+   2. Copy the digest from the end of the workflow's `publish` job, for step 6.
 2. **Settings.** Run `make setup`. It creates `.env.roam` from the OpenHands settings.
 3. **Claude.** In the [Claude Console](https://platform.claude.com/), create a workspace called `pi-roam` with a monthly spending limit, then an API key in it. Copy the key and run `make secret NAME=ANTHROPIC_API_KEY`. Use is billed on top of any Claude plan, and the agent can read the key, so the limit matters.
 4. **Auth0.** On the application's **URLs** tab, add `https://roam.jwnwilson.co.uk/oauth2/callback` next to the others.
 5. **DNS.** Run `make apply`. It shows the plan and asks first.
-6. **Install.** Run `make deploy`, then `make verify`. Every line must say `ok`.
+6. **Install.** Run `IMAGE_DIGEST=sha256:... make deploy` with that digest, then `make verify`. Every line must say `ok`.
 7. **Sign in.** Open `https://roam.jwnwilson.co.uk` and log in with Auth0. That also signs you in to Pi Roam as its owner, on any device.
 
 Put repositories in `/home/pi/projects`. It is the only folder that the agent's Docker can also see.
+
+## Updates
+
+GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github): approve it in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
+
+`make deploy` is for changed settings. It keeps the image that is running, so don't use it for a new version.
 
 ## Start tasks from Notion
 
@@ -56,7 +62,7 @@ The board works while tasks are paused.
 | `make setup` | Create `.env.roam` and list what is left to do |
 | `make secret NAME=...` | Save the clipboard as a setting, without showing it |
 | `make plan`, `make apply` | Show or make the DNS record |
-| `make deploy` | Install or update. Only restarts Pi Roam if something changed |
+| `make deploy` | Install, or apply changed settings. Only restarts Pi Roam if something changed |
 | `make verify` | Check the login and the agent's limits |
 | `make login-link` | Print a one-time link that signs a browser in as the owner, if Auth0 alone doesn't |
 | `make status`, `make logs`, `make shell` | Look at the running pods |

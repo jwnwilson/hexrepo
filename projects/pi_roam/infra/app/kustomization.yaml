@@ -12,11 +12,11 @@ resources:
   - ingress.yaml
 
 images:
-  # `make deploy` refuses this until its digest is here. The Pi Roam workflow
-  # prints the digest each time it publishes the image.
+  # scripts/deploy.sh puts the digest here: the image that GitHub just built, or
+  # the one that is running
   - name: pi-roam
     newName: ghcr.io/jwnwilson/pi-roam
-    newTag: 1.12.0@sha256:d8aa8a6dfe27a9cf89e034ce7dfc454dbe7480250ae2b9e4f6fc3c52fd02d45b
+    newTag: 1.12.0@IMAGE_DIGEST
   # Only for its Python, which runs the GitHub token job as in OpenHands
   - name: agent-canvas
     newName: ghcr.io/openhands/agent-canvas

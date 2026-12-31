@@ -16,7 +16,9 @@ PROJECT = Path(__file__).resolve().parents[1]
 OPENHANDS = PROJECT.parent / "openhands"
 UI_HOST = "roam.jwnwilson.co.uk"
 CLAUDE_KEY = "sk-ant-" + "k" * 40
-DIGEST = "@sha256:" + "a" * 64
+DIGEST = "sha256:" + "a" * 64
+OTHER_DIGEST = "sha256:" + "b" * 64
+RUNNING_IMAGE = f"ghcr.io/jwnwilson/pi-roam:1.0.0@{DIGEST}"
 SHARED = tuple(
     name
     for name in required_names({}, "roam")
@@ -68,7 +70,13 @@ def run(project: Path, script: str, *args: str, **env: str) -> tuple[int, str]:
     path = f"{project / 'bin'}{os.pathsep}{os.environ['PATH']}"
     result = subprocess.run(
         [project / "scripts" / script, *args],
-        env={**os.environ, "PATH": path, "UV_NO_SYNC": "1", **env},
+        env={
+            **os.environ,
+            "PATH": path,
+            "UV_NO_SYNC": "1",
+            "RUNNING_IMAGE": RUNNING_IMAGE,
+            **env,
+        },
         capture_output=True,
         text=True,
         timeout=60,
@@ -146,6 +154,8 @@ case "$*" in
   "create -f - -o jsonpath"*) 
     # One answer for each question
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
+  "get statefulset roam "*image*) echo "${RUNNING_IMAGE-}" ;;
+  "get statefulset roam "*) echo "${SECRETS_VERSION-}" ;;
   "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
   *"pi-roam login --link"*)
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
@@ -164,11 +174,6 @@ def cluster(project: Path) -> Path:
     stand_in(project, "kubectl", KUBECTL.replace("REAL_KUBECTL", real))
     write_env(project / ".env.roam", ROAM_ENV)
     (project / APP_KEY_FILE).write_text("key")
-    kustomization = project / "infra/app/kustomization.yaml"
-    lines = kustomization.read_text().splitlines()
-    index = next(i for i, line in enumerate(lines) if "jwnwilson/pi-roam" in line) + 1
-    pinned = f"{lines[index].split('@')[0]}{DIGEST}"
-    kustomization.write_text("\n".join([*lines[:index], pinned, *lines[index + 1 :]]))
     return project
 
 
@@ -272,15 +277,61 @@ def test_deploy_stops_when_the_address_differs(cluster: Path) -> None:
     assert recorded(cluster, "applied") == ""
 
 
-def test_deploy_stops_when_an_image_is_not_pinned(cluster: Path) -> None:
-    path = cluster / "infra/app/kustomization.yaml"
-    path.write_text(path.read_text().replace(DIGEST, ""))
+def deployed_images(project: Path) -> list[str]:
+    return re.findall(r"image: ghcr.io/jwnwilson/(\S+)", recorded(project, "applied"))
 
-    code, output = run(cluster, "deploy.sh")
+
+@pytest.mark.parametrize(
+    ("env", "digest"), [({}, DIGEST), ({"IMAGE_DIGEST": OTHER_DIGEST}, OTHER_DIGEST)]
+)
+def test_deploy_keeps_the_running_image_unless_given_another(
+    cluster: Path, env: dict[str, str], digest: str
+) -> None:
+    code, output = run(cluster, "deploy.sh", **env)
+
+    assert code == 0, output
+    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"]
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"RUNNING_IMAGE": ""},
+        {"RUNNING_IMAGE": "ghcr.io/jwnwilson/pi-roam:1.12.0"},
+        {"IMAGE_DIGEST": "latest"},
+        {"IMAGE_DIGEST": ""},
+    ],
+    ids=["first install", "running without a digest", "not a digest", "lost digest"],
+)
+def test_deploy_stops_without_an_exact_image(
+    cluster: Path, env: dict[str, str]
+) -> None:
+    code, output = run(cluster, "deploy.sh", **env)
 
     assert code == 1
-    assert "ghcr.io/jwnwilson/pi-roam" in output
-    assert recorded(cluster, "calls") == ""
+    assert "IMAGE_DIGEST" in output
+    assert recorded(cluster, "applied") == ""
+
+
+def test_github_deploys_without_the_secrets(cluster: Path) -> None:
+    """A different version would restart Pi Roam, or hide a later change."""
+    (cluster / ".env.roam").unlink()
+    (cluster / APP_KEY_FILE).unlink()
+
+    code, output = run(cluster, "deploy.sh", "--keep-secrets", SECRETS_VERSION="c" * 64)
+
+    assert code == 0, output
+    assert secrets_versions(cluster) == ["c" * 64] * 2
+    assert "kind: Secret" not in recorded(cluster, "applied")
+    assert "delete" not in recorded(cluster, "calls")
+
+
+def test_github_deploy_needs_an_earlier_install(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", "--keep-secrets")
+
+    assert code == 1
+    assert "make deploy" in output
+    assert recorded(cluster, "applied") == ""
 
 
 def test_deploy_stops_when_the_cluster_refuses_a_secret(cluster: Path) -> None:

@@ -7,7 +7,7 @@ PROBE_IMAGE=alpine:3.23
 NODE=desktop-worker-01
 
 cd "$(dirname "$0")/.." || exit 1
-ui_host=$(ENV_FILE=.env.k3s ./scripts/setting.sh UI_HOST) || exit 1
+ui_host=$(sed -n 's/^    - host: //p' infra/k3s/app/ingress.yaml)
 failures=0
 
 # Looked up, because this repo is public

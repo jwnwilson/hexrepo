@@ -11,5 +11,5 @@
 - **Notion tasks have one set of rules**, in `projects/openhands/src/notion_station`, for both tools. The plugin in `projects/pi_roam/plugin` only starts, messages, stops and reads sessions. Never put a status, limit, message, or Notion or GitHub call in TypeScript.
 - **Pi Roam doesn't start if its plugin fails to load.** Run `make image` and `make check-image` after any change to it.
 - The agent can read Pi Roam's Notion token, which the owner accepted. Its connection must only open the task board.
-- **A new image takes two pull requests.** GitHub publishes the image after the first one merges. The second pins its digest in `infra/app/kustomization.yaml`. Don't deploy before the second one merges: `make deploy` only checks that there is a digest, so it would deploy the old image without an error.
+- **GitHub builds and deploys a new image** after the merge, once the owner approves. `make deploy` keeps the image that is running, so it can't deliver a new one unless you set `IMAGE_DIGEST`.
 - The owner runs `make secret`, `make apply`, `make login-link` and `make destroy`.
