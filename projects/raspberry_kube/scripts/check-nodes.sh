@@ -10,19 +10,34 @@ work=$(mktemp -d)
 STEP_LIMIT=720 # Seconds. Longer than the playbook gives one node to join
 export ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_SSH_COMMON_ARGS="-o UserKnownHostsFile=/dev/null"
 
+step=""
 cleanup() {
+  stop_step
   docker ps -aq --filter "name=^$name-" | xargs -r docker rm -fv > /dev/null
   docker network rm "$name" > /dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
+# Each step gets a process group of its own, so that all of it can be stopped
+stop_step() {
+  [[ -n $step ]] && kill -0 "$step" 2> /dev/null || return 0
+  kill -- "-$step" 2> /dev/null || true
+  sleep 2
+  kill -9 -- "-$step" 2> /dev/null || true
+}
 report() { # description, command...
-  "${@:2}" > "$work/log" 2>&1 &
-  local step=$! end=$((SECONDS + STEP_LIMIT))
+  set -m
+  "${@:2}" > "$work/log" 2>&1 < /dev/null &
+  set +m
+  step=$!
+  local end=$((SECONDS + STEP_LIMIT))
   while kill -0 "$step" 2> /dev/null && ((SECONDS < end)); do sleep 1; done
   # Without this, a stuck step ends with no log
-  if kill "$step" 2> /dev/null; then echo "Stopped after $STEP_LIMIT seconds" >> "$work/log"; fi
+  if kill -0 "$step" 2> /dev/null; then
+    stop_step
+    echo "Stopped after $STEP_LIMIT seconds" >> "$work/log"
+  fi
   if wait "$step"; then echo "ok    $1"; else
     echo "FAIL  $1" >&2
     tail -40 "$work/log" >&2
@@ -62,9 +77,9 @@ machine() { # name, last part of its address, inventory settings
   echo "        $1: {ansible_port: $port, node_address: $(address "$2"), $3}" >> "$work/inventory.yaml"
 }
 printf '    control_plane:\n      hosts:\n' >> "$work/inventory.yaml"
-machine master 10 'node_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"], cable_and_wifi: true, restart_every_night: true'
+machine master 2 'node_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"], cable_and_wifi: true, restart_every_night: true'
 printf '    workers:\n      hosts:\n' >> "$work/inventory.yaml"
-machine worker 11 'node_labels: [dedicated=inference, node-type=llm-api], node_taints: ["dedicated=inference:NoSchedule"]'
+machine worker 3 'node_labels: [dedicated=inference, node-type=llm-api], node_taints: ["dedicated=inference:NoSchedule"]'
 
 for machine in master worker; do
   report "$machine starts" sh -c "for _ in \$(seq 60); do docker exec $name-$machine systemctl is-active ssh && exit; sleep 1; done; exit 1"
@@ -80,7 +95,10 @@ on worker rm /usr/local/bin/k3s
 
 report "a dry run works on an empty machine" play --check --diff
 report "and changes nothing" on master sh -c '! ls /etc/rancher'
-report "the playbook runs" play
+# shellcheck disable=SC2119
+cut_short() { ! play -e k3s_install_limit=1 && grep -q '"rc": 124' "$work/log"; }
+report "stops an install that takes too long" cut_short
+report "the playbook runs, and finishes that install" play
 kubectl() { on master k3s kubectl "$@"; }
 node() { [[ "$(kubectl get node "$1" -o jsonpath="$2")" == *"$3"* ]]; }
 report "the control plane keeps other apps away" node master '{.spec.taints[*].key}' node-role.kubernetes.io/control-plane
@@ -91,8 +109,12 @@ report "boot settings stay on one line" on master sh -c '[ "$(cat /boot/firmware
 report "only the control plane restarts every night" sh -c "docker exec $name-master grep -q '^0 4 .*reboot' /etc/cron.d/nightly-restart && ! docker exec $name-worker test -e /etc/cron.d/nightly-restart"
 report "others can't read the key that lets a node join" on worker sh -c '[ "$(stat -c %a /etc/rancher/k3s/config.yaml)" = 600 ]'
 report "the login is saved for you alone" sh -c "ls -l '$work/login.yaml' | grep -q '^-rw-------'"
-report "and points at the control plane" grep -q "server: https://$(address 10):6443" "$work/login.yaml"
+report "and points at the control plane" grep -q "server: https://$(address 2):6443" "$work/login.yaml"
 
+# As if the installer stopped just before it enabled K3s
+on worker sh -c 'systemctl disable --now k3s-agent && rm /etc/systemd/system/k3s-agent.service' > /dev/null 2>&1
+repairs() { play && on worker systemctl is-active k3s-agent; }
+report "repairs an install that was cut short" repairs
 # shellcheck disable=SC2119
 again() { play && ! grep -E 'changed=[1-9]' "$work/log"; }
 report "running it again changes nothing" again

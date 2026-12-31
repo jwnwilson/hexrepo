@@ -15,15 +15,17 @@
   # The workers' file holds the key that lets a node join
   no_log: true
 
+# The installer copies K3s first and enables it later, so one that was cut short
+# has the right version but isn't enabled
 - name: Read the installed version
-  ansible.builtin.command: k3s --version
+  ansible.builtin.shell: "k3s --version && systemctl is-enabled {{ k3s_service }}"
   register: installed
   changed_when: false
   failed_when: false
   check_mode: false
 
 - name: Install this version
-  when: k3s_version not in installed.stdout | default('')
+  when: installed.rc != 0 or k3s_version not in installed.stdout
   block:
     - name: Download the installer
       ansible.builtin.get_url:
@@ -33,10 +35,10 @@
         mode: "0755"
 
     # It downloads K3s and checks its checksum. A worker waits until it has joined,
-    # which is forever if it can't reach the control plane
-    - name: Install K3s (stops after 10 minutes, if this node can't join)
-      timeout: 600
-      ansible.builtin.command: "/usr/local/sbin/k3s-install.sh {{ k3s_role }}"
+    # which is forever if it can't reach the control plane. The limit is set on the node
+    # itself, so that nothing keeps running there
+    - name: Install K3s, or stop if this node can't join in time
+      ansible.builtin.command: "timeout {{ k3s_install_limit }} /usr/local/sbin/k3s-install.sh {{ k3s_role }}"
       environment:
         INSTALL_K3S_VERSION: "{{ k3s_version }}"
       register: install
@@ -44,6 +46,6 @@
 
 - name: Use changed settings
   ansible.builtin.systemd_service:
-    name: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+    name: "{{ k3s_service }}"
     state: restarted
   when: settings is changed and install is skipped and not ansible_check_mode

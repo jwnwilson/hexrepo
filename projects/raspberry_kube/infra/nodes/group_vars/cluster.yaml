@@ -3,6 +3,9 @@ k3s_version: v1.36.8+k3s1
 # Of install.sh at that version. Change both together
 k3s_installer_sha256: 46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad
 
+# Seconds to download K3s and join. After that, nodes-apply stops with an error
+k3s_install_limit: 600
+
 k3s_config: /etc/rancher/k3s/config.yaml
 boot_settings: /boot/firmware/cmdline.txt
 # Changes when a node restarts. Only the test in Docker needs another one
