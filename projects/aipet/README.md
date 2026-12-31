@@ -45,6 +45,7 @@ pnpm dev          # starts both client (port 8080) and server (port 3000) via Tu
 Copy `apps/server/.env.example` to `apps/server/.env`. The main settings:
 - `ANTHROPIC_API_KEY` — for the Claude chat service
 - `AIPET_LLM_URL` — URL of the aipet_llm service (default: `http://localhost:8000`)
+- `AIPET_LLM_INFER_PATH` — which inference instance answers. Production uses the Laya decision model, `/api/inferences/5331c633-2c86-4525-afaf-021c1c293d56/infer`. It comes from the GitHub secret of the same name, so changing the model means changing that secret and deploying again
 
 ## aipet_llm API Contract
 
