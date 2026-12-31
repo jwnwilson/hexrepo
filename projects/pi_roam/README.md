@@ -32,7 +32,7 @@ GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/
 
 ## Start tasks from Notion
 
-Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit on GitHub. See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
+Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the same rules. It starts a task, asks you questions as comments, opens a pull request, and merges it once you approve that exact commit, on GitHub or [with a comment in Notion](../openhands/README.md#approve-with-a-comment-in-notion). See [how it works](../openhands/README.md#8-start-tasks-from-notion-optional).
 
 1. In Notion, add a select column **Agent** with `OpenHands` and `Pi Roam`. A task with no Agent goes to OpenHands.
 2. Give each tool its own view, so they never take the same task. OpenHands' view needs the filter "Agent is not Pi Roam". Pi Roam's needs only "Agent is Pi Roam". The [task board](#task-board) shows the tasks in that view, with only the latest 10 that are Done.

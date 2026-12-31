@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx
 
-from notion_station.notion import Board
+from harness_helper.adaptor.notion import NotionBoard
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 VIEW = "/v1/views/view/queries"
@@ -107,9 +107,9 @@ class FakeNotion:
     def status_of(self, page_id: str) -> str:
         return str(self.pages[page_id]["properties"]["Status"]["status"]["name"])
 
-    def board(self) -> Board:
+    def board(self) -> NotionBoard:
         transport = httpx.MockTransport(self)
-        return Board(
+        return NotionBoard(
             httpx.Client(transport=transport, base_url="http://x"), "db", "view"
         )
 
@@ -225,7 +225,9 @@ class FakeNotion:
 
     def _comments(self, request: httpx.Request, body: Any) -> httpx.Response:
         if request.method == "GET":
-            said = self.comments[request.url.params["block_id"]]
+            said = self.comments.get(request.url.params["block_id"])
+            if said is None:
+                return _answer(404)
             return _answer(200, {"results": said, "has_more": False})
         name = body.get("display_name", {}).get("custom", {}).get("name", "")
         content = body["rich_text"][0]["text"]["content"]

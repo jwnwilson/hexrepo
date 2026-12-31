@@ -11,7 +11,7 @@ ConditionPathExists=/etc/harness/notion.env
 StartLimitIntervalSec=0
 
 [Service]
-# Shared with notion-station.service, as only its user can see whether that is
+# Shared with harness-helper.service, as only its user can see whether that is
 # switched on. systemd reads the settings as root, so the agent never can
 DynamicUser=yes
 User=notion-station
@@ -20,7 +20,7 @@ StateDirectoryMode=0700
 EnvironmentFile=/etc/harness/notion.env
 Environment=PYTHONPATH=/opt/harness/src
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m task_board.main
+ExecStart=/usr/bin/python3 -m harness_helper.interactor.board_server
 Restart=on-failure
 RestartSec=5
 MemoryMax=256M

@@ -13,6 +13,7 @@ SWAP_SIZE=4G
 
 RELEASE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HOST_DIR=$RELEASE_DIR/infra/host
+UNIT_DIR=/etc/systemd/system
 
 as_agent() {
   runuser -u agent -- env -C /home/agent HOME=/home/agent \
@@ -77,7 +78,7 @@ install_code() {
   install -m 0755 "$HOST_DIR/git-credential-harness" "$HOST_DIR/gh" /usr/local/bin/
   install -m 0644 "$HOST_DIR/gitconfig" /etc/gitconfig
   install -m 0644 "$HOST_DIR"/*.service "$HOST_DIR"/*.socket "$HOST_DIR"/*.timer \
-    /etc/systemd/system/
+    "$UNIT_DIR/"
 }
 
 install_agent_instructions() {
@@ -123,6 +124,17 @@ install_apps() {
     echo "The chat extras or the task board page were not installed. Run the deploy again to retry." >&2
 }
 
+# The harness helper's name before 2027. Both at once would start tasks twice
+remove_notion_station() {
+  local unit
+  for unit in notion-station.timer notion-station.service; do
+    [[ -f "$UNIT_DIR/$unit" ]] || continue
+    systemctl disable --now "$unit"
+    rm "$UNIT_DIR/$unit"
+  done
+  systemctl daemon-reload
+}
+
 start_services() {
   systemctl daemon-reload
   systemctl enable --now github-token.timer
@@ -134,7 +146,8 @@ start_services() {
   docker compose --env-file /etc/harness/edge.env -f /opt/harness/edge/compose.yaml \
     up -d --quiet-pull --force-recreate --remove-orphans
   # Takes no new tasks until "make notion-resume"
-  systemctl enable --now notion-station.timer
+  remove_notion_station
+  systemctl enable --now harness-helper.timer
   install_apps
   systemd-run --quiet --pipe --wait -p EnvironmentFile=/etc/harness/canvas.env \
     -E PYTHONPATH=/opt/harness/src /usr/bin/python3 -m harness.weekly_review --day monday ||

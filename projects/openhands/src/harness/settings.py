@@ -28,6 +28,9 @@ SERVICE_KEYS = {"openhands": "LOCAL_BACKEND_API_KEY", "roam": "ANTHROPIC_API_KEY
 DEFAULT_SERVICE = "openhands"
 # Optional, but only as a set
 NOTION = ("NOTION_TOKEN", "NOTION_DATABASE_ID", "NOTION_VIEW_ID")
+# The same, and only with Notion. "make k3s-approver" fills them in
+APPROVER = ("APPROVER_APP_ID", "APPROVER_INSTALLATION_ID", "APPROVER_OWNER")
+APPROVER_KEY_FILE = "approver-app.pem"
 # systemd and Docker Compose each treat these differently in env files
 UNSAFE_CHARACTERS = re.compile(r"[\s'\"\\$#]")
 # Whole addresses only, so a typo can't let in a whole domain
@@ -55,17 +58,35 @@ def required_names(
     if service != DEFAULT_SERVICE:
         shared = (name for name in REQUIRED if name != SERVICE_KEYS[DEFAULT_SERVICE])
         names = (*shared, SERVICE_KEYS[service])
-    has_notion = len(find_missing(NOTION, env)) < len(NOTION)
-    return (*names, *NOTION) if has_notion else names
+    if _has_any(APPROVER, env):
+        return (*names, *NOTION, *APPROVER)
+    return (*names, *NOTION) if _has_any(NOTION, env) else names
+
+
+def _has_any(names: Sequence[str], env: Mapping[str, str]) -> bool:
+    return len(find_missing(names, env)) < len(names)
+
+
+def _task_repository(env: Mapping[str, str]) -> str:
+    return env["GITHUB_REPOSITORIES"].split(",")[0].strip()
+
+
+def _approver_files(env: Mapping[str, str]) -> dict[str, str]:
+    if find_missing(APPROVER, env):
+        return {}
+    pairs = [
+        *((name, env[name]) for name in APPROVER),
+        ("TASK_REPOSITORY", _task_repository(env)),
+    ]
+    return {"approver.env": _env_file(pairs)}
 
 
 def _notion_files(env: Mapping[str, str]) -> dict[str, str]:
     if find_missing(NOTION, env):
         return {}
-    repository = env["GITHUB_REPOSITORIES"].split(",")[0].strip()
     pairs = [
         *((name, env[name]) for name in NOTION),
-        ("TASK_REPOSITORY", repository),
+        ("TASK_REPOSITORY", _task_repository(env)),
         ("UI_HOST", env["UI_HOST"]),
     ]
     return {"notion.env": _env_file(pairs)}
@@ -88,7 +109,11 @@ def _service_files(env: Mapping[str, str], service: str) -> dict[str, str]:
         return {f"{service}.env": _env_file(pairs), **_notion_files(env)}
     # OpenHands answers 403 to any public name that isn't listed
     pairs = [(key, env[key]), ("OH_ALLOWED_HOSTS", env["UI_HOST"])]
-    return {"canvas.env": _env_file(pairs), **_notion_files(env)}
+    return {
+        "canvas.env": _env_file(pairs),
+        **_notion_files(env),
+        **_approver_files(env),
+    }
 
 
 def render_files(
@@ -150,6 +175,8 @@ def check(
         )
     if not app_key.is_file():
         raise SettingsError(f"Missing the GitHub App's private key: {APP_KEY_FILE}")
+    if _approver_files(env) and not app_key.with_name(APPROVER_KEY_FILE).is_file():
+        raise SettingsError(f"Missing the approver's private key: {APPROVER_KEY_FILE}")
 
 
 def write_staging(
@@ -161,10 +188,12 @@ def write_staging(
 ) -> None:
     check(env, app_key, env_file, service)
     out_dir.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
-    for name, content in {
-        **render_files(env, service),
-        APP_KEY_FILE: app_key.read_text(),
-    }.items():
+    files = render_files(env, service)
+    keys = {APP_KEY_FILE: app_key.read_text()}
+    if "approver.env" in files:
+        approver_key = app_key.with_name(APPROVER_KEY_FILE)
+        keys = {**keys, APPROVER_KEY_FILE: approver_key.read_text()}
+    for name, content in {**files, **keys}.items():
         path = out_dir / name
         path.touch(mode=PRIVATE_FILE)
         path.write_text(content)

@@ -76,6 +76,16 @@ def test_returns_token_and_expiry() -> None:
     assert "ghs_x" not in repr(token)
 
 
+def test_a_token_can_have_fewer_permissions_than_the_app() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["permissions"] == {"pull_requests": "write"}
+        body = {"token": "ghs_x", "expires_at": "2026-12-29T13:00:00Z"}
+        return httpx.Response(201, json=body)
+
+    http = client(respond)
+    fetch_installation_token(JWT, "42", ["a"], http, {"pull_requests": "write"})
+
+
 @pytest.mark.parametrize(
     "handler",
     [

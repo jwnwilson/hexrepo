@@ -22,7 +22,7 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |
 
-Shared code: `src/harness` (settings, GitHub token, agent choice, weekly skills review), `src/notion_station` (Notion tasks, and the rules for the task boards in `board.py`), `src/task_board` (serves those rules to the board's page), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page, in OpenHands and Pi Roam, built from its `src` with `npm run build`).
+Shared code: `src/harness_helper` (the jobs around the agents, such as Notion tasks and approvals, and the task board's rules and API), `src/harness` (settings, GitHub token, agent choice, weekly skills review), `apps/chat-extras` (chat images and replies), `apps/task-board` (the board's page, in OpenHands and Pi Roam, built from its `src` with `npm run build`).
 
 On the cluster, all in the `openhands` namespace:
 
@@ -38,7 +38,9 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | `canvas` | OpenHands, the agent itself, and the sandboxes it starts on ports 8101 to 8103 |
 | `docker` | Rootless Docker for the agent's builds and tests |
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
-| `notion-station` | Holds the Notion token, and starts tasks from Notion when switched on |
+| `harness-helper` | Does [each job](#add-logic-to-the-harness-helper) every 30 seconds. Holds the Notion token and the key that records approvals |
+
+The harness helper records an "approve" comment on tasks In Review, for Pi Roam's too, on GitHub with a second GitHub App. The agents never get that comment. Any other comment goes to the agent. It keeps its records in folders called `notion-station`, its old name. Don't rename them: they hold the on switch.
 
 ## Keep these protections
 
@@ -53,9 +55,21 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
 - OpenHands' page holds that key, so only the login may load it. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
 - Images are pinned by version and digest.
-- The agent can't approve or merge its own pull requests. The Notion service merges one only after the owner approved that exact commit on GitHub.
+- The agent can't approve or merge its own pull requests. The harness helper merges one only after the owner approved that exact commit, on GitHub or by commenting "approve" on the task in Notion.
+- Only the `harness-helper` container gets the key that records those comments on GitHub (`approver-key`). It trusts comments from the owner's Notion user only, never from a task board, because an agent may be able to use the owner's login there. It runs plain code: never let an agent or a model decide an approval.
 
 `tests/test_k3s_manifests.py` checks most of these. If one fails, fix the manifest, not the test.
+
+## Add logic to the harness helper
+
+Anything that should happen by itself around the agents goes in `src/harness_helper`, not in a new pod, service or timer. Its layers are those of the `hexrepo-architecture` skill, and `tests/test_helper_layers.py` checks them.
+
+1. Write the rules in `domain`, with stand-ins for `domain/interfaces.py` in the tests.
+2. If it talks to something new, add a module in `adaptor`.
+3. Add one entry to `jobs` in `interactor/openhands.py`. Each pass is a new process, so keep what it must remember with an adaptor in `files.py`. A job must be safe to run again after it failed halfway.
+4. Add each new file to `infra/k3s/app/kustomization.yaml`. A test names the ones you forget.
+
+Pi Roam has no job loop of its own: `interactor/pi_roam.py` only runs its tasks, because its agent can read everything in its pod. Jobs with a secret belong in OpenHands' helper.
 
 ## Change it
 
@@ -66,7 +80,7 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
    make test
    kubectl kustomize --load-restrictor LoadRestrictionsNone infra/k3s/app
    ```
-3. If you changed `src/harness`, `src/notion_station`, `apps/task-board`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
+3. If you changed `src/harness`, `src/harness_helper`, `apps/task-board`, `infra/host`, `infra/k3s` or `scripts`, run `make lint` and `make test` in `projects/pi_roam` too. It reuses them.
 4. After the merge, GitHub deploys to the home cluster and verifies it, once the owner approves the waiting job. Never approve it yourself. Hetzner is deployed by hand: with the owner's approval, deploy from an updated `main`, then verify, which interrupts running conversations. If you add a file or folder that runs on the cluster, `tests/test_deploy_workflows.py` checks that a change to it starts a deploy.
 5. `verify` checks the login redirect and OpenHands itself, but doesn't sign in. Ask the owner to sign in and open a conversation before you say it works. If `verify` fails straight after a deploy, OpenHands may still be starting, so run it again.
 
@@ -89,6 +103,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
+| "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands canvas-0 -c harness-helper`. It must be the last comment, only that word, on a task In Review |
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
 | A Notion task stays at To Do | Run `make k3s-notion-check`, or `make notion-check` for Hetzner. Tasks may be paused, or the daily limit reached |

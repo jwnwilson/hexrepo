@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
-from harness.settings import APP_KEY_FILE, NOTION, REQUIRED
+from harness.settings import (
+    APP_KEY_FILE,
+    APPROVER,
+    APPROVER_KEY_FILE,
+    NOTION,
+    REQUIRED,
+)
 
 PROJECT = Path(__file__).parents[1]
 UI_HOST = "agents-k3s.jwnwilson.co.uk"
@@ -283,7 +289,24 @@ def test_deploy_only_sets_up_notion_when_it_has_settings(cluster: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert saved in applied(cluster)
-    assert calls(cluster).count("delete secret") == 1
+    assert calls(cluster).count("delete secret notion") == 1
+
+
+def test_deploy_only_sets_up_the_approver_when_it_has_settings(cluster: Path) -> None:
+    saved = "metadata:\n  name: approver-key\n"
+    run(cluster, "k3s-deploy.sh")
+    gone = "delete secret approver approver-key -n openhands --ignore-not-found"
+    assert gone in calls(cluster)
+    assert saved not in applied(cluster)
+
+    env = {**HOST_ENV, **NOTION_ENV, **dict.fromkeys(APPROVER, "12")}
+    write_env(cluster / ".env.k3s", {**env, "UI_HOST": UI_HOST})
+    (cluster / APPROVER_KEY_FILE).write_text("approver key")
+    result = run(cluster, "k3s-deploy.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert saved in applied(cluster)
+    assert calls(cluster).count(gone) == 1
 
 
 def test_github_deploys_without_the_secrets(cluster: Path) -> None:
