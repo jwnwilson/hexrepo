@@ -466,7 +466,9 @@ function openBoard(root, memory, app) {
   const choose = () => {
     fresh.draw();
     const isScrolled = columns.getBoundingClientRect().top < tabs.node.getBoundingClientRect().bottom;
-    if (isScrolled) columns.scrollIntoView({ block: "start" });
+    if (!isScrolled) return;
+    columns.style.scrollMarginTop = `${tabs.node.offsetHeight + 4}px`;
+    columns.scrollIntoView({ block: "start" });
   };
   const tabs = columnTabs(memory, choose, receive);
   root.append(tabs.node, columns);
@@ -3652,7 +3654,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
   .task-board .tabs button[aria-pressed="true"] { background: var(--hover); color: var(--strong); }
   .task-board .tabs button[data-tone="yours"][aria-pressed="true"] { background: color-mix(in srgb, var(--yours) 20%, var(--ground)); }
   .task-board .tabs button[data-accepts] { outline: 2px dashed var(--muted); outline-offset: -2px; }
-  .task-board .columns { display: block; margin: 0; padding: 0 0 1rem; overflow: visible; scroll-margin-top: 4.5rem; }
+  .task-board .columns { display: block; margin: 0; padding: 0 0 1rem; overflow: visible; }
   .task-board .columns section:not([data-shown]) { display: none; }
   .task-board .columns section, .task-board .columns section.yours { min-height: 0; padding: 0; border-radius: 0; background: none; }
   /* The tab says the same. Screen readers still get the heading */

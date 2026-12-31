@@ -128,7 +128,9 @@ export function openBoard(root, memory, app) {
     fresh.draw();
     // Or a long column would leave the next one scrolled halfway
     const isScrolled = columns.getBoundingClientRect().top < tabs.node.getBoundingClientRect().bottom;
-    if (isScrolled) columns.scrollIntoView({ block: "start" });
+    if (!isScrolled) return;
+    columns.style.scrollMarginTop = `${tabs.node.offsetHeight + 4}px`; // The tabs stay on top of it
+    columns.scrollIntoView({ block: "start" });
   };
   const tabs = columnTabs(memory, choose, receive);
   root.append(tabs.node, columns);
