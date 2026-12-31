@@ -72,6 +72,17 @@ def test_a_failed_check_is_said_once(tmp_path: Path) -> None:
     assert len(notion.comments[page]) == 1
 
 
+def test_an_answer_that_looks_like_an_approval_is_not_lost(tmp_path: Path) -> None:
+    """The other tool may say that the conversation isn't there before it is read."""
+    notion = FakeNotion()
+    page = notion.add(1, "Blocked", conversation=LINK)
+    notion.say(page, "Approved", by="ana")
+
+    _, openhands = run_both(notion, tmp_path)
+
+    assert ["Approved" in text for text in openhands.world.messages] == [True]
+
+
 @pytest.mark.parametrize("conversation", [None, LINK])
 def test_a_reply_is_answered_and_does_not_hold_up_other_tasks(
     tmp_path: Path, conversation: str | None

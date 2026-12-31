@@ -7,6 +7,7 @@ from enum import Enum, auto
 from urllib.parse import urlsplit
 
 from harness_helper.domain.models import CONVERSATION_PATHS, Comment, Run, Task
+from harness_helper.domain.prompts import elsewhere
 
 MAX_TASKS_PER_DAY = 10
 TIME_LIMIT = timedelta(minutes=90)  # For each turn
@@ -111,7 +112,12 @@ def new_replies(
     from the agent is an answer.
     """
     everything = tuple(comments)
-    ours = [at for at, comment in enumerate(everything) if comment.is_ours]
+    # A note that the conversation is in another tool answers nothing
+    ours = [
+        at
+        for at, comment in enumerate(everything)
+        if comment.is_ours and comment.text != elsewhere(comment.signed)
+    ]
     after_ours = ours[-1] + 1 if ours else 0
     first, known = (after_ours, frozenset()) if seen is None else (0, frozenset(seen))
     return tuple(
