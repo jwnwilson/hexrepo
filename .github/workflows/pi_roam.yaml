@@ -94,7 +94,7 @@ jobs:
       run: make image
     - name: Check the image
       run: make check-image
-    # Most changes don't touch what runs on the cluster, so they need no approval.
+    # Most changes don't touch what runs on the cluster, so they start no deploy.
     # Compared with the last deploy, or a change whose own tests failed would be forgotten
     - name: See whether the cluster needs a deploy
       id: changes
@@ -136,7 +136,7 @@ jobs:
         echo "Published $digest"
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Waits for the owner's approval, and uses production credentials
+  # Starts without asking. Uses production credentials, which only main can use
   deploy:
     needs: [ test, publish ]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
@@ -168,13 +168,13 @@ jobs:
     - name: Wait until no agent is working
       if: ${{ !inputs.skip_wait }}
       run: ../openhands/scripts/wait-for-agents.sh pi-roam
-    # Or approving two waiting deploys in the wrong order would bring the old one back
+    # Or running an old deploy again would bring the old version back
     - name: Stop if main has a newer version
       run: |
         git fetch -q --depth=1 origin main
         # shellcheck disable=SC2086 # One argument for each path
         git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
-          { echo "::error::main has a newer version. Approve its deploy, or fix it if its tests failed."; exit 1; }
+          { echo "::error::main has a newer version. Its own run deploys it, unless its tests failed."; exit 1; }
     - name: Deploy
       env:
         IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}

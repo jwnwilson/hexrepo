@@ -159,5 +159,5 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 
 - Keep a pull request to one project or library where you can. It runs less and is easier to review.
 - CI only tests the backend projects and libraries. It doesn't deploy them, publish libraries or apply the shared Terraform in `infra/tf`: `aipet_be`, `monitor` and that network are retired, and `fastapi_admin` isn't deployed.
-- Jobs that need secrets use the `production` environment, which waits for the owner. Limit them to `main`, so a pull request never waits.
-- **Never approve a waiting plan or deploy job.** An approval can create AWS resources that cost money.
+- Jobs that need secrets use the `production` environment. GitHub only lets `main` use it, which keeps the secrets from every other branch: never loosen that. Limit those jobs to `main` too, or they fail on a pull request.
+- **A merge to `main` deploys at once, with no approval**, and `llm_training_service` rents GPUs each time. Steps the owner must do before a deploy go before the merge: say so at the top of the pull request.

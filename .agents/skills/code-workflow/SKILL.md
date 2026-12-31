@@ -189,7 +189,7 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 
 Run `gh pr ready`, then wait for the checks and automatic reviews. Fix what fails. Check each review comment before acting on it: fix it, or reply with the reason you won't.
 
-Then tell the owner it is ready, with the link. **Never merge it yourself, and never approve a waiting deploy**, unless the owner asks for that pull request by name.
+Then tell the owner it is ready, with the link. **Never merge it yourself**, because merging can deploy it, unless the owner asks for that pull request by name.
 
 ## When you want to skip a step
 

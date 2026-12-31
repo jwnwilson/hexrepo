@@ -51,7 +51,7 @@ jobs:
       run: |
         pnpm install --frozen-lockfile
         pnpm build
-  # Uses production credentials, so it waits for approval
+  # Uses production credentials, which only main can use
   plan_infra:
     environment: production
     needs: build
