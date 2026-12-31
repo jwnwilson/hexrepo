@@ -20,7 +20,9 @@ python3 .agents/skills/improve-skills/scripts/collect.py <temporary folder>/less
 
 Inside OpenHands or Pi Roam, add `--any-folder`, because chats there start outside the repo. It keeps the ones that mention hexrepo, and it is the only way to get Pi Roam's own chats. If it says that it left one out, put that in the report.
 
-It can be long, so read one part at a time. It holds, from this repo's chats and pull requests:
+It ends with a list of `sed` commands. **Run every one, in its own call, and read all it shows.** Longer output gets cut, and a script of your own that shortens the text hides the lessons. In the report, say how many parts you read, out of how many.
+
+The file holds, from this repo's chats and pull requests:
 
 - `messages`: what the owner said, with the end of the answer `before` it. On a Notion task, it starts with our own instructions, and a comment can be from an app. In Pi Roam, a message can also be from someone the owner invited
 - `failures`: commands that failed. Many are harmless, such as a search that found nothing

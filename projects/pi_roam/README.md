@@ -8,6 +8,8 @@ You -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> Pi Roam -> C
 
 It has its own namespace, `pi-roam`, so you can delete it without touching OpenHands. They share the Auth0 application, the GitHub App and `desktop-worker-01`.
 
+The [sandbox](sandbox) folder holds `open-pr`, which publishes the work of agents that can't push themselves. Nothing uses it yet.
+
 ## Set up
 
 Run everything from this folder. You need the OpenHands settings (`../openhands/.env.host` and `github-app.pem`), and a `kubectl` that reaches the cluster.

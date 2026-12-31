@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Publishes the commits on this branch as a pull request, or adds images for one.
+
+The token in a sandbox only reads. A service beside it checks what is sent here,
+and publishes it. Uses only the standard library, because a sandbox has no more.
+"""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping
+from pathlib import Path
+from typing import BinaryIO
+
+SOCKET = os.environ.get("OPEN_PR_SOCKET", "/run/open-pr/socket")
+ANSWER_SECONDS = 900  # Others may be first, and a push can take minutes
+MAIN = "refs/remotes/origin/main"
+NEW_BRANCH = "Make a branch for your work first: git switch -c friends/<name>"
+UNSURE = (
+    "Your work may have been published all the same. "
+    "Look at the branch on GitHub, or run this again, which is safe."
+)
+
+
+class Failed(Exception):
+    """Its text says what to do."""
+
+
+def git(*arguments: str, failure: str) -> str:
+    done = subprocess.run(
+        ["git", *arguments],
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if done.returncode != 0:
+        raise Failed(f"{failure}\n{done.stderr.strip()}".strip())
+    return done.stdout
+
+
+def current_branch() -> str:
+    git("rev-parse", "--git-dir", failure="Run this inside your clone.")
+    detached = f"You aren't on a branch. {NEW_BRANCH}"
+    # The full name, because the short one changes if a tag has the same
+    ref = git("symbolic-ref", "--quiet", "HEAD", failure=detached).strip()
+    branch = ref[len("refs/heads/") :]
+    if branch == "main":
+        raise Failed(f"You are on main, which can't be published. {NEW_BRANCH}")
+    return branch
+
+
+def has_commits(branch: str) -> bool:
+    """Whether it has any that main doesn't."""
+    git(
+        *("rev-parse", "--verify", "--quiet", f"{MAIN}^{{commit}}"),
+        failure="Your clone has no origin/main to compare with. Run: "
+        f"git fetch origin +refs/heads/main:{MAIN}",
+    )
+    count = git(
+        *("rev-list", "--count", f"{MAIN}..refs/heads/{branch}"),
+        failure=f"Git couldn't list the commits on {branch}.",
+    )
+    return int(count) > 0
+
+
+def warn_about_changes() -> None:
+    status = ("-c", "core.quotePath=false", "status", "--porcelain")
+    changes = git(*status, failure="Git couldn't say what isn't committed.").rstrip()
+    if changes:
+        print(
+            f"These changes aren't committed, so they aren't published:\n{changes}",
+            file=sys.stderr,
+        )
+
+
+def exchange(message: Mapping[str, object], file: BinaryIO | None) -> bytes:
+    """Send one request, and return the line that answers it."""
+    size = os.fstat(file.fileno()).st_size if file else 0
+    line = json.dumps({**message, "size": size}).encode() + b"\n"
+    with socket.socket(socket.AF_UNIX) as connection:
+        try:
+            connection.connect(SOCKET)
+        except OSError:
+            raise Failed("Publishing isn't available here. Tell the owner.") from None
+        connection.settimeout(ANSWER_SECONDS)
+        try:
+            connection.sendall(line)
+            if file and size:
+                connection.sendfile(file, count=size)
+        except TimeoutError:
+            raise
+        except OSError:
+            pass  # It can refuse before it has read everything, and says why
+        with connection.makefile("rb") as answers:
+            return answers.readline()
+
+
+def ask(message: Mapping[str, object], file: BinaryIO | None = None) -> str:
+    try:
+        answer = json.loads(exchange(message, file))
+    except TimeoutError:
+        raise Failed(f"The service took too long to answer. {UNSURE}") from None
+    except (OSError, ValueError):
+        raise Failed(f"The service stopped before it answered. {UNSURE}") from None
+    if "ok" not in answer:
+        raise Failed(answer["error"])
+    return str(answer["ok"])
+
+
+def publish(options: argparse.Namespace) -> None:
+    branch = current_branch()
+    message: dict[str, object] = {
+        "do": "publish",
+        "branch": branch,
+        "title": options.title,
+        "body": Path(options.body_file).read_text(encoding="utf-8"),
+        "requested_by": options.requested_by,
+        "is_ready": options.is_ready,
+    }
+    warn_about_changes()
+    if not has_commits(branch):
+        print(ask(message))
+        return
+    with tempfile.TemporaryDirectory(prefix="open-pr-") as folder:
+        bundle = os.path.join(folder, "work.bundle")
+        git(
+            *("bundle", "create", "--quiet", bundle),
+            *(f"refs/heads/{branch}", f"^{MAIN}"),
+            failure="Git couldn't pack your commits.",
+        )
+        with open(bundle, "rb") as file:
+            print(ask(message, file))
+
+
+def add_media(files: list[str]) -> None:
+    branch = current_branch()
+    for name in files:
+        with open(name, "rb") as file:
+            image = {"do": "media", "branch": branch, "name": Path(name).name}
+            print(ask(image, file), flush=True)
+
+
+def run(arguments: list[str]) -> None:
+    if arguments[:1] == ["media"]:
+        media = argparse.ArgumentParser(
+            prog="open-pr media",
+            description="Add images, and print the Markdown that shows each one. "
+            "They are public at once.",
+        )
+        media.add_argument("files", nargs="+", metavar="file")
+        add_media(media.parse_args(arguments[1:]).files)
+        return
+    parser = argparse.ArgumentParser(
+        prog="open-pr",
+        description="Publish the commits on this branch, and open its pull request "
+        "or update it. Prints the pull request's address.",
+        epilog="To add images: open-pr media <file>...",
+    )
+    parser.add_argument("--title", required=True)
+    parser.add_argument("--body-file", required=True, help="the description")
+    parser.add_argument(
+        "--for",
+        dest="requested_by",
+        default="",
+        metavar="PERSON",
+        help="who asked for this. Needed on a friends/ branch",
+    )
+    parser.add_argument(
+        "--ready",
+        dest="is_ready",
+        action="store_true",
+        help="ready for review, instead of a draft",
+    )
+    publish(parser.parse_args(arguments))
+
+
+def main() -> int:
+    try:
+        run(sys.argv[1:])
+    except Failed as failed:
+        print(failed, file=sys.stderr)
+        return 1
+    except UnicodeDecodeError:
+        print("The description must be UTF-8 text.", file=sys.stderr)
+        return 1
+    except OSError as error:
+        what = f"Couldn't read {error.filename}: " if error.filename else ""
+        print(f"{what}{error.strerror}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
