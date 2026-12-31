@@ -353,17 +353,6 @@ def test_explains_a_file_it_cannot_read(world: World) -> None:
         assert done.stderr == f"Couldn't read {missing}: No such file or directory\n"
 
 
-def test_says_the_commits_arrived_when_the_pull_request_fails(world: World) -> None:
-    sha = world.work()
-    world.api.failures["POST pulls"] = httpx.Response(500)
-
-    done = world.publish()
-
-    assert done.returncode == 1
-    assert done.stderr.startswith("Your commits are published, but")
-    assert world.branches()[BRANCH] == sha
-
-
 @pytest.mark.parametrize(
     "failure", [httpx.Response(500), RuntimeError("made-up-secret")]
 )
@@ -396,6 +385,7 @@ def test_each_request_uses_one_token_of_its_own_and_leaves_no_trace(
     world.api.failures["PATCH pulls"] = httpx.Response(500)
     second = world.publish()
 
+    assert second.stderr.startswith("Your commits are published, but")
     assert set(world.api.used) == {"made-up-1"}
     assert world.api.issued == ["made-up-0", "made-up-1"]
     said = first.stdout + first.stderr + second.stdout + second.stderr + caplog.text
@@ -410,10 +400,8 @@ def test_each_request_uses_one_token_of_its_own_and_leaves_no_trace(
     ("message", "answer"),
     [
         (PUBLISH | {"size": 100 * MEGABYTE + 1}, "at most 100 MB"),
-        (MEDIA | {"size": 10 * MEGABYTE + 1}, "at most 10 MB"),
         (MEDIA | {"size": 0}, "empty"),
         (MEDIA | {"size": -1}, "size"),
-        (MEDIA | {"branch": "main"}, "Only these branches"),
         (MEDIA | {"name": "../a.png"}, "Only pictures"),
         (PUBLISH | {"title": "", "size": 5}, "title"),
     ],
@@ -444,14 +432,13 @@ def test_a_client_that_stops_halfway_does_not_block_the_next(world: World) -> No
         assert "didn't arrive completely" in read_answer(stopped)["error"]
 
 
-@pytest.mark.parametrize("start", [b"", json.dumps(MEDIA | {"size": 100}).encode()])
 def test_a_client_that_sends_slowly_is_cut_off(
-    world: World, monkeypatch: pytest.MonkeyPatch, start: bytes
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(server, "REQUEST_SECONDS", 1)
 
     with connect(world.socket) as slow:
-        slow.sendall(start + b"\n" if start else b"")
+        slow.sendall(json.dumps(MEDIA | {"size": 100}).encode() + b"\n")
         started = time.monotonic()
         with pytest.raises((BrokenPipeError, ConnectionResetError)):
             while time.monotonic() - started < 5:

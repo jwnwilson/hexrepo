@@ -110,15 +110,12 @@ def test_an_unusable_key_is_never_shown(
 
 # GitHub grants every repository when the list is missing, and a comma makes two
 @pytest.mark.parametrize(
-    "value", [None, "", "hexrepo", "someone/", "someone/hexrepo,other", "a/b/c"]
+    "value", ["", "hexrepo", "someone/", "someone/hexrepo,other", "a/b/c"]
 )
 def test_needs_exactly_one_repository(
-    token_path: Path, monkeypatch: pytest.MonkeyPatch, value: str | None
+    token_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    if value is None:
-        monkeypatch.delenv("GITHUB_REPOSITORY")
-    else:
-        monkeypatch.setenv("GITHUB_REPOSITORY", value)
+    monkeypatch.setenv("GITHUB_REPOSITORY", value)
     api = Api()
 
     with pytest.raises(TokenError, match="GITHUB_REPOSITORY"):

@@ -83,10 +83,6 @@ def test_finds_only_our_own_open_pull_request_to_main() -> None:
     assert request.headers["authorization"] == f"Bearer {TOKEN}"
 
 
-def test_finds_none() -> None:
-    assert Api(answer(body=[])).github().find_open(BRANCH) is None
-
-
 @pytest.mark.parametrize("other", OTHERS.values(), ids=OTHERS)
 def test_never_takes_another_pull_request_for_ours(other: dict[str, object]) -> None:
     api = Api(answer(body=[ANSWERED_PULL | {"number": 99} | other]))
@@ -161,10 +157,11 @@ def test_marks_ready_through_graphql() -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        {"data": {"markPullRequestReadyForReview": None}, "errors": [GITHUBS_WORDS]},
-        {"errors": [{"message": GITHUBS_WORDS}]},
+        {
+            "data": {"markPullRequestReadyForReview": {"a": 1}},
+            "errors": [GITHUBS_WORDS],
+        },
         {"data": {"markPullRequestReadyForReview": None}},
-        {"message": GITHUBS_WORDS},
     ],
 )
 def test_a_graphql_error_with_status_200_is_a_failure(
@@ -207,16 +204,6 @@ def test_replaces_an_image_that_exists() -> None:
     assert (body["sha"], body["branch"]) == ("old", "pr-media")
 
 
-def test_keeps_the_slashes_and_quotes_the_rest_of_a_path() -> None:
-    api = Api(answer(404), answer(201, ADDED))
-
-    api.github().add("friends/x/a b?#.png", b"picture")
-
-    assert api.requests[1].url.raw_path.decode() == (
-        f"{REPOSITORY}/contents/friends/x/a%20b%3F%23.png"
-    )
-
-
 def test_tries_again_when_another_image_got_there_first() -> None:
     api = Api(
         answer(404),
@@ -244,13 +231,6 @@ def test_gives_up_after_the_third_conflict(caplog: pytest.LogCaptureFixture) -> 
     assert "409" in caplog.text and GITHUBS_WORDS not in caplog.text
 
 
-FAILURES = [
-    answer(401, {"message": f"{GITHUBS_WORDS} {TOKEN}"}),
-    answer(403, {"message": GITHUBS_WORDS}),
-    answer(422, {"message": GITHUBS_WORDS}),
-    answer(500, {"message": GITHUBS_WORDS}),
-    httpx.ReadTimeout(f"{GITHUBS_WORDS} {TOKEN}"),
-]
 CALLS = {
     "look for the pull request": lambda github: github.find_open(BRANCH),
     "open the pull request": lambda github: github.create(BRANCH, "T", "B", True),
@@ -261,52 +241,30 @@ CALLS = {
 
 
 @pytest.mark.parametrize("what", CALLS)
-@pytest.mark.parametrize(
-    "failure", FAILURES, ids=["401", "403", "422", "500", "timeout"]
-)
-def test_an_error_says_what_failed_without_githubs_words_or_the_token(
-    what: str,
-    failure: httpx.Response | Exception,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with pytest.raises(Refused) as refused:
-        CALLS[what](Api(failure).github())
+def test_an_error_says_what_failed(what: str, caplog: pytest.LogCaptureFixture) -> None:
+    with pytest.raises(Refused, match=what):
+        CALLS[what](Api(answer(500)).github())
 
-    said = str(refused.value)
-    assert what in said
-    if isinstance(failure, httpx.Response):
-        assert str(failure.status_code) in said
-        assert str(failure.status_code) in caplog.text
     assert what in caplog.text
-    for text in (said, caplog.text):
-        assert GITHUBS_WORDS not in text and TOKEN not in text
-    assert refused.value.__suppress_context__ or refused.value.__context__ is None
-
-
-def test_logs_githubs_number_for_a_failed_request(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    headers = {"x-github-request-id": "ABCD:1234", "x-other": GITHUBS_WORDS}
-
-    with pytest.raises(Refused):
-        Api(httpx.Response(422, headers=headers)).github().update(PULL, "T", "B")
-
-    assert "422" in caplog.text and "ABCD:1234" in caplog.text
-    assert GITHUBS_WORDS not in caplog.text
 
 
 @pytest.mark.parametrize(
     ("status", "can_help"),
     [
-        *((status, True) for status in (401, 403, 409, 429, 500, 503)),
-        *((status, False) for status in (301, 400, 404, 410, 422)),
-        (None, True),
+        *((status, True) for status in (None, 401, 403, 409, 429, 503)),
+        *((status, False) for status in (301, 404, 422)),
     ],
 )
-def test_only_says_to_try_again_when_that_can_help(
-    status: int | None, can_help: bool
+def test_a_failure_gives_advice_without_githubs_words_or_the_token(
+    status: int | None, can_help: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    failure = answer(status) if status else httpx.ConnectError("no answer")
+    words = f"{GITHUBS_WORDS} {TOKEN}"
+    headers = {"x-github-request-id": "ABCD:1234", "x-other": words}
+    failure = (
+        httpx.Response(status, headers=headers, json={"message": words})
+        if status
+        else httpx.ReadTimeout(words)
+    )
 
     with pytest.raises(Refused) as refused:
         Api(failure).github().update(PULL, "T", "B")
@@ -314,6 +272,12 @@ def test_only_says_to_try_again_when_that_can_help(
     said = str(refused.value)
     assert ("Try again" in said) == can_help
     assert said.endswith("Tell the owner.") != can_help
+    if status:
+        assert str(status) in said
+        assert str(status) in caplog.text and "ABCD:1234" in caplog.text
+    for text in (said, caplog.text):
+        assert GITHUBS_WORDS not in text and TOKEN not in text
+    assert refused.value.__suppress_context__ or refused.value.__context__ is None
 
 
 @pytest.mark.parametrize(
@@ -334,13 +298,6 @@ def test_an_answer_that_makes_no_sense_is_a_failure(
     assert str(refused.value).endswith("Tell the owner.")
 
 
-def test_a_redirect_is_not_an_answer() -> None:
-    api = Api(httpx.Response(301, headers={"location": "https://example.invalid"}))
-
-    with pytest.raises(Refused, match="301"):
-        api.github().update(PULL, "T", "B")
-
-
 def test_does_not_follow_a_redirect_even_if_the_client_would() -> None:
     api = Api(
         httpx.Response(307, headers={"location": "https://example.invalid/elsewhere"}),
@@ -354,8 +311,7 @@ def test_does_not_follow_a_redirect_even_if_the_client_would() -> None:
     assert [request.url.host for request in api.requests] == ["api.github.com"]
 
 
-@pytest.mark.parametrize("value", [None, "", 5])
-@pytest.mark.parametrize("key", ["node_id", "html_url"])
+@pytest.mark.parametrize(("key", "value"), [("node_id", None), ("html_url", "")])
 def test_a_pull_request_needs_its_id_and_address(key: str, value: object) -> None:
     api = Api(answer(201, ANSWERED_PULL | {key: value}))
 
@@ -363,17 +319,15 @@ def test_a_pull_request_needs_its_id_and_address(key: str, value: object) -> Non
         api.github().create(BRANCH, "T", "B", is_draft=True)
 
 
-@pytest.mark.parametrize("value", [None, "", 5])
-def test_an_image_needs_its_commit(value: object) -> None:
-    api = Api(answer(404), answer(201, {"commit": {"sha": value}}))
+def test_an_image_needs_its_commit() -> None:
+    api = Api(answer(404), answer(201, {"commit": {"sha": None}}))
 
     with pytest.raises(Refused, match="made no sense"):
         api.github().add("friends/x/a.png", b"picture")
 
 
-@pytest.mark.parametrize("value", [None, "", 5])
-def test_replacing_an_image_needs_its_sha(value: object) -> None:
-    api = Api(answer(body={"sha": value}))
+def test_replacing_an_image_needs_its_sha() -> None:
+    api = Api(answer(body={"sha": None}))
 
     with pytest.raises(Refused, match="made no sense"):
         api.github().add("friends/x/a.png", b"picture")

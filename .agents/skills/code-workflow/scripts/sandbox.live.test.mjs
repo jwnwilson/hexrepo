@@ -39,7 +39,6 @@ import { writeFileSync } from "node:fs";
 const seen = (req) => ["url: " + req.url, "host: " + req.headers.host, "origin: " + req.headers.origin,
   "cookie: " + req.headers.cookie, "browser: " + process.env.BROWSER].join("\\n");
 const server = http.createServer((req, res) => {
-  if (req.url === "/crash") process.exit(1);
   if (req.url === "/half") return res.write("half", () => process.exit(1));
   if (req.url === "/silent" || req.url === "/endless") {
     writeFileSync("asked", "");
@@ -177,15 +176,12 @@ test("passes pages to the dev server as local ones", async () => {
   assert.match(body, /^browser: none$/m);
 });
 
-test("an offline worker can't keep showing an older sandbox, in live mode too", async () => {
+test("never shows another sandbox at the same address, in live mode too", async () => {
   await startLive();
+  assert.equal((await get("/?sandbox=other")).status, 410);
+  // Nor lets the browser keep this one after the address moves on
   assert.equal((await get("/sw.js")).status, 404);
   assert.equal(await (await get("/registerSW.js")).text(), "");
-});
-
-// Or the browser would show this dev server's files after the address moves on
-test("never lets the browser keep what a dev server sends", async () => {
-  await startLive();
   assert.equal((await get("/node_modules/.vite/deps/react.js?v=1")).headers.get("cache-control"), "no-store");
 });
 
@@ -200,8 +196,9 @@ test("reaches servers that listen on IPv6 only, where a lookup of localhost leav
   assert.match(await (await get("/")).text(), new RegExp(`host: localhost:${port}`));
   assert.match(await (await get("/api/x")).text(), new RegExp(`host: localhost:${api}`));
   assert.match(await upgrade("/hmr"), /^HTTP\/1\.1 101 /);
-  // And still sees that a port is taken
+  // And never takes a server that was already there for the dev server
   const second = await run("start", "b", "--live", "exit 1", "--port", String(api));
+  assert.equal(second.code, 1);
   assert.match(second.stderr, new RegExp(`using port ${api}`));
 });
 
@@ -233,19 +230,13 @@ test("sends a route to its port without the prefix", async (t) => {
   assert.ok((await upgrade("/game/room")).includes("x-url: /room\r\n"));
 });
 
-test("says so when the dev server has stopped", async () => {
+test("ends a page whose dev server died halfway through it, and says so on the next", async () => {
   await startLive();
-  await get("/crash");
-  const answer = await get("/");
-  assert.equal(answer.status, 502);
-  assert.match(await answer.text(), /Nothing is running/);
-});
-
-test("ends a page whose dev server died halfway through it", async () => {
-  await startLive();
-  const answer = await get("/half", { signal: AbortSignal.timeout(5000) });
-  await assert.rejects(answer.text(), TypeError); // and not a TimeoutError
-  assert.equal((await get("/")).status, 502);
+  const half = await get("/half", { signal: AbortSignal.timeout(5000) });
+  await assert.rejects(half.text(), TypeError); // and not a TimeoutError
+  const next = await get("/");
+  assert.equal(next.status, 502);
+  assert.match(await next.text(), /Nothing is running/);
 });
 
 for (const url of ["/silent", "/endless"]) {
@@ -268,13 +259,6 @@ test("fails and leaves nothing running when the dev server never starts", async 
   assert.match(stderr, /broken/);
   assert.equal(await answers(port), false);
   assert.equal(await answers(FIRST_PORT), false);
-});
-
-test("never takes a server that was already there for the dev server", async (t) => {
-  const port = await backend(t);
-  const { code, stderr } = await run("start", "a", "--live", "true", "--port", String(port));
-  assert.equal(code, 1);
-  assert.match(stderr, new RegExp(`using port ${port}`));
 });
 
 // The wait can be long, and whatever runs the command may give up on it first
@@ -329,11 +313,6 @@ test("restore forgets a live sandbox whose folder is gone", async () => {
   rmSync(app, { recursive: true });
   assert.match((await run("restore")).stderr, /folder of a is gone/);
   assert.equal(existsSync(path.join(env.SANDBOX_STATE, "0.json")), false);
-});
-
-test("an old link says that it was replaced, in live mode too", async () => {
-  await startLive();
-  assert.equal((await get("/?sandbox=other")).status, 410);
 });
 
 test("refuses a live preview without a port, or with --dir", async () => {

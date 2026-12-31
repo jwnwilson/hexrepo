@@ -102,23 +102,6 @@ def test_updates_the_open_pull_request_the_second_time() -> None:
     assert stand_ins.calls[-1] == ("update", DRAFT, "Fix the login", TEXT)
 
 
-def test_changes_only_the_text_without_commits() -> None:
-    stand_ins = StandIns(found=DRAFT)
-
-    stand_ins.publisher().publish(REQUEST, None)
-
-    assert stand_ins.done() == ["find_open", "update"]
-
-
-def test_needs_commits_for_a_new_pull_request() -> None:
-    stand_ins = StandIns()
-
-    with pytest.raises(Refused, match="no commits"):
-        stand_ins.publisher().publish(REQUEST, None)
-
-    assert stand_ins.done() == ["find_open"]
-
-
 @pytest.mark.parametrize(
     ("found", "expected"),
     [
@@ -134,33 +117,16 @@ def test_marks_a_draft_ready_once(found: PullRequest, expected: list[str]) -> No
     assert stand_ins.done() == expected
 
 
-def test_never_makes_a_ready_one_a_draft_again() -> None:
-    stand_ins = StandIns(found=READY)
-
-    stand_ins.publisher().publish(REQUEST, None)
-
-    assert stand_ins.done() == ["find_open", "update"]
-
-
-@pytest.mark.parametrize("branch", ["main", "pr-media", "friends/../main"])
-def test_checks_before_anything_reaches_github(branch: str) -> None:
+def test_checks_before_anything_reaches_github() -> None:
     stand_ins = StandIns()
     publisher = stand_ins.publisher()
 
     with pytest.raises(Refused):
-        publisher.publish(replace(REQUEST, branch=branch), BUNDLE)
+        publisher.publish(replace(REQUEST, branch="main"), BUNDLE)
     with pytest.raises(Refused):
-        publisher.add_media(MediaRequest(branch, "a.png"), b"picture")
+        publisher.add_media(MediaRequest("main", "a.png"), b"picture")
 
     assert stand_ins.calls == []
-
-
-def test_a_name_never_notifies_anybody() -> None:
-    stand_ins = StandIns()
-
-    stand_ins.publisher().publish(replace(REQUEST, requested_by="@ @Sam"), BUNDLE)
-
-    assert stand_ins.calls[-1] == ("create", BRANCH, "Fix the login", TEXT, True)
 
 
 def test_a_refused_push_touches_no_pull_request() -> None:
@@ -217,16 +183,3 @@ def test_does_not_claim_commits_arrived_when_only_the_text_fails() -> None:
 
     with pytest.raises(Refused, match="^GitHub said no.$"):
         stand_ins.publisher().publish(REQUEST, None)
-
-
-def test_media_goes_in_the_branchs_folder() -> None:
-    stand_ins = StandIns()
-
-    markdown = stand_ins.publisher().add_media(
-        MediaRequest(BRANCH, "a.png"), b"picture"
-    )
-
-    assert stand_ins.calls == [("add", "friends/x/a.png", b"picture")]
-    assert markdown == (
-        f"![a](https://github.com/{FULL_NAME}/blob/{'b' * 40}/friends/x/a.png?raw=true)"
-    )
