@@ -342,10 +342,11 @@ function serve(record) {
   // Only once the port is ours, or a failure here would leave the dev server behind
   server.listen(port, "0.0.0.0", () => {
     if (!live) return;
-    devServer = startDevServer(slot, live);
+    // Before the dev server starts, or a signal in between would leave it behind
     const end = () => devServer.stop().finally(() => process.exit());
     process.on("SIGTERM", end);
     process.on("SIGINT", end);
+    devServer = startDevServer(slot, live);
   });
 }
 
