@@ -15,6 +15,7 @@ export const messages = tasksPlugin.messages({
 		forkNotFound: "Only the main agent's finished answers can be forked.",
 		forked: "Forked here, in the same folder.",
 		forkedFrom: "Open the original",
+		seeSandboxes: "See the sandboxes",
 		notReached: "Pi Roam can't be reached. Try again.",
 	},
 });

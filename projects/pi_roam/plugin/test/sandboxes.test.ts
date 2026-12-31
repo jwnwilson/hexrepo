@@ -1,0 +1,492 @@
+// The sandboxes against a real Pi Roam, with several people. `machines/` stands in for SSH. The clock is `at`, and the
+// plugin's own timer only looks once, at the start.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, it, mock } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	admin,
+	type Context,
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	editor,
+	idOf,
+	type PiRoamPrincipal,
+	type ThingId,
+	ThingsList,
+	until,
+	viewer,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { SshHost } from "@earendil-works/pi-roam/v1/ssh";
+import { owner, type PagePerson, person, refused, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { SandboxesKind } from "../contract.ts";
+import { QUIET_MS } from "../occupancy.ts";
+import { Sandboxes } from "../sandboxes.ts";
+import { SandboxStore } from "../store.ts";
+import { RUN, type RunCommand } from "./machines/server.ts";
+import { eventually, installed, piOf, type World, worldOn } from "./world.ts";
+
+const MACHINES = fileURLToPath(new URL("machines", import.meta.url));
+const CLEAN = "/opt/sandbox/bin/clean";
+const SECOND = 1000;
+const LOOK = 30 * SECOND;
+const T0 = Date.now();
+const BY = { kind: "manual" } as const;
+
+let world: World;
+let shared: WorkspaceId;
+let friends: WorkspaceId;
+let item: ThingId;
+let boss: PagePerson;
+/** What the machines ran, but not the looks. */
+let cleans: { readonly machine: string; readonly name: string }[];
+let lost: ReadonlySet<string>;
+/** What `clean --check` answers. */
+let check: number;
+/** What `clean` does. */
+let clean: (signal: AbortSignal, machine: string) => Promise<number>;
+
+const run: RunCommand = async (machine, [program, ...args], signal) => {
+	if (lost.has(machine)) throw new Error("connect sandbox-0.sandbox: refused");
+	if (program !== CLEAN) return 0;
+	if (args[0] === "--check") return check;
+	cleans = [...cleans, { machine, name: args.join(" ") }];
+	return clean(signal, machine);
+};
+
+/** The plugin, with a timer that never gets to its second look. */
+async function withoutTimer(): Promise<string> {
+	const folder = await installed();
+	const file = join(folder, "server.ts");
+	const source = await readFile(file, "utf8");
+	const changed = source.replace("const LOOK_EVERY_MS = 30_000;", "const LOOK_EVERY_MS = 3_600_000;");
+	assert.notEqual(changed, source);
+	await writeFile(file, changed);
+	return folder;
+}
+
+const statusFile = () => join(world.server.home, ".local/state/sandboxes/status.json");
+const status = async () =>
+	JSON.parse(await readFile(statusFile(), "utf8")).sandboxes as { name: string; state: string; publicKey: string }[];
+const states = async () => Object.fromEntries((await status()).map(({ name, state }) => [name, state]));
+
+beforeEach(async () => {
+	cleans = [];
+	lost = new Set();
+	check = 0;
+	clean = async () => 0;
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = run;
+	const server = await testServer({ plugins: [await withoutTimer(), MACHINES] }, context);
+	world = worldOn(server, await mkdtemp(join(tmpdir(), "sandboxes-")));
+	// The timer's own look
+	await eventually(async () => assert.deepEqual(await status(), []));
+	boss = await owner(server, context);
+	shared = await project("Shared", await world.root(piOf));
+	friends = await project("Friends", shared);
+	item = await makeItem(shared, boss);
+});
+afterEach(() => world.close());
+
+const project = (name: string, workspace: WorkspaceId) =>
+	world.root(async (ctx) => {
+		const input = { folder: world.folder };
+		const made = await makeWorkspace(await ctx.get(Things, {}), Project, { workspace, name, by: BY, input }, ctx);
+		return made.workspace;
+	});
+
+/** As this person makes it themselves. */
+async function makeItem(workspace: WorkspaceId, principal: PagePerson): Promise<ThingId> {
+	const thing = await world.server.host.root(
+		async (ctx) => {
+			const place = withTicks(await ctx.get(Workspace, { workspace }), "make");
+			assert.ok(place);
+			const made = await place.makeThing({ kind: SandboxesKind.name, name: "Sandboxes", input: {} }, ctx);
+			return made.thing;
+		},
+		context,
+		{ principal },
+	);
+	// The plugin remembers who made it a moment later
+	await eventually(() =>
+		world.root(async (ctx) => {
+			const { makers } = await ctx.get(SandboxStore, {});
+			assert.equal((await makers.one.page({ thing }, 1, ctx)).items.length, 1);
+		}),
+	);
+	return thing;
+}
+
+const machine = (host: string, workspace = shared) =>
+	world.root(async (ctx) => {
+		const input = { address: { host, port: 2222, user: "pi" }, hostKeys: [], signIn: { kind: "system" as const } };
+		const { thing } = await makeThing(
+			await ctx.get(Things, {}),
+			SshHost,
+			{ workspace, name: host, by: BY, input },
+			ctx,
+		);
+		return thing as string as MachineId;
+	});
+
+const session = (on: MachineId | undefined, name = "Fix it", workspace = friends) =>
+	world.root(async (ctx) => {
+		const location =
+			on === undefined ? undefined : { kind: "folder" as const, location: { machine: on, folder: world.folder } };
+		const input = { ...(location === undefined ? {} : { location }), model: null };
+		const things = await ctx.get(Things, {});
+		return (await makeWorkspace(things, SessionWorkspace, { workspace, name, by: BY, input }, ctx)).workspace;
+	});
+
+const archive = async (workspace: WorkspaceId, archived = true, parent = friends) => {
+	const things = await thingsStore(world.server.host, context);
+	await things.setArchived({ workspace, parent, archived }, context);
+};
+
+/** One look, `at` milliseconds after the start. */
+const look = (at: number) =>
+	world.root(async (ctx) => void (await (await ctx.get(Sandboxes, {})).look({ now: T0 + at }, ctx)));
+
+/** What a person reads of the item. */
+const read = (principal: PiRoamPrincipal, workspace: WorkspaceId, thing = item) =>
+	world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKind.contract, { workspace, thing: thing as never });
+			const reader = withTicks(held, "read");
+			assert.ok(reader);
+			return until(reader.sandboxes, () => true, ctx);
+		},
+		context,
+		{ principal },
+	);
+
+async function agentOf(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>) {
+	const { list } = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+	const { rows } = await until(list, ({ rows }) => rows.length > 0, ctx);
+	return ctx.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, rows[0]!)! });
+}
+
+/** Uses the sandbox, archives the session, and waits until it is due. The next look cleans it. */
+async function due(on: MachineId, name = "Fix it"): Promise<WorkspaceId> {
+	const used = await session(on, name);
+	await look(0);
+	await archive(used);
+	await look(LOOK);
+	return used;
+}
+const DUE = LOOK + QUIET_MS;
+
+/** Looks every 30 seconds from `at`, until they are in these states. */
+async function looksUntil(at: number, expected: Record<string, string>): Promise<number> {
+	let now = at;
+	await eventually(async () => {
+		now += LOOK;
+		await look(now);
+		assert.deepEqual(await states(), expected);
+	});
+	return now;
+}
+
+it("finds the sandboxes by their address", async () => {
+	for (const host of ["sandbox-0.sandbox", "sandbox-12.sandbox"]) await machine(host);
+	for (const host of [
+		"sandbox-01.sandbox",
+		"sandbox-1.sandbox.example.com",
+		"a-sandbox-1.sandbox",
+		"sandbox-x.sandbox",
+	])
+		await machine(host);
+	// In a project above, so it can be used here but doesn't live here
+	await machine("sandbox-7.sandbox", await world.root(piOf));
+
+	await look(0);
+
+	assert.deepEqual(await read(boss, shared), [
+		{ name: "sandbox-0", state: "free", address: "https://sandbox-pi-1.jwnwilson.co.uk", sessions: [] },
+		{ name: "sandbox-12", state: "free", address: "https://sandbox-pi-13.jwnwilson.co.uk", sessions: [] },
+	]);
+});
+
+it("counts every agent of a session", async () => {
+	const [own, second, helper] = [
+		await machine("sandbox-0.sandbox"),
+		await machine("sandbox-1.sandbox"),
+		await machine("sandbox-2.sandbox"),
+	];
+	await machine("sandbox-3.sandbox");
+	const id = await session(own);
+	await world.root(async (ctx) => {
+		const agent = await agentOf(id, ctx);
+		const at = (on: MachineId) => ({ machine: on, folder: world.folder });
+		await withTicks(agent, "configure")!.moveLocation(
+			{ conversation: "1" as ConversationKey, location: at(own) },
+			ctx,
+		);
+		const spawner = withTicks(agent, "spawn")!;
+		await spawner.addAgent({ conversation: "2" as ConversationKey, name: "Second", location: at(second) }, ctx);
+		await spawner.addAgent({ conversation: "3" as ConversationKey, name: "Helper", location: at(helper) }, ctx);
+	});
+
+	await look(0);
+
+	assert.deepEqual(await states(), {
+		"sandbox-0": "in_use",
+		"sandbox-1": "in_use",
+		"sandbox-2": "in_use",
+		"sandbox-3": "free",
+	});
+});
+
+it("looks inside projects in Friends too", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const nested = await project("Sam's", friends);
+	const id = await session(on, "Deep", await project("Deeper", nested));
+
+	await look(0);
+
+	const [found] = await read(boss, shared);
+	assert.deepEqual([found?.state, found?.sessions], ["in_use", [{ id, name: "Deep" }]]);
+});
+
+it("shows a session's name only to people who can see the session", async () => {
+	const friend = await person(world.server, { name: "Sam", in: [friends], role: viewer }, context);
+	const on = await machine("sandbox-0.sandbox");
+	const id = await session(on, "Seen");
+	const secret = await session(on, "Secret");
+	await (await thingsStore(world.server.host, context)).setPrivate({ workspace: secret, private: true }, context);
+	await look(0);
+
+	const [mine] = await read(friend, friends);
+	assert.deepEqual([mine?.state, mine?.sessions], ["in_use", [{ id, name: "Seen" }]]);
+	const stranger = await person(world.server, { name: "Kim" }, context);
+	await refused(read(stranger, friends), "forbidden");
+});
+
+it("ignores an item that the owner didn't make", async () => {
+	const things = await thingsStore(world.server.host, context);
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: admin }, context);
+	const theirs = await makeItem(shared, friend);
+	// So that who made it is all that is wrong with it
+	await things.unsetRole({ workspace: shared, party: { kind: "person", person: friend.person } }, context);
+	await things.remove({ workspace: shared, thing: item }, context);
+	await machine("sandbox-0.sandbox");
+
+	await look(0);
+
+	assert.deepEqual(await status(), []);
+	assert.deepEqual(await read(boss, shared, theirs), []);
+});
+
+it("ignores a friend's machine with the same address", async () => {
+	const theirs = await machine("sandbox-0.sandbox", friends);
+	await machine("sandbox-0.sandbox");
+	await due(theirs);
+	await look(DUE);
+	assert.deepEqual(await states(), { "sandbox-0": "free" });
+	assert.deepEqual(cleans, []);
+});
+
+it("ignores an item in a project where a friend can add machines", async () => {
+	await machine("sandbox-0.sandbox");
+	await person(world.server, { name: "Sam", in: [shared], role: editor }, context);
+	await look(0);
+	assert.deepEqual(await status(), []);
+});
+
+it("isn't free until it answers again", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	await due(on, "Fix: the footer!");
+	await look(DUE);
+	await eventually(async () => assert.deepEqual(cleans, [{ machine: on, name: "fix-the-footer" }]));
+
+	lost = new Set([on]);
+	for (const later of [1, 2, 3]) {
+		await look(DUE + later * LOOK);
+		assert.deepEqual(await states(), { "sandbox-0": "cleaning" });
+	}
+	lost = new Set();
+	await looksUntil(DUE + 3 * LOOK, { "sandbox-0": "free" });
+	assert.equal(cleans.length, 1);
+});
+
+it("cleans again if the sandbox isn't clean after its restart", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	await due(on);
+	check = 1;
+	await look(DUE);
+	let now = DUE;
+	await eventually(async () => {
+		now += LOOK;
+		await look(now);
+		assert.deepEqual(await states(), { "sandbox-0": "cleaning" });
+		assert.ok(cleans.length > 1);
+	});
+
+	check = 0;
+	await looksUntil(now, { "sandbox-0": "free" });
+});
+
+it("asks again just before it cleans", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const used = await due(on);
+	// The look asks whether it can be reached after it read the sessions
+	let isBack = false;
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = async (...asked) => {
+		if (!isBack) await archive(used, false);
+		isBack = true;
+		return run(...asked);
+	};
+
+	await look(DUE);
+	assert.deepEqual(await states(), { "sandbox-0": "cleaning" });
+	const now = await looksUntil(DUE, { "sandbox-0": "in_use" });
+	// And it has ten minutes again
+	await archive(used);
+	await look(now + LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+	assert.deepEqual(cleans, []);
+});
+
+it("stops a cleaning when a session comes back", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const used = await due(on);
+	const stopped = Promise.withResolvers<void>();
+	clean = (signal) =>
+		new Promise((_, reject) => {
+			signal.addEventListener("abort", () => {
+				stopped.resolve();
+				reject(signal.reason);
+			});
+		});
+	await look(DUE);
+	await eventually(async () => assert.equal(cleans.length, 1));
+
+	await archive(used, false);
+	await look(DUE + LOOK);
+
+	await stopped.promise;
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+});
+
+it("cleans one at a time, and never twice at once", async () => {
+	const [slow, quick] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	// A second machine with the same address is the same sandbox
+	await machine("sandbox-0.sandbox");
+	const done = Promise.withResolvers<number>();
+	clean = (_signal, on) => (on === slow ? done.promise : Promise.resolve(0));
+	for (const on of [slow, quick]) await session(on);
+	await look(0);
+	const things = await thingsStore(world.server.host, context);
+	for (const { workspace } of await things.children(friends, context)) await archive(workspace);
+	await look(LOOK);
+
+	await look(DUE);
+	await eventually(async () => assert.equal(cleans.length, 2));
+	// The slow one doesn't hold up the other
+	let now = await looksUntil(DUE, { "sandbox-0": "cleaning", "sandbox-1": "free" });
+	assert.deepEqual(cleans.map((one) => one.machine).sort(), [slow, quick].sort());
+	done.resolve(1);
+	// It failed, so it is tried again
+	await eventually(async () => {
+		now += LOOK;
+		await look(now);
+		assert.equal(cleans.length, 3);
+	});
+});
+
+it("isn't held up by a sandbox that never answers", async (t) => {
+	const stuck = await machine("sandbox-0.sandbox");
+	await machine("sandbox-1.sandbox");
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = (on, ...rest) =>
+		on === stuck ? new Promise(() => {}) : run(on, ...rest);
+	// The limit for an answer, without its ten seconds
+	const timeout = AbortSignal.timeout.bind(AbortSignal);
+	const limits = mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms === 10 * SECOND ? 100 : ms));
+	t.after(() => limits.mock.restore());
+
+	await look(0);
+
+	assert.deepEqual(await states(), { "sandbox-0": "unreachable", "sandbox-1": "free" });
+});
+
+it("is still dirty after a restart", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const used = await session(on);
+	await look(0);
+	await archive(used);
+	world = await world.restart();
+	await look(LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+});
+
+it("carries on after an error", async (t) => {
+	const on = await machine("sandbox-0.sandbox");
+	await look(0);
+	assert.deepEqual(await states(), { "sandbox-0": "free" });
+	const lines: string[] = [];
+	const log = mock.method(console, "log", (line: string) => lines.push(line));
+	t.after(() => log.mock.restore());
+	const read = mock.method(AbortSignal, "timeout", () => {
+		throw new RangeError("a secret");
+	});
+
+	await look(LOOK);
+	read.mock.restore();
+
+	// What it can't know is never free
+	assert.deepEqual(await states(), { "sandbox-0": "unreachable" });
+	assert.ok(
+		lines.some((line) => line.includes("RangeError")),
+		lines.join("\n"),
+	);
+	assert.ok(!lines.join("\n").includes("a secret"));
+	await session(on);
+	await look(2 * LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+});
+
+it("writes keys and states for the deploy", async () => {
+	const id = await machine("sandbox-0.sandbox");
+	await look(0);
+	const before = await stat(statusFile());
+	assert.equal(
+		await readFile(statusFile(), "utf8"),
+		'{"sandboxes":[{"name":"sandbox-0","state":"free","publicKey":null}]}\n',
+	);
+
+	const publicKey = await useManagedKey(id);
+	await look(LOOK);
+
+	assert.deepEqual(await status(), [{ name: "sandbox-0", state: "free", publicKey }]);
+	// Another file in its place, so nobody reads half of one
+	assert.notEqual((await stat(statusFile())).ino, before.ino);
+});
+
+/** As if Pi Roam had made a key for this machine. Its own way needs a vault, which on a Mac is the real keychain. */
+async function useManagedKey(machine: MachineId): Promise<string> {
+	const { SshStore } = await import(
+		new URL("../node_modules/@earendil-works/pi-roam/plugins/ssh/store.ts", import.meta.url).href
+	);
+	const publicKey = "ssh-ed25519 AAAAC3Nz pi-roam-ssh";
+	await world.root(async (ctx) => {
+		const store = (await ctx.get(SshStore, {} as never)) as unknown as HostStore;
+		const stored = await store.hosts.get(machine, ctx);
+		const signIn = { kind: "managed", token: "none", publicKey };
+		await store.set({ thing: machine, host: { ...stored, signIn } }, ctx);
+	});
+	return publicKey;
+}
+
+type HostStore = {
+	readonly hosts: { get(machine: string, context: Context): Promise<object> };
+	set(args: { readonly thing: string; readonly host: object }, context: Context): Promise<null>;
+};
