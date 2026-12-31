@@ -18,6 +18,8 @@ from harness_helper.adaptor.notion_attributes import (
     STATUS,
     attributes,
     id_columns,
+    project,
+    project_columns,
     tag_columns,
     tags,
     task_id,
@@ -103,6 +105,7 @@ def _page(page: Any) -> Page:
         tags=tags(columns),
         attributes=attributes(columns),
         task_id=task_id(columns),
+        project=project(columns),
     )
 
 
@@ -117,6 +120,7 @@ def _task(page: Any) -> Task:
         task_id=task_id(columns),
         pull_request=columns[PULL_REQUEST]["url"],
         conversation=columns[CONVERSATION]["url"],
+        project=project(columns),
     )
 
 
@@ -201,7 +205,8 @@ class NotionBoard:
         rules = [_status_rule("does_not_equal", status) for status in CLOSED]
         columns = self._columns()
         rules += _archive_rules(columns, is_archived=False)
-        asked = (STATUS, PULL_REQUEST, CONVERSATION, *id_columns(columns))
+        optional = (*id_columns(columns), *project_columns(columns))
+        asked = (STATUS, PULL_REQUEST, CONVERSATION, *optional)
         return self._query({"and": rules}, "created_time", *asked)
 
     def tasks(self) -> tuple[Task, ...]:

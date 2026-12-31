@@ -52,7 +52,7 @@ def _hint(page: Page, pull: PullRequest, is_approved: bool) -> str:
         return f"Merges {name} at commit {commit}, once its checks pass."
     if is_approved:
         return f"You approved {name}, but it wasn't merged. Approve to try again."
-    return f"The agent waits for you. Approve to merge {name} as it is."
+    return f"The agent waits for you. Approve to merge {name} as it is, once its checks pass."
 
 
 @dataclass(frozen=True)

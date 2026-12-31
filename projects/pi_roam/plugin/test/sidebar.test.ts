@@ -15,7 +15,8 @@ import { automations, boardIn, eventually, installed, worldOn } from "./world.ts
 
 const ENTRY = '[data-coding-rail] a[href*="/t/"]';
 const AUTOMATIONS = "[data-automation-section]";
-const SESSION = '[data-coding-item-of="session"]';
+/** The project that holds the session. */
+const PROJECT = '[data-coding-item-of="place"]';
 
 /** Pi Roam finds `notion-tasks` by its name, as in the image. */
 async function answerWithStandIn(): Promise<void> {
@@ -61,7 +62,8 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 async function schedule(server: TestServer): Promise<void> {
 	const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
 	const world = worldOn(server, folder);
-	await world.ask({ ask: "start", conversation: "c1", folder: join(folder, "c1"), text: "Hello", title: "Footer" });
+	const words = { text: "Hello", title: "Footer", project: "Hexrepo" };
+	await world.ask({ ask: "start", conversation: "c1", folder: join(folder, "c1"), ...words });
 	await world.root(async (ctx) => {
 		const workspace = await sessionFor("c1", ctx);
 		assert.ok(workspace);
@@ -71,7 +73,7 @@ async function schedule(server: TestServer): Promise<void> {
 	});
 }
 
-it("lists the plugins together above the sessions, with a line between them", async () => {
+it("lists the plugins together above the projects, with a line between them", async () => {
 	await answerWithStandIn();
 	const plugins = [await installed(), await automations()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
@@ -84,13 +86,13 @@ it("lists the plugins together above the sessions, with a line between them", as
 	try {
 		await schedule(page.server);
 		await page.open("/?app=pi.coding.app");
-		await browser.wait(`document.querySelector('${AUTOMATIONS}') && document.querySelector('${SESSION}')`);
+		await browser.wait(`document.querySelector('${AUTOMATIONS}') && document.querySelector('${PROJECT}')`);
 		await eventually(async () => {
 			const found = [
 				await tops(ENTRY),
 				await tops(AUTOMATIONS),
 				await tops("[data-plugins-end]"),
-				await tops(SESSION),
+				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),

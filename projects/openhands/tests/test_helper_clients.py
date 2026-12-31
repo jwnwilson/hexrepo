@@ -362,7 +362,7 @@ def test_starts_the_agent_chosen_in_openhands() -> None:
         return httpx.Response(201, json={})
 
     OpenHandsAgent(client(openhands)).start(
-        "c-1", "/home/agent/tasks/p1", "Do it", "Footer"
+        "c-1", "/home/agent/tasks/p1", "Do it", "Footer", ""
     )
 
     assert sent == [
@@ -400,7 +400,7 @@ def test_does_not_start_without_an_agent() -> None:
     http = client(lambda _: httpx.Response(200, json={"active_agent_profile_id": None}))
 
     with pytest.raises(ServiceError, match="claude-login"):
-        OpenHandsAgent(http).start("c-1", "/x", "Do it", "Footer")
+        OpenHandsAgent(http).start("c-1", "/x", "Do it", "Footer", "")
 
 
 def test_reports_the_status_of_a_session() -> None:

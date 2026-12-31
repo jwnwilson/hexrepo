@@ -62,13 +62,19 @@ def _task(title: str, text: str) -> str:
 
 
 def first_message(
-    title: str, text: str, comments: Sequence[Said], branch: str, repository: str
+    title: str,
+    text: str,
+    comments: Sequence[Said],
+    branch: str,
+    repository: str,
+    project: str = "",
 ) -> str:
+    belongs = f"\nThe task belongs to the project {project}.\n" if project else ""
     notes = f"\n{COMMENTS}\n\n{_quoted(comments)}\n" if comments else ""
     return f"""Complete this task in https://github.com/{repository}.
 
 {_task(title, text)}
-{notes}
+{belongs}{notes}
 How to work:
 - Get the repository straight into this folder, not a folder inside it: \
 `git init && git remote add origin https://github.com/{repository} && git fetch origin \

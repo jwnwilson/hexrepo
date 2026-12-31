@@ -67,6 +67,7 @@ class World:
     merged: list[str] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
     started: list[tuple[str, str]] = field(default_factory=list)
+    projects: list[str] = field(default_factory=list)  # Of what was started
     names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     fail: dict[str, Exception] = field(default_factory=dict)
@@ -161,10 +162,13 @@ class World:
         self._check(conversation_id)
         return self.sessions.get(conversation_id)
 
-    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
+    def start(
+        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+    ) -> None:
         self._before("start")
         assert conversation_id not in self.sessions
         self.started.append((folder, title))
+        self.projects.append(project)
         self._receive(conversation_id, prompt)
         self._after("start")
 
