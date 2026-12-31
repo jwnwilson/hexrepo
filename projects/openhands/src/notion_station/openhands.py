@@ -44,12 +44,13 @@ class OpenHandsAgent:
         return str(session["execution_status"])
 
     def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
-        # OpenHands names its conversations itself, so the title isn't needed
+        # It takes no title here. The rules rename it in their next pass
         body = {
             "conversation_id": conversation_id,
             "agent_profile_id": self.profile_id(),
             "workspace": {"kind": "LocalWorkspace", "working_dir": folder},
             "initial_message": _message(prompt),
+            "autotitle": False,
         }
         self._call("POST", CONVERSATIONS, json=body)
 
@@ -82,6 +83,9 @@ class OpenHandsAgent:
     def stop(self, conversation_id: str) -> None:
         # "pause" would let the current step finish, which can be the whole task
         self._call("POST", f"{CONVERSATIONS}/{conversation_id}/interrupt")
+
+    def rename(self, conversation_id: str, title: str) -> None:
+        self._call("PATCH", f"{CONVERSATIONS}/{conversation_id}", json={"title": title})
 
     def last_message(self, conversation_id: str) -> str:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"

@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 
@@ -38,10 +38,16 @@ class Station:
     now: datetime
 
     def run_pass(self) -> None:
-        state = self.store.load()
         tasks = self.board.tasks()
-        waiting = tuple(task for task in tasks if task.status in WAITING)
         is_on = self.store.is_switched_on()
+        self._work(tasks, is_on)
+        # Last, because the work matters more
+        if is_on:
+            self._name_conversations(tasks)
+
+    def _work(self, tasks: Sequence[Task], is_on: bool) -> None:
+        state = self.store.load()
+        waiting = tuple(task for task in tasks if task.status in WAITING)
         # A paused server leaves merging to the one that is on
         if is_on:
             state, waiting = self._settle_reviews(state, waiting)
@@ -51,6 +57,26 @@ class Station:
             return
         elif not self._answer(state, waiting) and may_start(state.starts, self.now):
             self._take_next(state, tasks)
+
+    def _name_conversations(self, tasks: Sequence[Task]) -> None:
+        """Only when a task's ID or title changed, so that the owner can choose
+        another name in the tool."""
+        state = self.store.load()
+        wanted = {task.conversation_id: task.name for task in tasks}
+        names = {key: name for key, name in state.names.items() if key in wanted}
+        for conversation, name in wanted.items():
+            if conversation is None or names.get(conversation) == name:
+                continue
+            try:
+                self.agent.rename(conversation, name)
+            except NotFound:
+                logger.info("There is no session %s to name", conversation)
+            except ServiceError as error:
+                logger.warning("Could not name a conversation. %s", error)
+                continue  # The next pass tries again
+            names = {**names, conversation: name}
+        if names != state.names:
+            self.store.save(replace(state, names=names))
 
     # Tasks waiting for the owner
 
@@ -185,7 +211,7 @@ class Station:
         )
         run = Run(
             task.page_id,
-            task.title,
+            task.name,
             str(uuid4()),
             self.now,
             is_launched=False,

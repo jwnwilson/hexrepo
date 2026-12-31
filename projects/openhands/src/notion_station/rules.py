@@ -11,6 +11,8 @@ TIME_LIMIT = timedelta(minutes=90)  # For each turn
 SETTLE_TIME = timedelta(minutes=3)
 # Until then, the status may still be about the previous turn
 START_GRACE = timedelta(minutes=1)
+MAX_NAME = 200  # OpenHands and Pi Roam refuse more
+UNTITLED = "Untitled task"
 MINUTES = int(TIME_LIMIT.total_seconds() // 60)
 
 BLOCKED_REASONS = {
@@ -32,6 +34,13 @@ class Task:
     status: str
     edited_at: datetime
     conversation_id: str | None
+    task_id: str = ""  # Such as HEX-7, if the board has a column for it
+
+    @property
+    def name(self) -> str:
+        """For its conversation."""
+        parts = (self.task_id, " ".join(self.title.split()))
+        return " - ".join(filter(None, parts))[:MAX_NAME] or UNTITLED
 
 
 @dataclass(frozen=True)

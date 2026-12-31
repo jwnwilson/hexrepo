@@ -14,6 +14,7 @@ ARCHIVED = "Archived"
 AGENT = "Agent"
 # What the page of a task shows in a place of its own
 SHOWN_ELSEWHERE = (STATUS, PULL_REQUEST, CONVERSATION, ARCHIVED)
+ID = "unique_id"  # Notion numbers the tasks itself, and allows one such column
 CHOICES = ("select", "multi_select")
 MAX_TAGS = 4  # On a card
 
@@ -117,11 +118,30 @@ def _values(column: Any) -> tuple[Value, ...] | None:
         return None  # Better one column less than no task
 
 
+def _id_first(item: tuple[str, Any]) -> tuple[bool, str]:
+    name, column = item
+    return column["type"] != ID, name
+
+
+def id_columns(columns: Mapping[str, Any]) -> tuple[str, ...]:
+    return tuple(name for name, column in columns.items() if column["type"] == ID)
+
+
+def task_id(columns: Mapping[str, Any]) -> str:
+    """Such as HEX-7. Empty without a column for it."""
+    found = [
+        each.text
+        for name in id_columns(columns)
+        for each in _values(columns[name]) or ()
+    ]
+    return found[0] if found else ""
+
+
 def attributes(columns: Mapping[str, Any]) -> tuple[Attribute, ...]:
-    """By name, because Notion promises no order."""
+    """The ID, then by name, because Notion promises no order."""
     shown = (
         (name, _values(column))
-        for name, column in sorted(columns.items())
+        for name, column in sorted(columns.items(), key=_id_first)
         if name not in SHOWN_ELSEWHERE and column["type"] != "title"
     )
     return tuple(Attribute(name, found) for name, found in shown if found is not None)

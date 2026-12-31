@@ -36,6 +36,7 @@ class State:
     current: Run | None = None
     starts: tuple[datetime, ...] = ()  # Of new tasks, not replies
     records: Mapping[str, Record] = field(default_factory=dict)
+    names: Mapping[str, str] = field(default_factory=dict)  # Given to conversations
 
     def start(self, run: Run, record: Record | None) -> "State":
         oldest = run.started_at - KEEP_STARTS_FOR
@@ -88,6 +89,7 @@ def _decode(content: str) -> State:
             str(page_id): Record(tuple(map(str, known["seen"])), str(known["digest"]))
             for page_id, known in saved.get("records", {}).items()
         },
+        names={str(key): str(name) for key, name in saved.get("names", {}).items()},
     )
 
 
