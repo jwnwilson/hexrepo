@@ -1,11 +1,13 @@
 """Everything we say to the agent, or to the owner on a task."""
 
+import re
 from collections.abc import Sequence
 from html import escape
 
 from harness_helper.domain.models import PullRequest
 
 MAX_QUOTE = 8000
+MAX_FAILURE = 500
 START_AGAIN = "To try again, update the task and set Status to To Do."
 REPLY_HERE = "Reply here to continue."
 CANNOT_READ = (
@@ -143,6 +145,47 @@ def split_comment(text: str, limit: int) -> tuple[str, ...]:
         # Only the break itself, because spaces after a line break are indentation
         rest = rest.lstrip(rest[0]) if rest[0].isspace() else rest
     return tuple(part for part in (*parts, rest) if part.strip())
+
+
+FAILED = "The agent stopped with an error"
+HIDDEN = "[hidden]"
+# A provider's error can quote the key it was given. First what a name or an address
+# says is one, then what looks like one
+NAMED_SECRETS = re.compile(
+    r"""(
+        (?:key|token|secret|password|authorization)["']?[ \t]*[:=][ \t]*["']?
+        (?:(?:bearer|basic)[ \t]+)?
+        | \b(?:bearer|basic)[ \t]+
+    )
+    (?: (?=[^\s"',}]*\d) (?=[^\s"',}]*[a-z]) [^\s"',}]{6,} | [^\s"',}]{20,} )""",
+    re.IGNORECASE | re.VERBOSE,
+)
+IN_ADDRESS = re.compile(r"([?&][\w.-]+=)[^\s&#\"']+")
+SECRETS = re.compile(
+    r"""\b(?:sk|xai|gsk|gh[a-z]|github_pat|ntn|hf|xox[a-z])[-_][\w*-]{8,}
+    | \bsecret_(?=\w*\d)\w{8,}
+    | \bAIza[\w-]{20,}
+    | \bya29\.[\w-]+
+    | (?<![\w-])eyJ[\w-]+(?:\.[\w-]+)+
+    | \bA[KS]IA[A-Z0-9]{12,}
+    | (?<=://)[^\s/@]+(?=@)""",
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def without_secrets(text: str) -> str:
+    kept = rf"\1{HIDDEN}"
+    return SECRETS.sub(HIDDEN, IN_ADDRESS.sub(kept, NAMED_SECRETS.sub(kept, text)))
+
+
+def failed(why: str) -> str:
+    """`why` is in the tool's or the model provider's own words, or empty."""
+    # Cut first as well, because a very long one would take long to search
+    line = without_secrets(" ".join(why[:MAX_QUOTE].split())).replace("`", "'")
+    if not line:
+        return f"{FAILED}."
+    short = line if len(line) <= MAX_FAILURE else f"{line[:MAX_FAILURE].rstrip()}…"
+    return f"{FAILED}:\n\n`{short}`"
 
 
 def agent_comment(message: str, conversation_url: str, tool_name: str) -> str:

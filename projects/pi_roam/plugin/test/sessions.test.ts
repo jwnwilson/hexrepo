@@ -94,6 +94,23 @@ it("says that a turn failed, and never repeats an old answer for it", async () =
 
 	assert.deepEqual(await world.ended("c1"), { ok: "error" });
 	assert.deepEqual(await answers(), { ok: "" });
+	const why = { ask: "failure", conversation: "c1" };
+	assert.deepEqual(await world.ask(why), { ok: "No model is configured" });
+	assert.deepEqual(await world.ask({ ...why, conversation: "c2" }), { error: "not_found" });
+});
+
+it("gives the model provider's own words for a failed turn, and nothing for one that worked", async () => {
+	const refused = callsAnswer([]).replace("[]", "refused"); // The provider can't read it
+	world = await startWorld(["One", refused]);
+	const why = { ask: "failure", conversation: "c1" };
+	await world.ask(start("c1"));
+	await world.ended("c1");
+	assert.deepEqual(await world.ask(why), { ok: "" });
+
+	await world.ask(send("More"));
+	assert.deepEqual(await world.ended("c1"), { ok: "error" });
+	const { ok } = (await world.ask(why)) as { ok: string };
+	assert.match(ok, /refused/);
 });
 
 it("works in the task's folder until it is stopped", async () => {
