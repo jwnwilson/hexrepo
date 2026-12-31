@@ -39,6 +39,15 @@ if "$keeps_secrets" && ! kubectl get secret -n "$NAMESPACE" -o name \
   exit 1
 fi
 
+# The login and OpenHands refuse any address but the one in their secrets
+if "$keeps_secrets"; then
+  saved_host=$(kubectl get secret login -n "$NAMESPACE" -o jsonpath='{.data.UI_HOST}' | base64 -d)
+  if [[ "$saved_host" != "$ui_host" ]]; then
+    echo "The cluster's secrets are for another address than $ui_host. Run 'make k3s-deploy' first." >&2
+    exit 1
+  fi
+fi
+
 ./scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(./scripts/kubernetes-api-address.sh)
 

@@ -13,11 +13,11 @@ description: Use when working in projects/openhands or projects/pi_roam, or on t
 
 ## Two separate installs
 
-**The home cluster is the main one.** The Hetzner server may be removed, so don't make anything depend on it. They share only the Auth0 application and the GitHub App.
+**The home cluster is the main one.** The Hetzner server was deleted on 2026-12-31. Its code is kept so that the owner can create it again, so don't make anything depend on it. They share only the Auth0 application and the GitHub App.
 
 | | Hetzner server | Home cluster |
 |---|---|---|
-| Address | `agents.jwnwilson.co.uk` | `agents-k3s.jwnwilson.co.uk` |
+| Address | `agents-vm.jwnwilson.co.uk` | `agents.jwnwilson.co.uk` |
 | Defined in | `infra/tf`, `infra/host`, `infra/edge` | `infra/k3s/tf`, `infra/k3s/app` |
 | Settings | `.env.host` | `.env.k3s` |
 | Commands | `make deploy`, `make verify` | `make k3s-deploy`, `make k3s-verify` |

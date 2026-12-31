@@ -2,7 +2,7 @@
 
 Runs [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) behind an Auth0 login. The agent works on GitHub repositories and opens pull requests for you to approve.
 
-The main install is on [the home K3s cluster](#run-it-on-k3s), at `https://agents-k3s.jwnwilson.co.uk`. A Hetzner server can run the same thing, alongside or instead. The two share no conversations, so you can [remove the Hetzner server](#stop-using-the-hetzner-server).
+The main install is on [the home K3s cluster](#run-it-on-k3s), at `https://agents.jwnwilson.co.uk`. A Hetzner server can run the same thing, alongside or instead, at `https://agents-vm.jwnwilson.co.uk`. It was [removed](#stop-using-the-hetzner-server) on 2026-12-31, and `make up` creates a new one.
 
 ```
 You -> Traefik (HTTPS) -> oauth2-proxy (Auth0, one allowed email) -> OpenHands -> Claude Code
@@ -188,12 +188,12 @@ A Claude plan is for its owner only, so use an Anthropic API key with a spending
 
 ## Run it on K3s
 
-The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), at `https://agents-k3s.jwnwilson.co.uk`. It has its own conversations, key and Claude sign-in. Nothing is shared with the Hetzner server except the Auth0 application and the GitHub App.
+The same OpenHands and login, on the cluster's x86 node (`desktop-worker-01`), at `https://agents.jwnwilson.co.uk`. It has its own conversations, key and Claude sign-in. Nothing is shared with the Hetzner server except the Auth0 application and the GitHub App.
 
 It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a `kubectl` that reaches the cluster. The cluster must already have `ingress-nginx`, `cert-manager` with the `letsencrypt` issuer, and the [frp tunnel](../raspberry_kube/README.md#ingress---frp).
 
 1. Run `make k3s-setup`. It creates `.env.k3s` from `.env.host`, with new secrets.
-2. In Auth0, on the application's **URLs** tab, add `https://agents-k3s.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the one [for sandboxes](#try-a-pull-request-in-a-sandbox).
+2. In Auth0, on the application's **URLs** tab, add `https://agents.jwnwilson.co.uk/oauth2/callback` next to the existing callback URL, and the one [for sandboxes](#try-a-pull-request-in-a-sandbox).
 3. Run `make k3s-apply` for the DNS records. It shows the plan and asks first.
 4. Run `make k3s-deploy`, then `make k3s-verify`. The first download is about 2 GB.
 5. Run `make k3s-claude-login`, then open the address and log in.
@@ -240,7 +240,8 @@ What to know:
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - Deploying an older version leaves newer parts running. To remove the task board, run `kubectl delete deployment,service,networkpolicy board -n openhands`.
-- The address is also in `infra/k3s/app/ingress.yaml` and `board.yaml`, and the node's name in `canvas.yaml` and `board.yaml`. Change them there too.
+- The node's name is in `canvas.yaml` and `board.yaml`.
+- **To change the address,** allow its callback URL in Auth0. Change it in `infra/k3s/app/ingress.yaml`, `board.yaml` and `UI_HOST` in `.env.k3s`, then run `make k3s-apply`, `make k3s-deploy` and `make k3s-verify`. The old address stops working, and so do links to it. GitHub's deploy refuses to run until `make k3s-deploy` has saved the new address.
 
 ### Try a pull request in a sandbox
 

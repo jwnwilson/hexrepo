@@ -49,7 +49,7 @@ spec:
             - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
             - {name: VIEW_DIRECTORY, value: /var/lib/notion-view}
             # As in ingress.yaml. Only a page from here may ask for anything
-            - {name: UI_HOST, value: agents-k3s.jwnwilson.co.uk}
+            - {name: UI_HOST, value: agents.jwnwilson.co.uk}
           ports:
             - {name: http, containerPort: 8010}
           readinessProbe:
