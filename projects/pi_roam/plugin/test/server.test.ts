@@ -21,25 +21,23 @@ async function visit(url: string, headers: Record<string, string>) {
 	return { status: response.statusCode, headers: response.headers };
 }
 
-it("opens the session behind a link, for people who are signed in", async () => {
+it("opens the session behind a link, although a browser sends no sign-in with it", async () => {
 	world = await startWorld(["One"]);
 	await world.ask({ ask: "start", conversation: "c1", folder: join(world.folder, "c1"), text: "Go", title: "Footer" });
-	const token = world.server.token(await owner(world.server, context));
-	const open = (conversation: string, headers: Record<string, string>) =>
-		visit(`http://127.0.0.1:${world.server.port}/x/hexrepo.agent-tasks/session/${conversation}`, headers);
-	// As a browser that follows a link from Notion
-	const signedIn = {
-		authorization: `Bearer ${token}`,
-		"sec-fetch-site": "cross-site",
-		"sec-fetch-mode": "navigate",
-		"sec-fetch-dest": "document",
-	};
+	const origin = `http://127.0.0.1:${world.server.port}`;
+	const open = (path: string, from = "cross-site") =>
+		visit(origin + path, { "sec-fetch-site": from, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" });
+	const link = "/x/hexrepo.agent-tasks/session";
 
-	const found = await open("c1", signedIn);
-	assert.equal(found.status, 302);
-	assert.match(found.headers.location!, /^\/at\/w\/[\w-]+\?app=pi\.coding\.app$/);
-	assert.equal((await open("c2", signedIn)).status, 404);
-	assert.equal((await open("c1", {})).status, 401);
+	// From Notion, and from the task board
+	for (const from of ["cross-site", "same-origin"]) {
+		const found = await open(`${link}/c1`, from);
+		assert.equal(found.status, 302);
+		assert.match(found.headers.location!, /^\/at\/w\/[\w-]+\?app=pi\.coding\.app$/);
+		// Pi Roam's own page, which signs the browser in
+		assert.equal((await open(found.headers.location!, from)).status, 200);
+	}
+	assert.equal((await open(`${link}/c2`)).status, 404);
 });
 
 it("takes a task from To Do to Done with the real rules", async () => {

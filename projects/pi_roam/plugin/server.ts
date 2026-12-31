@@ -34,11 +34,12 @@ export default defineFacet((host) => {
 			};
 			await keepRunning(options, ctx.abortSignal ?? new AbortController().signal);
 		});
-		// The links on the Notion tasks. The session itself checks who may open it.
+		// The links on the Notion tasks. Public, because a browser that follows a link doesn't say who is signed in: only
+		// Pi Roam's own page does. It gives away nothing but the session's address, and that page checks who may open it.
 		self.contribute(Http, {
 			routes: {
 				[`GET ${tasksPlugin.route("session/:conversation")}`]: {
-					page: true,
+					public: true,
 					handler: async ({ params }, ctx) => {
 						const conversation = params.conversation ?? "";
 						const session = await runtime.value.host.root((server) => sessionFor(conversation, server), ctx);
