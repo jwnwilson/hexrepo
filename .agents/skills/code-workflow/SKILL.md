@@ -89,8 +89,10 @@ Check it in a real browser, then record it. Install the tools once, outside the 
 
 ```bash
 npm --prefix ~/.cache/pr-media install playwright ffmpeg-static
-(cd ~/.cache/pr-media && npx playwright install chromium)
+(cd ~/.cache/pr-media && node node_modules/ffmpeg-static/install.js && npx playwright install chromium)
 ```
+
+The `install.js` step downloads ffmpeg, because npm 12 and later no longer runs install scripts by itself.
 
 Write the steps a reviewer would follow, in a temporary folder:
 

@@ -6,7 +6,7 @@
 // Saves demo.gif, final.png and one PNG for each shot(). Exits 1 if a step fails or the page throws.
 // Needs playwright and ffmpeg-static in $PR_MEDIA_TOOLS (default ~/.cache/pr-media).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -28,6 +28,10 @@ if (!url || !folder) {
 const tools = process.env.PR_MEDIA_TOOLS ?? join(homedir(), ".cache/pr-media");
 const require = createRequire(join(tools, "package.json"));
 const { chromium } = require("playwright");
+if (makeGif && !existsSync(require("ffmpeg-static"))) {
+  console.error(`ffmpeg is missing. Run: (cd ${tools} && node node_modules/ffmpeg-static/install.js)`);
+  process.exit(2);
+}
 const out = resolve(folder);
 mkdirSync(out, { recursive: true });
 
