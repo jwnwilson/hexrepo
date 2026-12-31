@@ -32,8 +32,10 @@
         dest: /usr/local/sbin/k3s-install.sh
         mode: "0755"
 
-    # It downloads K3s and checks its checksum
-    - name: Install K3s
+    # It downloads K3s and checks its checksum. A worker waits until it has joined,
+    # which is forever if it can't reach the control plane
+    - name: Install K3s (stops after 10 minutes, if this node can't join)
+      timeout: 600
       ansible.builtin.command: "/usr/local/sbin/k3s-install.sh {{ k3s_role }}"
       environment:
         INSTALL_K3S_VERSION: "{{ k3s_version }}"
