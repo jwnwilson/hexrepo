@@ -1,5 +1,6 @@
-# Render with --load-restrictor LoadRestrictionsNone, because the GitHub token
-# job and Docker's user list are shared with projects/openhands.
+# Render with scripts/render.sh, which fills in the number of sandboxes. It needs
+# --load-restrictor LoadRestrictionsNone, because the GitHub token job and Docker's
+# user list are shared with projects/openhands.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pi-roam
@@ -8,6 +9,7 @@ resources:
   - namespace.yaml
   - network.yaml
   - roam.yaml
+  - sandbox.yaml
   - login.yaml
   - ingress.yaml
 

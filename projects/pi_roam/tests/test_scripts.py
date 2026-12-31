@@ -226,10 +226,11 @@ def test_deploy_only_restarts_pods_when_a_secret_changed(cluster: Path) -> None:
     write_env(cluster / ".env.roam", {**ROAM_ENV, "ANTHROPIC_API_KEY": "n" * 40})
     run(cluster, "deploy.sh")
 
-    # Kubernetes restarts a pod when this changes. Each deploy sets it on both.
-    first, _, second, _, third, _ = versions = secrets_versions(cluster)
-    assert versions == [first] * 4 + [third] * 2
-    assert third != second
+    # Kubernetes restarts a pod when this changes. Each deploy sets it on all three.
+    versions = secrets_versions(cluster)
+    first, third = versions[0], versions[-1]
+    assert versions == [first] * 6 + [third] * 3
+    assert third != first
     assert len(first) == 64
 
 
@@ -290,7 +291,8 @@ def test_deploy_keeps_the_running_image_unless_given_another(
     code, output = run(cluster, "deploy.sh", **env)
 
     assert code == 0, output
-    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"]
+    # Pi Roam's, and two containers in each sandbox
+    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"] * 3
 
 
 @pytest.mark.parametrize(
@@ -321,7 +323,7 @@ def test_github_deploys_without_the_secrets(cluster: Path) -> None:
     code, output = run(cluster, "deploy.sh", "--keep-secrets", SECRETS_VERSION="c" * 64)
 
     assert code == 0, output
-    assert secrets_versions(cluster) == ["c" * 64] * 2
+    assert secrets_versions(cluster) == ["c" * 64] * 3
     assert "kind: Secret" not in recorded(cluster, "applied")
     assert "delete" not in recorded(cluster, "calls")
 

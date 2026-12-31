@@ -1,0 +1,236 @@
+# Where friends' agents work. Pi Roam uses each pod as a machine, over SSH, so
+# nothing here may hold a secret that a friend shouldn't have.
+# scripts/render.sh fills in how many there are.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox
+spec:
+  # Gives each pod a name of its own, such as sandbox-0.sandbox
+  clusterIP: None
+  # Also while a pod starts, so that Pi Roam finds it again after a restart
+  publishNotReadyAddresses: true
+  selector: {app: sandbox}
+  ports:
+    - {name: ssh, port: 2222, targetPort: ssh}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sandbox
+spec:
+  serviceName: sandbox
+  replicas: SANDBOX_COUNT
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: sandbox}
+  template:
+    metadata:
+      labels: {app: sandbox}
+      # `github` reads the App's numbers only when it starts
+      annotations: {pi-roam/secrets: SET_BY_DEPLOY}
+    spec:
+      # Every user in this pod, root included, is an ordinary one on the node.
+      # Docker below depends on it. Never run it privileged without this.
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: desktop-worker-01
+      tolerations:
+        - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+
+      initContainers:
+        # The same as Pi Roam's. The network policy takes about a second to reach
+        # a new pod. This waits until it has, and for ever if it is missing.
+        - name: guard
+          image: docker-rootless
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w 3 api.github.com 443 &&
+                ! nc -z -w 2 "$NODE_ADDRESS" 22 &&
+                ! nc -z -w 2 "$NODE_ADDRESS" 10250; do
+                echo "Waiting for the network policy"
+                sleep 1
+              done
+          env:
+            - name: NODE_ADDRESS
+              valueFrom:
+                fieldRef: {fieldPath: status.hostIP}
+          securityContext: &locked
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+
+      containers:
+        # `args`, not `command`, which would skip the image's init. The script sets
+        # every session's settings, so there are none here.
+        - name: sandbox
+          image: pi-roam
+          args: [/opt/sandbox/bin/start]
+          ports:
+            - {name: ssh, containerPort: 2222}
+          # Not more often: sshd turns away whoever keeps connecting without a login
+          readinessProbe:
+            tcpSocket: {port: ssh}
+            periodSeconds: 10
+          securityContext: *locked
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "4", memory: 2Gi}
+          volumeMounts:
+            - {name: state, mountPath: /home/pi, subPath: home}
+            # Outside the home folder, which is emptied after each job
+            - {name: state, mountPath: /var/lib/sandbox-ssh, subPath: ssh}
+            - {name: tmp, mountPath: /tmp}
+            - {name: sshd-config, mountPath: /run/sshd-config}
+            - {name: sandbox-keys, mountPath: /run/ssh-keys, readOnly: true}
+            - {name: docker-socket, mountPath: /run/docker-agent}
+            - {name: open-pr, mountPath: /run/open-pr, readOnly: true}
+            - {name: harness, mountPath: /run/harness, readOnly: true}
+
+        # Rootless Docker, as in Pi Roam's pod. Whoever has its socket can open
+        # everything mounted here, so never mount a secret or the publisher's files.
+        - name: docker
+          image: docker-rootless
+          args:
+            - dockerd
+            - --host=unix:///run/docker-agent/docker.sock
+            - --data-root=/data/docker
+          env:
+            - {name: DOCKER_TLS_CERTDIR, value: ""}
+            - {name: HOME, value: /home/openhands}
+            - {name: XDG_RUNTIME_DIR, value: /run/docker-agent}
+            - {name: DOCKERD_ROOTLESS_ROOTLESSKIT_MTU, value: "1450"}
+          securityContext:
+            privileged: true
+            runAsUser: 10001
+            runAsGroup: 10001
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "4", memory: 1536Mi}
+          volumeMounts:
+            - {name: docker, mountPath: /data}
+            # The name in Docker's user list, which OpenHands shares
+            - {name: docker-home, mountPath: /home/openhands}
+            # The same path as in sandbox, or Compose would mount empty folders
+            - {name: state, mountPath: /home/pi, subPath: home}
+            - {name: docker-socket, mountPath: /run/docker-agent}
+            - {name: docker-ids, mountPath: /etc/passwd, subPath: passwd}
+            - {name: docker-ids, mountPath: /etc/group, subPath: group}
+            - {name: docker-ids, mountPath: /etc/subuid, subPath: subid}
+            - {name: docker-ids, mountPath: /etc/subgid, subPath: subid}
+
+        # Publishes what `open-pr` sends it. Only here is the GitHub App's key: the
+        # agent gets a one-hour token that can't write.
+        - name: github
+          image: pi-roam
+          args:
+            - /opt/sandbox-github/.venv/bin/python
+            - -m
+            - sandbox_github.interactor.server
+          envFrom:
+            - secretRef: {name: github-app}
+          env:
+            - {name: GITHUB_REPOSITORY, value: jwnwilson/hexrepo}
+            - {name: PYTHONPATH, value: /opt/sandbox-github/src}
+          readinessProbe:
+            exec: {command: [test, -S, /run/open-pr/socket]}
+            periodSeconds: 10
+          securityContext:
+            runAsUser: 10002
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: open-pr, mountPath: /run/open-pr}
+            - {name: harness, mountPath: /run/harness}
+            - {name: publisher, mountPath: /data}
+            - {name: app-key, mountPath: /etc/harness, readOnly: true}
+
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: sshd-config
+          emptyDir: {}
+        # Pi Roam's public key for each sandbox. The owner saves them after the first
+        # deploy, and until then nobody can sign in.
+        - name: sandbox-keys
+          configMap: {name: sandbox-keys, optional: true}
+        - name: docker-socket
+          emptyDir: {}
+        - name: docker-home
+          emptyDir: {}
+        - name: docker-ids
+          configMap: {name: docker-ids}
+        - name: open-pr
+          emptyDir: {}
+        - name: harness
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: publisher
+          emptyDir: {sizeLimit: 4Gi}
+        - name: app-key
+          secret: {secretName: github-app-key, defaultMode: 0440}
+
+  # Folders on the node's own disk. Deleting a claim deletes what it holds.
+  volumeClaimTemplates:
+    - metadata: {name: state}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 50Gi}}
+    - metadata: {name: docker}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 50Gi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox
+spec:
+  podSelector:
+    matchLabels: {app: sandbox}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: roam}
+      ports:
+        - {port: 2222, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    # The internet, but not the home network, the Kubernetes API or other pods
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16

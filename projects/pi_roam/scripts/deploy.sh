@@ -57,7 +57,7 @@ if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   echo "Which image? Set IMAGE_DIGEST to the digest that the Pi Roam workflow published." >&2
   exit 1
 fi
-kubectl kustomize --load-restrictor LoadRestrictionsNone infra/app |
+./scripts/render.sh |
   sed "s/SET_BY_DEPLOY/$version/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"

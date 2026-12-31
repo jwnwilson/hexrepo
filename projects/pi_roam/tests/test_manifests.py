@@ -1,84 +1,23 @@
 """The agent must stay contained, and only the login may reach Pi Roam."""
 
 import re
-import subprocess
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
+from rendered import (
+    PRIVATE_NETWORKS,
+    Manifest,
+    container,
+    containers,
+    find,
+    mounts,
+    pod_specs,
+    readers,
+)
 
 PROJECT = Path(__file__).resolve().parents[1]
-APP = PROJECT / "infra/app"
 OPENHANDS_LOGIN = PROJECT.parent / "openhands/infra/k3s/app/login.yaml"
-PRIVATE_NETWORKS = {
-    "10.0.0.0/8",
-    "100.64.0.0/10",
-    "169.254.0.0/16",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-}
-Manifest = dict[str, Any]
-
-
-@pytest.fixture(scope="module")
-def manifests() -> list[Manifest]:
-    rendered = subprocess.run(
-        ["kubectl", "kustomize", "--load-restrictor", "LoadRestrictionsNone", str(APP)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return list(yaml.safe_load_all(rendered.stdout))
-
-
-def find(manifests: list[Manifest], kind: str, name: str) -> Manifest:
-    return next(
-        m for m in manifests if m["kind"] == kind and m["metadata"]["name"] == name
-    )
-
-
-def pod_specs(manifests: list[Manifest]) -> list[Manifest]:
-    return [
-        m["spec"]["template"]["spec"]
-        for m in manifests
-        if m["kind"] in {"StatefulSet", "Deployment"}
-    ]
-
-
-def containers(pod: Manifest) -> list[Manifest]:
-    return [*pod.get("initContainers", []), *pod["containers"]]
-
-
-def container(pod: Manifest, name: str) -> Manifest:
-    return next(c for c in containers(pod) if c["name"] == name)
-
-
-def mounts(item: Manifest) -> dict[str, tuple[str, str | None]]:
-    return {
-        m["mountPath"]: (m["name"], m.get("subPath"))
-        for m in item.get("volumeMounts", [])
-    }
-
-
-def env_secrets(item: Manifest) -> set[str]:
-    sources = (variable.get("valueFrom", {}) for variable in item.get("env", []))
-    return {s["secretKeyRef"]["name"] for s in sources if "secretKeyRef" in s}
-
-
-def readers(pod: Manifest, secret: str) -> set[str]:
-    volumes = {
-        v["name"]
-        for v in pod["volumes"]
-        if v.get("secret", {}).get("secretName") == secret
-    }
-    return {
-        c["name"]
-        for c in containers(pod)
-        if volumes & {name for name, _ in mounts(c).values()}
-        or any(s["secretRef"]["name"] == secret for s in c.get("envFrom", []))
-        or secret in env_secrets(c)
-    }
 
 
 def test_finds_a_secret_whatever_the_order_of_its_fields() -> None:
@@ -97,13 +36,12 @@ def roam(manifests: list[Manifest]) -> Manifest:
 def test_only_docker_is_privileged_and_only_in_a_user_namespace(
     manifests: list[Manifest], roam: Manifest
 ) -> None:
-    privileged = [
-        c["name"]
-        for pod in pod_specs(manifests)
-        for c in containers(pod)
-        if c["securityContext"].get("privileged")
-    ]
-    assert privileged == ["docker"]
+    for pod in pod_specs(manifests):
+        privileged = [
+            c["name"] for c in containers(pod) if c["securityContext"].get("privileged")
+        ]
+        assert privileged in ([], ["docker"])
+        assert not privileged or pod["hostUsers"] is False
     assert container(roam, "docker")
     assert roam["hostUsers"] is False
 
@@ -253,7 +191,8 @@ def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
     manifests: list[Manifest],
 ) -> None:
     policy = find(manifests, "NetworkPolicy", "roam")["spec"]
-    dns, internet, kubernetes, approvals = policy["egress"]
+    # The last one is the sandboxes': see test_sandbox_manifests.py
+    dns, internet, kubernetes, approvals, _ = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
