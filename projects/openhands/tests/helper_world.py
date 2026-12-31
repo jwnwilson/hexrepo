@@ -1,0 +1,253 @@
+"""Notion, OpenHands and GitHub together, for tests of whole passes."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from harness_helper.adaptor.files import FileStore
+from harness_helper.domain.errors import Full, Refused
+from harness_helper.domain.interfaces import Agent
+from harness_helper.domain.models import (
+    CLOSED,
+    Checks,
+    Comment,
+    PullRequest,
+    Status,
+    Task,
+    Tool,
+)
+from harness_helper.domain.task_runner import TaskRunner
+
+NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
+PASS = timedelta(minutes=1)
+TOOL = Tool("OpenHands", "https://agents.example.com/conversations", "/tasks")
+LINK = "https://github.com/me/hexrepo/pull/9"
+PULL = PullRequest(
+    9,
+    LINK,
+    "sha-1",
+    is_draft=False,
+    is_merged=False,
+    is_open=True,
+    is_for_main=True,
+)
+
+
+class Crash(Exception):
+    """The server lost power."""
+
+
+@dataclass
+class World:
+    """`fail` names the calls that break, and `fail_after` those that work first."""
+
+    tasks_by_id: dict[str, Task] = field(default_factory=dict)
+    text: str | None = "Change the footer."
+    sessions: dict[str, str] = field(default_factory=dict)
+    messages: list[str] = field(default_factory=list)
+    received: list[tuple[str, str, datetime]] = field(default_factory=list)
+    now: datetime = NOW
+    is_full: bool = False
+    can_read_names: bool = True
+    bad_tasks: set[str] = field(default_factory=set)
+    comments_on: set[str] = field(default_factory=lambda: {"p1"})
+    comment_list: list[Comment] = field(default_factory=list)
+    links: dict[str, str] = field(default_factory=dict)
+    pull: PullRequest | None = None
+    approved: bool = False
+    check_result: Checks = Checks.PASSED
+    merged: list[str] = field(default_factory=list)
+    stopped: list[str] = field(default_factory=list)
+    started: list[tuple[str, str]] = field(default_factory=list)
+    says: str = "Which footer?"
+    fail: dict[str, Exception] = field(default_factory=dict)
+    fail_after: dict[str, Exception] = field(default_factory=dict)
+    board_problems: tuple[str, ...] = ()
+
+    # What the test does
+
+    def add(self, page_id: str, status: Status = Status.TO_DO, **values: Any) -> None:
+        task = Task(page_id, f"Task {page_id}", status, NOW - timedelta(days=1), None)
+        self.tasks_by_id[page_id] = replace(task, **values)
+
+    def set_status(self, page_id: str, status: Status) -> None:
+        self.tasks_by_id[page_id] = replace(self.tasks_by_id[page_id], status=status)
+
+    def status_of(self, page_id: str) -> str:
+        return self.tasks_by_id[page_id].status
+
+    def owner_says(self, text: str) -> None:
+        self._add_comment(text, is_ours=False)
+
+    def end_turn(self, status: str = "finished") -> None:
+        self.sessions = dict.fromkeys(self.sessions, status)
+
+    @property
+    def our_comments(self) -> list[str]:
+        return [comment.text for comment in self.comment_list if comment.is_ours]
+
+    # Notion
+
+    def tasks(self) -> tuple[Task, ...]:
+        self._before("tasks")
+        return tuple(t for t in self.tasks_by_id.values() if t.status not in CLOSED)
+
+    def task(self, page_id: str) -> Task:
+        self._before("task")
+        return self.tasks_by_id[page_id]
+
+    def read(self, page_id: str) -> str | None:
+        self._check(f"{page_id} text")
+        return self.text
+
+    def comments(self, page_id: str) -> tuple[Comment, ...]:
+        self._check(page_id)
+        return tuple(self.comment_list) if page_id in self.comments_on else ()
+
+    def reads_names(self) -> bool:
+        return self.can_read_names
+
+    def names(self, comments: Iterable[Comment]) -> dict[str, str]:
+        return {comment.id: "Ana" for comment in comments if not comment.is_ours}
+
+    def update(
+        self,
+        page_id: str,
+        status: Status,
+        *,
+        pull_request: str | None = None,
+        conversation: str | None = None,
+    ) -> None:
+        self._before("update")
+        self.set_status(page_id, status)
+        if conversation:
+            conversation_id = conversation.rsplit("/", 1)[1]
+            self.tasks_by_id[page_id] = replace(
+                self.tasks_by_id[page_id], conversation_id=conversation_id
+            )
+        if pull_request:
+            self.links[page_id] = pull_request
+        self._after("update")
+
+    def comment(self, page_id: str, text: str) -> None:
+        self._before("comment")
+        self._add_comment(text, is_ours=True)
+
+    def problems(self) -> tuple[str, ...]:
+        return self.board_problems
+
+    # OpenHands or Pi Roam
+
+    def status(self, conversation_id: str) -> str | None:
+        self._before("status")
+        self._check(conversation_id)
+        return self.sessions.get(conversation_id)
+
+    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
+        self._before("start")
+        assert conversation_id not in self.sessions
+        self.started.append((folder, title))
+        self._receive(conversation_id, prompt)
+        self._after("start")
+
+    def send(self, conversation_id: str, text: str) -> None:
+        self._before("send")
+        assert self.sessions[conversation_id] != "running"
+        self._receive(conversation_id, text, runs=not self.is_full)
+        if self.is_full:
+            raise Full("OpenHands answered 429")
+        self._after("send")
+
+    def resume(self, conversation_id: str) -> None:
+        if self.is_full:
+            raise Full("OpenHands answered 429")
+        self.sessions[conversation_id] = "running"
+
+    def has_message(self, conversation_id: str, text: str, since: datetime) -> bool:
+        return any(
+            (to, sent) == (conversation_id, text) and at >= since
+            for to, sent, at in self.received
+        )
+
+    def stop(self, conversation_id: str) -> None:
+        self._before("stop")
+        self.sessions[conversation_id] = "paused"
+        self.stopped.append(conversation_id)
+
+    def last_message(self, conversation_id: str) -> str:
+        self._before("last_message")
+        return self.says
+
+    # GitHub
+
+    def repository(self) -> str:
+        return "me/hexrepo"
+
+    def latest(self, branch: str) -> PullRequest | None:
+        self._before("latest")
+        return self.pull
+
+    def is_approved(self, pull: PullRequest) -> bool:
+        return self.approved
+
+    def checks(self, pull: PullRequest) -> Checks:
+        return self.check_result
+
+    def merge(self, pull: PullRequest) -> None:
+        self._before("merge")
+        assert not pull.is_merged
+        self.merged.append(pull.head)
+        self.pull = replace(pull, is_merged=True, is_open=False)
+        self._after("merge")
+
+    def _receive(self, conversation_id: str, text: str, runs: bool = True) -> None:
+        if runs:
+            self.sessions[conversation_id] = "running"
+        self.messages.append(text)
+        self.received.append((conversation_id, text, self.now))
+
+    def _check(self, name: str) -> None:
+        if name in self.bad_tasks:
+            raise Refused("Answered 422")
+
+    def _add_comment(self, text: str, is_ours: bool) -> None:
+        self.comment_list.append(Comment(str(len(self.comment_list)), text, is_ours))
+
+    def _before(self, name: str) -> None:
+        if name in self.fail:
+            raise self.fail[name]
+
+    def _after(self, name: str) -> None:
+        if name in self.fail_after:
+            raise self.fail_after[name]
+
+
+@dataclass
+class Service:
+    """Each pass is a new process, so nothing is kept in memory."""
+
+    world: World
+    folder: Path
+    now: datetime = NOW
+    tool: Tool = TOOL
+    agent: Agent | None = None
+
+    def run(self, wait: timedelta = PASS) -> None:
+        self.now += wait
+        self.world.now = self.now
+        services: Any = self.world
+        agent = self.agent or self.world
+        store = FileStore(self.folder)
+        TaskRunner(services, agent, services, store, self.tool, self.now).run_pass()
+
+    def finish_turn(self, status: str = "finished") -> None:
+        self.world.end_turn(status)
+        self.run()
+
+    def switch(self, is_on: bool) -> None:
+        if is_on:
+            (self.folder / "on").touch()
+        else:
+            (self.folder / "on").unlink()

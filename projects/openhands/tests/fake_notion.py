@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx
 
-from notion_station.notion import Board
+from harness_helper.adaptor.notion import NotionBoard
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 VIEW = "/v1/views/view/queries"
@@ -107,9 +107,9 @@ class FakeNotion:
     def status_of(self, page_id: str) -> str:
         return str(self.pages[page_id]["properties"]["Status"]["status"]["name"])
 
-    def board(self) -> Board:
+    def board(self) -> NotionBoard:
         transport = httpx.MockTransport(self)
-        return Board(
+        return NotionBoard(
             httpx.Client(transport=transport, base_url="http://x"), "db", "view"
         )
 

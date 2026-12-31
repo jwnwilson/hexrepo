@@ -96,7 +96,7 @@ check "agent can sign in to Kubernetes" in_pod canvas \
   "kubectl auth whoami | grep -q system:serviceaccount:$NAMESPACE:agent"
 check "agent cannot read Kubernetes secrets" in_pod canvas \
   "test \"\$(kubectl auth can-i get secrets -n $NAMESPACE)\" = no"
-for name in docker github-token notion-station; do
+for name in docker github-token harness-helper; do
   check "$name has no Kubernetes login" in_pod "$name" "! ls /var/run/secrets/kubernetes.io"
 done
 check "agent cannot become root" in_pod canvas "! sudo -n true"
@@ -120,11 +120,10 @@ check "task board can save the chosen view" kubectl exec -n "$NAMESPACE" deploy/
 board_address=$(kubectl get service board -n "$NAMESPACE" -o jsonpath='{.spec.clusterIP}')
 check_blocked "the task board" "$board_address:8010"
 
-check "approver is running" kubectl rollout status -n "$NAMESPACE" deployment/approver --timeout=10s
-check "approver can read its settings, if it has any" kubectl exec -n "$NAMESPACE" deploy/approver -- \
-  sh -c "! test -e /etc/approver-key/approver-app.pem || test -r /etc/approver-key/approver-app.pem"
-check "agent cannot open the approver" in_pod canvas \
+check "harness helper can read the key that approves, if it has one" in_pod harness-helper \
+  "! test -e /etc/approver/key/approver-app.pem || test -r /etc/approver/key/approver-app.pem"
+check "agent cannot see that key" in_pod canvas "! test -e /etc/approver"
+check "agent cannot open the harness helper" in_pod canvas \
   "test \"\$(kubectl auth can-i create pods --subresource=exec -n $NAMESPACE)\" = no"
-check "agent cannot see the approver's key" in_pod canvas "! test -e /etc/approver-key"
 
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }

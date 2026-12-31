@@ -1,5 +1,5 @@
 // Answers the task rules' questions about sessions. It decides nothing about a task: the rules are in Python, in
-// projects/openhands/src/notion_station.
+// projects/openhands/src/harness_helper.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";

@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from harness.weekly_review import TIME_LIMIT_SECONDS
-from notion_station.main import WORK_FOLDER
+from harness_helper.interactor.openhands import WORK_FOLDER
 
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / "infra/k3s/app"
@@ -341,44 +341,42 @@ def test_only_the_notion_service_gets_its_settings_and_records(
         if m["name"] == "state" and m.get("subPath") in {None, "notion-station"}
     }
 
-    assert readers == keepers == {"notion-station"}
+    assert readers == keepers == {"harness-helper"}
     # Without Notion settings, OpenHands must still start
     assert secret == {"secretName": "notion", "optional": True, "defaultMode": 0o440}
 
 
 def test_the_notion_services_are_not_the_agent(
-    canvas: Manifest, board: Manifest, approver: Manifest
+    canvas: Manifest, board: Manifest
 ) -> None:
-    names = ("canvas", "github-token", "notion-station")
+    names = ("canvas", "github-token", "harness-helper")
     services = [
         *(container(canvas, name) for name in names),
         *containers(board),
-        *containers(approver),
     ]
     users = {item["securityContext"]["runAsUser"] for item in services}
 
-    assert len(users) == 5
+    assert len(users) == 4
 
 
-@pytest.mark.parametrize(
-    ("config", "folder"),
-    [
-        ("notion-src", "notion_station"),
-        ("board-src", "task_board"),
-        ("approver-src", "approver"),
-    ],
-)
-def test_the_cluster_gets_every_file_of_the_notion_services(
-    manifests: list[Manifest], config: str, folder: str
+@pytest.mark.parametrize("layer", ["domain", "adaptor", "interactor"])
+def test_the_cluster_gets_every_file_of_the_harness_helper(
+    manifests: list[Manifest], canvas: Manifest, board: Manifest, layer: str
 ) -> None:
+    package = PROJECT / "src/harness_helper"
     source = next(
         m
         for m in manifests
-        if m["kind"] == "ConfigMap" and m["metadata"]["name"].startswith(config)
+        if m["kind"] == "ConfigMap"
+        and m["metadata"]["name"].startswith(f"helper-{layer}-")
     )
-    files = {path.name for path in (PROJECT / "src" / folder).glob("*.py")}
+    files = {path.name for path in (package / layer).glob("*.py")}
 
     assert set(source["data"]) == files
+    for item in (container(canvas, "harness-helper"), *containers(board)):
+        assert mounts(item)[f"/opt/harness/src/harness_helper/{layer}"] == (
+            f"helper-{layer}"
+        )
 
 
 @pytest.fixture(scope="module")
@@ -419,7 +417,7 @@ def test_the_board_gets_only_the_notion_settings_and_the_switch(
 def test_the_notion_service_reads_the_view_chosen_on_the_board(
     canvas: Manifest, board: Manifest
 ) -> None:
-    station, (item,) = container(canvas, "notion-station"), containers(board)
+    station, (item,) = container(canvas, "harness-helper"), containers(board)
 
     def view_folder(each: Manifest) -> Manifest:
         (mount,) = [
@@ -439,10 +437,10 @@ def test_the_notion_service_reads_the_view_chosen_on_the_board(
 
 
 def test_services_can_read_the_secrets_they_get(
-    canvas: Manifest, board: Manifest, approver: Manifest
+    canvas: Manifest, board: Manifest
 ) -> None:
     """Without an fsGroup, a file with mode 0440 is only for root."""
-    for pod in (canvas, board, approver):
+    for pod in (canvas, board):
         group = pod["securityContext"]["fsGroup"]
         secrets = {
             v["name"]
@@ -569,32 +567,20 @@ def test_sandboxes_are_remembered_on_the_volume(canvas: Manifest) -> None:
     assert hook.rstrip().endswith("exit 0")
 
 
-@pytest.fixture(scope="module")
-def approver(manifests: list[Manifest]) -> Manifest:
-    spec: Manifest = find(manifests, "Deployment", "approver")["spec"]
-    pod: Manifest = spec["template"]["spec"]
-    return pod
-
-
-def test_only_the_approver_gets_the_key_that_can_approve(
-    manifests: list[Manifest], approver: Manifest
+def test_only_the_harness_helper_gets_the_key_that_can_approve(
+    manifests: list[Manifest], canvas: Manifest
 ) -> None:
     """With it, an agent could approve its own work."""
-    holders = [pod for pod in pod_specs(manifests) if "approver-key" in str(pod)]
+    holders = [pod for pod in pod_specs(manifests) if "approver" in str(pod)]
+    assert holders == [canvas]
 
-    assert holders == [approver]
-    assert len(containers(approver)) == 1
-    assert approver["automountServiceAccountToken"] is False
-
-
-def test_nothing_can_connect_to_the_approver(manifests: list[Manifest]) -> None:
-    policy = find(manifests, "NetworkPolicy", "approver")["spec"]
-    dns, internet = policy["egress"]
-
-    assert policy["podSelector"] == {"matchLabels": {"app": "approver"}}
-    assert "Ingress" in policy["policyTypes"]
-    assert "ingress" not in policy
-    assert {port["port"] for port in dns["ports"]} == {53}
-    (destination,) = internet["to"]
-    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
-    assert internet["ports"] == [{"port": 443, "protocol": "TCP"}]
+    for item in containers(canvas):
+        found = {
+            name: path for path, name in mounts(item).items() if "approver" in name
+        }
+        is_helper = item["name"] == "harness-helper"
+        env = {e["name"]: e.get("value") for e in item.get("env", [])}
+        folder = env.get("APPROVER_FOLDER")
+        expected = {"approver": f"{folder}/settings", "approver-key": f"{folder}/key"}
+        assert found == (expected if is_helper else {})
+        assert bool(folder) == is_helper

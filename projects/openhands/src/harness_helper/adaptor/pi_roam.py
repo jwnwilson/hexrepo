@@ -1,0 +1,58 @@
+"""Asks the Pi Roam plugin about its sessions."""
+
+import json
+from datetime import datetime
+from typing import TextIO
+
+from harness_helper.domain.errors import NotFound, ServiceError
+
+
+class PiRoamAgent:
+    def __init__(self, answers: TextIO, questions: TextIO) -> None:
+        self._answers = answers
+        self._questions = questions
+
+    def _ask(self, question: str, conversation_id: str, **values: str) -> object:
+        body = {"ask": question, "conversation": conversation_id, **values}
+        self._questions.write(json.dumps(body) + "\n")
+        self._questions.flush()
+        try:
+            answer = json.loads(self._answers.readline())
+        except ValueError:
+            raise ServiceError("Pi Roam sent an unexpected answer") from None
+        match answer:
+            case {"ok": value}:
+                return value
+            case {"error": "not_found"}:
+                raise NotFound("Pi Roam has no such session")
+        raise ServiceError(f"Pi Roam could not answer: {question}")
+
+    def status(self, conversation_id: str) -> str | None:
+        status = self._ask("status", conversation_id)
+        if status is None or isinstance(status, str):
+            return status
+        raise ServiceError("Pi Roam sent an unexpected status")
+
+    def start(self, conversation_id: str, folder: str, prompt: str, title: str) -> None:
+        self._ask("start", conversation_id, folder=folder, text=prompt, title=title)
+
+    def send(self, conversation_id: str, text: str) -> None:
+        self._ask("send", conversation_id, text=text)
+
+    def resume(self, conversation_id: str) -> None:
+        """Nothing to do: Pi Roam always answers a message it has taken."""
+
+    def has_message(self, conversation_id: str, text: str, since: datetime) -> bool:
+        found = self._ask(
+            "has_message", conversation_id, text=text, since=since.isoformat()
+        )
+        return found is True
+
+    def stop(self, conversation_id: str) -> None:
+        self._ask("stop", conversation_id)
+
+    def last_message(self, conversation_id: str) -> str:
+        message = self._ask("last_message", conversation_id)
+        if isinstance(message, str):
+            return message
+        raise ServiceError("Pi Roam sent an unexpected last message")

@@ -1,0 +1,144 @@
+"""Tasks, their pages and comments, and pull requests."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum, StrEnum, auto
+
+# Notion refuses more than 2000. The rest is for the number, and for emoji, which
+# may count double
+MAX_TEXT = 1900
+SOMEONE = "Someone"  # If Notion doesn't give the name
+
+
+class Status(StrEnum):
+    BACKLOG = "Backlog"
+    TO_DO = "To Do"
+    IN_PROGRESS = "In Progress"
+    BLOCKED = "Blocked"
+    IN_REVIEW = "In Review"
+    DONE = "Done"
+
+
+CLOSED = (Status.BACKLOG, Status.DONE)
+WAITING = (Status.BLOCKED, Status.IN_REVIEW)  # For the owner
+
+
+@dataclass(frozen=True)
+class Task:
+    page_id: str
+    title: str
+    status: str
+    edited_at: datetime
+    conversation_id: str | None
+
+
+@dataclass(frozen=True)
+class Comment:
+    id: str
+    text: str
+    is_ours: bool
+    user_id: str = ""
+    # The name that a connection gave: who wrote it on a task board, or the approver
+    signed: str = ""
+
+
+@dataclass(frozen=True)
+class Run:
+    """One turn of the agent. Saved before anything starts."""
+
+    page_id: str
+    title: str
+    conversation_id: str
+    started_at: datetime
+    is_launched: bool
+    message: str = ""
+    is_reply: bool = False
+
+
+@dataclass(frozen=True)
+class Value:
+    text: str
+    link: str | None = None
+    is_tag: bool = False
+
+
+@dataclass(frozen=True)
+class Attribute:
+    name: str
+    values: tuple[Value, ...]  # Empty if the column is
+
+
+@dataclass(frozen=True)
+class Page:
+    """A task as its owner sees it. Links are None unless they are safe to open."""
+
+    page_id: str
+    title: str
+    status: str
+    edited_at: datetime
+    pull_request: str | None
+    conversation: str | None
+    link: str | None
+    is_archived: bool | None  # None if the board has no column for it
+    tags: tuple[str, ...]
+    attributes: tuple[Attribute, ...]
+
+
+@dataclass(frozen=True)
+class View:
+    name: str
+    link: str | None
+
+
+@dataclass(frozen=True)
+class Part:
+    text: str
+    link: str | None
+
+
+@dataclass(frozen=True)
+class Message:
+    id: str
+    is_ours: bool
+    author: str
+    written_at: datetime
+    parts: tuple[Part, ...]
+    markdown: str
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    url: str
+    head: str
+    is_draft: bool
+    is_merged: bool
+    is_open: bool
+    is_for_main: bool
+
+
+class Checks(Enum):
+    PASSED = auto()
+    RUNNING = auto()
+    FAILED = auto()
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    conversation_url: str  # Without the slash and ID at the end
+    work_folder: str
+
+
+# The link on the task, then the pull request and its latest commit
+Version = tuple[str | None, str | None, str | None]
+
+
+@dataclass(frozen=True)
+class Look:
+    """What is known about a task since it went to In Review."""
+
+    # None once it changed, because the owner may have read what was there before.
+    # That lasts until they were told to look again
+    version: Version | None
+    comments: frozenset[str]

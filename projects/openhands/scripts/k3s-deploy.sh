@@ -57,13 +57,13 @@ save_secrets() {
       save_secret github-app --from-env-file="$secrets/github.env" &&
       save_secret github-app-key --from-file="$secrets/github-app.pem"
   )
-  # Needs no restart: the Notion service and the task board read it each time
+  # Needs no restart: the harness helper and the task board read it each time
   if [[ -f "$secrets/notion.env" ]]; then
     save_secret notion --from-env-file="$secrets/notion.env"
   else
     kubectl delete secret notion -n "$NAMESPACE" --ignore-not-found
   fi
-  # The same goes for the approver
+  # The same goes for the App that records approvals
   if [[ -f "$secrets/approver.env" ]]; then
     save_secret approver --from-env-file="$secrets/approver.env"
     save_secret approver-key --from-file="$secrets/approver-app.pem"
@@ -94,6 +94,4 @@ kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
 # OpenHands works without it, and has already downloaded its image
 kubectl rollout status -n "$NAMESPACE" deployment/board --timeout=2m ||
   echo "The task board did not start. Run 'make k3s-status'." >&2
-kubectl rollout status -n "$NAMESPACE" deployment/approver --timeout=2m ||
-  echo "Approving with a comment does not work yet. Run 'make k3s-status'." >&2
 echo "Deployed. Run 'make k3s-verify', then open https://$ui_host"

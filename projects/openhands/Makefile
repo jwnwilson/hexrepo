@@ -22,7 +22,7 @@ test:
 	npm --prefix apps/chat-extras test
 	npm --prefix apps/task-board ci --no-fund --no-audit
 	npm --prefix apps/task-board test
-	uv run --frozen pytest --cov=harness --cov=notion_station --cov=task_board --cov-fail-under=80
+	uv run --frozen pytest --cov=harness --cov=harness_helper --cov-fail-under=80
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
 	$(K3S_TF) init -backend=false -input=false > /dev/null
@@ -73,10 +73,10 @@ verify:
 	./scripts/verify.sh
 
 status:
-	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer notion-station.timer task-board.socket; sudo docker ps'
+	@$(SSH) 'systemctl status --no-pager agent-canvas github-token.timer harness-helper.timer task-board.socket; sudo docker ps'
 
 logs:
-	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u notion-station -u task-board'
+	@$(SSH) 'sudo journalctl -n 200 -u agent-canvas -u github-token -u harness-helper -u task-board'
 
 ssh:
 	@$(SSH)
@@ -101,7 +101,7 @@ NOTION_CHECK = sudo systemd-run --quiet --pipe --wait -p DynamicUser=yes \
 	-p User=notion-station -p StateDirectory=notion-station -p StateDirectoryMode=0700 \
 	-p SupplementaryGroups=agent -p EnvironmentFile=/etc/harness/notion.env \
 	-p EnvironmentFile=/etc/harness/canvas.env -E PYTHONPATH=/opt/harness/src \
-	/usr/bin/python3 -m notion_station.main --check
+	/usr/bin/python3 -m harness_helper.interactor.openhands --check
 NOTION_SWITCH = /var/lib/notion-station/on
 
 # Tests the connections and lists the To Do tasks. Changes nothing.
@@ -112,12 +112,12 @@ notion-check:
 # creates the folder the switch is in.
 notion-resume: notion-check
 	@if [ -f .env.k3s ]; then \
-		case "$$(kubectl $(IN_NOTION) -- sh -c 'test -e $(NOTION_SWITCH) && echo on || echo off')" in \
+		case "$$(kubectl $(IN_HELPER) -- sh -c 'test -e $(NOTION_SWITCH) && echo on || echo off')" in \
 			off) ;; \
 			on) echo "The cluster is taking tasks. Run make k3s-notion-pause first."; exit 1 ;; \
 			*) echo "Couldn't check whether the cluster is taking tasks, so nothing changed."; exit 1 ;; \
 		esac; fi
-	@$(SSH) 'sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)'
+	@$(SSH) 'sudo systemctl start harness-helper && sudo touch $(NOTION_SWITCH)'
 	@echo "On. Tasks start once nobody has edited them for about three minutes."
 
 # Starts no more tasks or replies, and merges nothing. A running turn finishes.
@@ -135,7 +135,7 @@ destroy:
 # --- The same thing on the home K3s cluster. See README.md. ---
 
 IN_CANVAS = exec -n openhands canvas-0 -c canvas
-IN_NOTION = exec -n openhands canvas-0 -c notion-station
+IN_HELPER = exec -n openhands canvas-0 -c harness-helper
 # The copy of Claude Code that comes with OpenHands' image
 K3S_CLAUDE = /acp-node/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
 # The DNS record follows the cluster's tunnel, so its address is never typed
@@ -146,7 +146,7 @@ K3S_LOGIN = TF_VAR_ui_host=$$(ENV_FILE=.env.k3s ./scripts/setting.sh UI_HOST) ||
 # Lets you approve with a comment in Notion: make k3s-approver KEY=~/Downloads/x.pem
 # If several people can write in your Notion, add OWNER="Your Name"
 k3s-approver:
-	@PYTHONPATH=src uv run --frozen python -m harness.approver_setup . "$(KEY)" --owner "$(OWNER)"
+	@PYTHONPATH=src uv run --frozen python -m harness_helper.interactor.approver_setup . "$(KEY)" --owner "$(OWNER)"
 
 k3s-setup:
 	@./scripts/k3s-setup.sh
@@ -183,7 +183,7 @@ k3s-claude-status:
 
 # Tests the connections and lists the waiting tasks. Changes nothing.
 k3s-notion-check:
-	@kubectl $(IN_NOTION) -- sh /opt/notion/run.sh --check
+	@kubectl $(IN_HELPER) -- sh /opt/harness-helper/run.sh --check
 
 # Lets the cluster take tasks from Notion. Pauses the Hetzner server first, or
 # both would take the same task.
@@ -194,12 +194,12 @@ k3s-notion-resume: k3s-notion-check
 		$(SSH) 'sudo rm -f $(NOTION_SWITCH)' && echo "Paused on the Hetzner server."; \
 	elif [ -f infra/tf/terraform.tfstate ] || [ "$(HETZNER)" = none ]; then echo "Found no Hetzner server to pause."; \
 	else echo "This folder has no record of the Hetzner server (infra/tf/terraform.tfstate), so nothing changed. If you never had one, add HETZNER=none."; exit 1; fi
-	@kubectl $(IN_NOTION) -- touch $(NOTION_SWITCH)
+	@kubectl $(IN_HELPER) -- touch $(NOTION_SWITCH)
 	@echo "On. The cluster checks Notion every 30 seconds."
 
 # The same as notion-pause, on the cluster
 k3s-notion-pause:
-	@kubectl $(IN_NOTION) -- rm -f $(NOTION_SWITCH)
+	@kubectl $(IN_HELPER) -- rm -f $(NOTION_SWITCH)
 	@echo "Paused."
 
 # Deletes the DNS record, then OpenHands and its files on the node

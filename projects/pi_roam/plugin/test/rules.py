@@ -13,11 +13,10 @@ from tempfile import TemporaryDirectory
 openhands, folder = Path(sys.argv[1]), sys.argv[2]
 sys.path[:0] = [str(openhands / "src"), str(openhands / "tests")]
 
-from station_world import PULL, Service, World
+from helper_world import PULL, Service, World
 
-from notion_station.agents import Tool
-from notion_station.notion import Status
-from notion_station.pi_roam import PiRoamAgent
+from harness_helper.adaptor.pi_roam import PiRoamAgent
+from harness_helper.domain.models import Status, Tool
 
 PASSES = 100
 

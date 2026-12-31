@@ -73,38 +73,37 @@ def test_token_refreshes_at_boot_and_well_before_it_expires() -> None:
 
 
 @pytest.fixture(scope="module")
-def station() -> RawConfigParser:
-    return load_unit("notion-station.service")
+def helper() -> RawConfigParser:
+    return load_unit("harness-helper.service")
 
 
-def test_notion_service_is_not_root_or_the_agent(station: RawConfigParser) -> None:
-    service = station["Service"]
+def test_harness_helper_is_not_root_or_the_agent(helper: RawConfigParser) -> None:
+    service = helper["Service"]
 
     assert service["DynamicUser"] == "yes"
-    assert "User" not in service
     # Only to read the GitHub token
     assert service["SupplementaryGroups"] == "agent"
 
 
-def test_notion_service_keeps_its_records_private(station: RawConfigParser) -> None:
-    service = station["Service"]
+def test_harness_helper_keeps_its_records_private(helper: RawConfigParser) -> None:
+    service = helper["Service"]
 
-    assert service["StateDirectory"] == "notion-station"
+    # Still the old name, or the switch and the records would be lost
+    assert service["User"] == service["StateDirectory"] == "notion-station"
     assert service["StateDirectoryMode"] == "0700"
 
 
-def test_notion_service_does_nothing_until_it_is_set_up(
-    station: RawConfigParser,
+def test_harness_helper_does_nothing_until_it_is_set_up(
+    helper: RawConfigParser,
 ) -> None:
-    assert station["Unit"]["ConditionPathExists"] == "/etc/harness/notion.env"
+    assert helper["Unit"]["ConditionPathExists"] == "/etc/harness/notion.env"
 
 
-def test_the_board_shares_only_the_notion_services_user() -> None:
+def test_the_board_shares_only_the_harness_helpers_user() -> None:
     """Only that user can see whether the service is switched on."""
     service = load_unit("task-board.service")["Service"]
 
     assert service["DynamicUser"] == "yes"
-    # systemd gives a service without a User the name of its unit
     assert service["User"] == service["StateDirectory"] == "notion-station"
     assert service["StateDirectoryMode"] == "0700"
     assert "SupplementaryGroups" not in service
@@ -163,12 +162,43 @@ def test_a_deploy_restarts_the_board_with_the_new_settings(
 
 
 def test_notion_is_checked_every_30_seconds() -> None:
-    timer = load_unit("notion-station.timer")
+    timer = load_unit("harness-helper.timer")
 
     assert timer["Timer"]["OnCalendar"] == "*:*:0/30"
     # systemd is up to a minute late otherwise
     assert timer["Timer"]["AccuracySec"] == "1s"
     assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+@pytest.mark.parametrize("is_installed", [True, False])
+def test_a_deploy_replaces_the_service_with_the_old_name(
+    tmp_path: Path, is_installed: bool
+) -> None:
+    """Both at once would start every task twice."""
+    install = (HOST_DIR / "install.sh").read_text()
+    function = re.search(
+        r"^remove_notion_station\(\) \{.*?^\}", install, re.MULTILINE | re.DOTALL
+    )
+    assert function
+    units = ("notion-station.timer", "notion-station.service")
+    if is_installed:
+        for unit in units:
+            (tmp_path / unit).touch()
+    script = f"""set -euo pipefail
+UNIT_DIR={tmp_path}
+systemctl() {{ echo "$*"; }}
+{function[0]}
+remove_notion_station"""
+
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=True
+    )
+
+    stopped = [f"disable --now {unit}" for unit in units] if is_installed else []
+    assert result.stdout.splitlines() == [*stopped, "daemon-reload"]
+    assert not list(tmp_path.iterdir())
+    new = install.index("systemctl enable --now harness-helper.timer")
+    assert install.rindex("  remove_notion_station\n") < new
 
 
 def test_new_tasks_stay_off_until_someone_switches_them_on() -> None:
@@ -183,7 +213,7 @@ def test_switching_tasks_on_first_creates_the_folder_for_the_switch() -> None:
 
     # systemd creates the folder when the service first runs
     assert (
-        "sudo systemctl start notion-station && sudo touch $(NOTION_SWITCH)" in makefile
+        "sudo systemctl start harness-helper && sudo touch $(NOTION_SWITCH)" in makefile
     )
 
 

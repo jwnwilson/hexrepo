@@ -311,22 +311,22 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 - It can't approve or merge a pull request, and "approve" written here doesn't count. Write that in Notion, or use the link in the task.
 - It uses OpenHands' own login, so a misbehaving agent could use it to change or archive tasks, choose another view, or reply as you.
 
-It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/task_board`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads. Pi Roam's image includes the same file, so its board changes with the next image.
+It is an OpenHands App in `apps/task-board`, turned off and on like the one above. Its server part is in `src/harness_helper`. After you change its page in `apps/task-board/src`, run `npm ci`, `npm run build` and `npm test` in `apps/task-board`, and commit `extension.js` too, which is the file OpenHands loads. Pi Roam's image includes the same file, so its board changes with the next image.
 
 ### Approve with a comment in Notion
 
-Comment **approve** on a task that is **In Review**, for either OpenHands or Pi Roam. Within about 30 seconds a separate service records it on GitHub. The agent's server then merges the pull request, once its checks pass.
+Comment **approve** on a task that is **In Review**, for either OpenHands or Pi Roam. Within about 30 seconds the [harness helper](#the-harness-helper) records it on GitHub. The agent's server then merges the pull request, once its checks pass.
 
 - Write only that word. "Approve once the title is fixed" goes to the agent as feedback.
-- **It covers the code as it was since the task went to In Review.** If the code or the task's link changed after that, or the service had just restarted, it asks you to look and approve again. Its answer names the pull request and commit it approved.
+- **It covers the code as it was since the task went to In Review.** If the code or the task's link changed after that, or you comment within seconds of it, it asks you to look and approve again. Its answer names the pull request and commit it approved.
 - Only your own account counts, and only in Notion itself. An agent may be able to use your login on the task boards.
 - **Whoever can use your Notion account can approve code**, so turn on two-step verification there.
-- It needs the home cluster, but also covers tasks of the Hetzner server.
+- It works while OpenHands runs on the home cluster, even with its tasks paused, and also covers tasks of the Hetzner server. When it's down, your comment waits, or you can approve on GitHub.
 
 GitHub only accepts an approval from someone other than the author, so this uses a second GitHub App. To set it up, after [Notion on the cluster](#run-it-on-k3s):
 
 1. Deploy the latest version of everything that takes tasks: OpenHands, Pi Roam and, if you use it, Hetzner. An older one sends the word to the agent and doesn't merge. The Notion connection must also be allowed to read user information.
-2. Create a [GitHub App](https://github.com/settings/apps/new) called `noel-hexrepo-approver`. For another name, first change `APPROVER` in `src/notion_station/github.py`. Turn its webhook off, let only your own account install it, and give it **Contents** and **Pull requests**, both **Read and write**. Without Contents, GitHub doesn't count its approvals.
+2. Create a [GitHub App](https://github.com/settings/apps/new) called `noel-hexrepo-approver`. For another name, first change `APPROVER_SLUG` in `src/harness_helper/adaptor/github.py`. Turn its webhook off, let only your own account install it, and give it **Contents** and **Pull requests**, both **Read and write**. Without Contents, GitHub doesn't count its approvals.
 3. **Install App**: choose **Only select repositories**, then only the first one in `GITHUB_REPOSITORIES`, which is where tasks go.
 4. **Private keys > Generate a private key**. This downloads a file.
 5. Run `make k3s-approver KEY=~/Downloads/<file>.pem`. It checks the App, finds you in Notion and saves the settings.
@@ -342,6 +342,25 @@ Each message shows who wrote it, and the agent is told the names too. It still f
 - **Written on the board:** the board looks for a Notion user with the email address you signed in with, and signs your reply with that name. The connection must be allowed to read email addresses too.
 
 Without the permission, or if the person isn't found, the message says **Someone**. So does a reply sent while Notion couldn't be asked for the name. An email address is never shown. After you change the permission in Notion, reload the board: nothing needs a restart. Replies sent from the board earlier keep the name they were sent with. If someone changes their name in Notion, OpenHands' board shows the new one after its next restart.
+
+## The harness helper
+
+A small program that does the jobs around the agents that must not be left to an agent. Every 30 seconds it does each job once:
+
+1. Records your [approvals](#approve-with-a-comment-in-notion) from Notion on GitHub. Only on the home cluster.
+2. Moves [Notion tasks](#8-start-tasks-from-notion-optional) along: starts them, passes on your replies, and merges what you approved.
+
+It runs beside OpenHands as a user of its own, so agents can't read its keys: the container `harness-helper` in `canvas-0` on the cluster, and `harness-helper.timer` on Hetzner. Its records are in a folder still called `notion-station`, its old name, so that nothing is lost.
+
+The code is in `src/harness_helper`, in hexrepo's layers:
+
+| Folder | Holds |
+|---|---|
+| `domain` | The rules, and in `interfaces.py` what they need from outside. Uses no network and no files |
+| `adaptor` | Notion, GitHub, OpenHands, Pi Roam and the files with its records |
+| `interactor` | What gets started: `openhands.py` for the jobs above, `pi_roam.py` for the same tasks in Pi Roam, and `board_server.py` for the task board. They connect the rules to the adaptors |
+
+**To add a job,** write its rules in `domain`, add an adaptor if it talks to something new, and add one line to `jobs` in `interactor/openhands.py`. A job that fails doesn't stop the next one. `tests/test_helper_layers.py` checks the layers.
 
 ## Weekly skills review
 
@@ -424,6 +443,5 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | `infra/k3s/app` | Everything that runs on the cluster |
 | `infra/k3s/tf` | DNS record for the cluster |
 | `src/harness` | Settings check, GitHub token job, agent choice, Apps installer and weekly skills review |
-| `src/notion_station` | Takes tasks from Notion to a merged pull request. [Pi Roam](../pi_roam/README.md) uses it too |
-| `src/task_board` | Answers the task board's page. Runs apart from OpenHands, because it holds the Notion token: in a pod on the cluster, and as `task-board.service` on Hetzner |
+| `src/harness_helper` | [The harness helper](#the-harness-helper) and the task board's API. [Pi Roam](../pi_roam/README.md) uses its rules too |
 | `scripts` | What the `make` commands run |

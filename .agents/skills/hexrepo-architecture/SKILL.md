@@ -5,7 +5,7 @@ description: Use when adding, moving or reviewing code in hexrepo, deciding betw
 
 # Hexrepo architecture
 
-Python monorepo with hexagonal architecture. Domain logic knows interfaces, never databases, clouds or frameworks.
+Python monorepo with hexagonal architecture. Domain logic knows interfaces, never databases, clouds or frameworks. **This holds for all new Python code**, not only for APIs: also a background job, a command or a small service.
 
 `aipet_be`, `monitor` and the shared AWS network are retired: read "Retired" in [AGENTS.md](../../../AGENTS.md) before touching their code or any Terraform.
 
@@ -45,7 +45,26 @@ Libraries never import from `projects/`. They depend on each other as `api -> db
 
 **Django Ninja** (`aipet_be`, `job_finder_9000`). Under `src/apps/<app>`: `controllers/` (HTTP only) -> `services/` -> `domain/`, with `models/` and `migrations/`. External clients go in `src/adaptor/`. Register controllers in `src/main/api.py`.
 
-Others: `aipet_fe` is React, Vite and Babylon.js. `aipet` is a newer, separate game: a pnpm workspace with a Colyseus server on K3s and a Babylon.js client, and its own workflow. `llm_training_service` trains and serves models: FastAPI, Temporal and a React UI, with `domain`, `adapters` and `interactors` directly under `src`, and two workflows of its own. `openhands`, `pi_roam` and `raspberry_kube` have their own skills. `job_finder_9000` isn't deployed or in CI, and its tests fail.
+Others: `aipet_fe` is React, Vite and Babylon.js. `aipet` is a newer, separate game: a pnpm workspace with a Colyseus server on K3s and a Babylon.js client, and its own workflow. `llm_training_service` trains and serves models: FastAPI, Temporal and a React UI, with `domain`, `adapters` and `interactors` directly under `src`, and two workflows of its own. `openhands`, `pi_roam` and `raspberry_kube` have their own skills. The Python that runs around their agents is in `openhands/src/harness_helper`, in the layers below. `job_finder_9000` isn't deployed or in CI, and its tests fail.
+
+**Anything else in Python**, such as a job, command or service without a database (`openhands/src/harness_helper` is the model). Three folders in the package, and no loose modules beside them:
+
+| Layer | Holds | May import |
+|---|---|---|
+| `domain/` | Dataclasses, rules, errors, and the interfaces they need, as a `Protocol` in `interfaces.py` | The standard library, without files, network or environment variables |
+| `adaptor/` | One module for each thing outside: an API, files, a queue | `domain`, client libraries |
+| `interactor/` | What gets started: a command, a loop, an API. Reads the settings, and gives the adaptors to the rules | Everything |
+
+Before you write code, decide which layer each part belongs in:
+
+- Does it decide something? `domain`. It gets the time, settings and clients as arguments.
+- Does it know a URL, a status code, a file's path or a JSON field? `adaptor`. It turns them into `domain` types and errors.
+- Does it read the environment or create a client? `interactor`.
+- Don't put a rule in an adaptor or interactor because it's only one `if`. Test rules with stand-ins for the interfaces, without HTTP.
+
+Older code that isn't in layers, such as `openhands/src/harness`, can stay. Don't add rules to it, and don't move it in a pull request about something else.
+
+A new package gets a test for this: copy `projects/openhands/tests/test_helper_layers.py`. If that fails, move the code, not the test.
 
 ### Add a CRUD resource to a FastAPI project
 

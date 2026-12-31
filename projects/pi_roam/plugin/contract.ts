@@ -1,5 +1,5 @@
 // The task board's page, and what it asks the server. The requests and answers are the task rules' own, in Python
-// (projects/openhands/src/notion_station/board.py), which check every request. So none are described here.
+// (projects/openhands/src/harness_helper/domain/task_board.py), which check every request. So none are described here.
 import { method, obj, Server, unknown } from "@earendil-works/pi-roam/v1";
 import { tasksPlugin } from "./plugin.ts";
 

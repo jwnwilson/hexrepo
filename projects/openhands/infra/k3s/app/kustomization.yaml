@@ -12,7 +12,6 @@ resources:
   - ingress.yaml
   - sandbox.yaml
   - board.yaml
-  - approver.yaml
 
 images:
   - name: agent-canvas
@@ -34,40 +33,46 @@ configMapGenerator:
       - ../../../src/harness/canvas_app.py
       - ../../../src/harness/github_token.py
       - ../../../src/harness/weekly_review.py
-  - name: notion-src
+  # A config map holds no folders, so each layer of the harness helper has its own
+  - name: helper-domain
     files:
-      - ../../../src/notion_station/__init__.py
-      - ../../../src/notion_station/agents.py
-      - ../../../src/notion_station/attributes.py
-      - ../../../src/notion_station/board.py
-      - ../../../src/notion_station/calls.py
-      - ../../../src/notion_station/github.py
-      - ../../../src/notion_station/main.py
-      - ../../../src/notion_station/markdown.py
-      - ../../../src/notion_station/merging.py
-      - ../../../src/notion_station/notion.py
-      - ../../../src/notion_station/openhands.py
-      - ../../../src/notion_station/people.py
-      - ../../../src/notion_station/pi_roam.py
-      - ../../../src/notion_station/prompts.py
-      - ../../../src/notion_station/rules.py
-      - ../../../src/notion_station/service.py
-      - ../../../src/notion_station/state.py
-      - ../../../src/notion_station/station.py
-      - ../../../src/notion_station/view.py
-  - name: board-src
+      - ../../../src/harness_helper/domain/__init__.py
+      - ../../../src/harness_helper/domain/approvals.py
+      - ../../../src/harness_helper/domain/errors.py
+      - ../../../src/harness_helper/domain/interfaces.py
+      - ../../../src/harness_helper/domain/merging.py
+      - ../../../src/harness_helper/domain/models.py
+      - ../../../src/harness_helper/domain/prompts.py
+      - ../../../src/harness_helper/domain/rules.py
+      - ../../../src/harness_helper/domain/state.py
+      - ../../../src/harness_helper/domain/task_board.py
+      - ../../../src/harness_helper/domain/task_runner.py
+      - ../../../src/harness_helper/domain/view.py
+  - name: helper-adaptor
     files:
-      - ../../../src/task_board/__init__.py
-      - ../../../src/task_board/api.py
-      - ../../../src/task_board/main.py
-  - name: approver-src
+      - ../../../src/harness_helper/adaptor/__init__.py
+      - ../../../src/harness_helper/adaptor/files.py
+      - ../../../src/harness_helper/adaptor/github.py
+      - ../../../src/harness_helper/adaptor/github_approver.py
+      - ../../../src/harness_helper/adaptor/http.py
+      - ../../../src/harness_helper/adaptor/notion.py
+      - ../../../src/harness_helper/adaptor/notion_attributes.py
+      - ../../../src/harness_helper/adaptor/notion_markdown.py
+      - ../../../src/harness_helper/adaptor/notion_people.py
+      - ../../../src/harness_helper/adaptor/openhands.py
+      - ../../../src/harness_helper/adaptor/pi_roam.py
+  - name: helper-interactor
     files:
-      - ../../../src/approver/__init__.py
-      - ../../../src/approver/main.py
-      - ../../../src/approver/watch.py
-  - name: notion-run
+      - ../../../src/harness_helper/interactor/__init__.py
+      - ../../../src/harness_helper/interactor/approver_setup.py
+      - ../../../src/harness_helper/interactor/board_api.py
+      - ../../../src/harness_helper/interactor/board_server.py
+      - ../../../src/harness_helper/interactor/connections.py
+      - ../../../src/harness_helper/interactor/openhands.py
+      - ../../../src/harness_helper/interactor/pi_roam.py
+  - name: helper-run
     files:
-      - run.sh=notion-station.sh
+      - run.sh=harness-helper.sh
   - name: chat-extras
     files:
       - ../../../apps/chat-extras/canvas-extension.json
