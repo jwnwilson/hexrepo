@@ -37,6 +37,8 @@ The behaviour model is served by a separate Python FastAPI service, [llm_trainin
 
 ## Running the Project
 
+This project needs pnpm 8.15.6, as set in `packageManager` in [package.json](package.json).
+
 ```bash
 make install
 pnpm dev          # starts both client (port 8080) and server (port 3000) via Turbo
