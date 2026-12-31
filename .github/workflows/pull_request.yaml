@@ -1,0 +1,38 @@
+name: Pull Request
+
+# Not on "edited": a second run wouldn't replace a failed one, and the approval of
+# Notion tasks refuses a commit with any failed run. For the same reason, nothing
+# here is ever cancelled.
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, reopened, synchronize, ready_for_review ]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  description:
+    # A draft may still be unfinished
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    env:
+      SCRIPTS: .agents/skills/code-workflow/scripts
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Test the check
+      run: node --test "$SCRIPTS/check-description.test.mjs"
+    # Asks GitHub for it, because the event's copy is old when this runs again
+    - name: Check the description
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL_REQUEST: ${{ github.event.pull_request.html_url }}
+      run: |
+        gh pr view "$PULL_REQUEST" --json body --jq .body > "$RUNNER_TEMP/description.md"
+        if ! node "$SCRIPTS/check-description.mjs" < "$RUNNER_TEMP/description.md"; then
+          echo "::error::Fix the description with 'gh pr edit', then run this job again, or push (an empty commit is enough)."
+          exit 1
+        fi

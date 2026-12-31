@@ -26,7 +26,7 @@ Do the five steps in order. Fix what you find without asking, unless the fix cha
 | Claude Code on the web | The `https://claude.ai/code/...` address of this session |
 | Claude Code in a terminal | No link exists. Give `claude --resume <$CLAUDE_CODE_SESSION_ID>`, and say it works only on that computer |
 
-These open only for the owner, so they are safe in a public repo. Never make a conversation public or paste its text to get a link. If you can't find it, write what you tried, and never guess an address.
+These open only for the owner, so they are safe in a public repo. Never make a conversation public or paste its text to get a link. If you can't find it, write `No link: <what you tried>`, and never guess an address.
 
 If the owner said not to push, do steps 2 to 4 and stop there.
 
@@ -219,6 +219,14 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 ## After merging
 <deploys, settings or migrations the owner must run> or "Nothing"
 ```
+
+Check the description before you mark the pull request ready:
+
+```bash
+gh pr view --json body --jq .body | node $S/check-description.mjs
+```
+
+CI runs the same check once it is ready. If that fails, fix the description, then push an empty commit: editing alone doesn't run it again, and a failed check blocks the merge.
 
 Run `gh pr ready`, then wait for the checks and automatic reviews. Fix what fails. Check each review comment before acting on it: fix it, or reply with the reason you won't.
 
