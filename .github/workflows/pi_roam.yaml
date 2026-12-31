@@ -14,6 +14,7 @@ on:
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
+      - .agents/skills/improve-skills/scripts/**
       - .github/workflows/pi_roam.yaml
   pull_request:
     branches: [ main ]
@@ -27,6 +28,7 @@ on:
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
+      - .agents/skills/improve-skills/scripts/**
       - .github/workflows/pi_roam.yaml
 
   # To deploy again without a change. "Don't wait" interrupts working agents

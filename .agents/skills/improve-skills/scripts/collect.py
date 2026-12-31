@@ -2,8 +2,8 @@
 
     python3 collect.py <output file> [--days 7]
 
-Reads this computer's Claude Code chats about this repo, and the review comments
-on its pull requests. Hides secrets, but can't catch every one: keep the output
+Reads this computer's Claude Code and Pi Roam chats about this repo, and the review
+comments on its pull requests. Hides secrets, but can't catch every one: keep the output
 out of the repo and don't quote it.
 """
 
@@ -17,6 +17,8 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import roam_chats
 
 CHATS = Path.home() / ".claude" / "projects"
 MAX_TEXT = 700
@@ -122,6 +124,9 @@ def is_recent(entry: dict, since: datetime) -> bool:
 
 
 def read_entries(path: Path):
+    if path.name == roam_chats.STORE:
+        yield from roam_chats.read_entries(path)
+        return
     with path.open(errors="replace") as lines:
         for line in lines:
             try:
@@ -165,7 +170,7 @@ def read_chat(path: Path, since: datetime, seen: set[str]) -> dict:
             before = ending("\n".join(part for part in context if part))
             messages.append({"date": date, "before": before, "owner": clean(said)})
     return {
-        "chat": path.stem,
+        "chat": path.parent.name if path.name == roam_chats.STORE else path.stem,
         "skills": skills,
         "messages": messages,
         "failures": failures,
@@ -180,8 +185,17 @@ def started_in(path: Path) -> Path | None:
     return next((Path(e["cwd"]) for e in read_entries(path) if e.get("cwd")), None)
 
 
+def scheduled_text(entry: dict) -> str:
+    """What a schedule in Pi Roam sent"""
+    is_scheduled = (entry.get("origin") or {}).get("kind") == "schedule"
+    return text_of(entry["message"]["content"]) if is_scheduled else ""
+
+
 def is_review(path: Path) -> bool:
-    return any(REVIEW in owner_text(entry) for entry in read_entries(path))
+    return any(
+        REVIEW in owner_text(entry) or REVIEW in scheduled_text(entry)
+        for entry in read_entries(path)
+    )
 
 
 def find_chats(
@@ -200,6 +214,15 @@ def find_chats(
     ]
     ours = [p for p in ours if not is_review(p)]
     return sorted(ours, key=lambda p: p.stat().st_mtime)
+
+
+def find_roam_chats(home: Path, repo: str) -> list[Path]:
+    """Pi Roam's chats that mention the repo. Those without recent messages come out empty"""
+    return [
+        path
+        for path in roam_chats.stores(home)
+        if any(repo in json.dumps(entry) for entry in read_entries(path)) and not is_review(path)
+    ]
 
 
 def without_markup(body: str) -> str:
@@ -265,6 +288,8 @@ def main() -> int:
     if args.any_folder:
         repo = run("gh", "repo", "view", "--json", "name", "-q", ".name").strip()
     paths = find_chats(CHATS, roots, since, repo)
+    if repo:
+        paths = [*paths, *find_roam_chats(roam_chats.HOME, repo)]
     seen: set[str] = set()
     chats = [read_chat(path, since, seen) for path in paths]
     chats = [chat for chat in chats if chat["messages"] or chat["failures"]]
