@@ -1,0 +1,33 @@
+[project]
+name = "pi-roam-sandbox"
+version = "0.1.0"
+description = "Publishes the work of agents in Pi Roam's sandboxes"
+requires-python = ">=3.12"
+# The GitHub App's tokens are made by code shared with projects/openhands
+dependencies = ["httpx>=0.28", "pyjwt[crypto]>=2.7"]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "../../openhands/src"]
+addopts = "--cov=sandbox_github --cov-report=term-missing"
+
+[tool.coverage.report]
+fail_under = 80
+
+[tool.ruff]
+src = ["src", "../../openhands/src"]
+
+[tool.mypy]
+strict = true
+mypy_path = "src:../../openhands/src"

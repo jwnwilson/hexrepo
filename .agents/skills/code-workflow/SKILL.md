@@ -137,6 +137,14 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 - Run it again after every push that changes the app. The address stays the same.
 - There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
 
+**To show your work while you do it,** add the app's dev server instead of a build. It reloads when you save, and its log is in `$SANDBOX_STATE`. This works for `aipet_fe`; `aipet`'s client doesn't work live yet:
+
+```bash
+node ../../$S/sandbox.mjs start "$(git branch --show-current)" --live "VITE_API_BASE_URL=/api/v1 npx pnpm@10 dev" --port 8088 --api 8200
+```
+
+Before you mark the pull request ready, start it again from a build, so that what the link shows stops changing while you do something else.
+
 If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
 
 **Test account.** All sandboxes share one, saved outside the repo. After migrating `aipet_be`, add it to the new database, from that project's folder:
