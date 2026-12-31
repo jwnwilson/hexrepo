@@ -121,7 +121,14 @@ No screen? Save the real request and response, or the command and its output, be
 
 ### Start a sandbox
 
-The owner tries the change here before merging, so do this for every change to an app that runs in a browser or answers requests. The address needs the owner's login, and only works from OpenHands on the home cluster, where `SANDBOX_URLS` is set.
+The owner tries the change here before merging, so do this for every change to an app that runs in a browser or answers requests. It works where `SANDBOX_URLS` is set, in OpenHands on the home cluster and in a Pi Roam sandbox. The address needs a login.
+
+| | OpenHands | Pi Roam sandbox |
+|---|---|---|
+| Addresses | Three. A new sandbox replaces the oldest | One. A new preview replaces the last |
+| While you work | A dev server, if it helps | A dev server from the start of the job. Post the address in the session |
+| Link in the pull request | A finished build | The same address, from the dev server |
+| Push and pull request | `git push`, `gh` | `open-pr`: see [its instructions](../../../projects/pi_roam/image/sandbox/AGENTS.md) |
 
 Build the frontend so that it calls its own address, then start it. For `aipet_fe`:
 
@@ -135,7 +142,7 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 - For the login pages of `aipet_fe`, or anything that needs a user, also set `VITE_DISABLE_AUTH=false` in the build. Otherwise the sandbox skips them. Then give the owner an account, because signing up needs an email that is never sent. See below.
 - You can't open the address yourself: the network rules block it, and it needs the owner's login. Open the port that the script prints instead, such as `http://localhost:8101`, and use the change there.
 - Run it again after every push that changes the app. The address stays the same.
-- There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
+- After a restart, previews start again, a build from the same folder, so keep the `dist` folder. Backends and their databases don't come back.
 
 **To show your work while you do it,** add the app's dev server instead of a build. It reloads when you save, and its log is in `$SANDBOX_STATE`. This works for `aipet_fe`; `aipet`'s client doesn't work live yet:
 
@@ -143,7 +150,7 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 node ../../$S/sandbox.mjs start "$(git branch --show-current)" --live "VITE_API_BASE_URL=/api/v1 npx pnpm@10 dev" --port 8088 --api 8200
 ```
 
-Before you mark the pull request ready, start it again from a build, so that what the link shows stops changing while you do something else.
+In OpenHands, before you mark the pull request ready, start it again from a build, so that what the link shows stops changing while you do something else.
 
 If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
 
@@ -156,10 +163,16 @@ read -r U P < $F
 DJANGO_SUPERUSER_USERNAME=$U DJANGO_SUPERUSER_EMAIL=$U DJANGO_SUPERUSER_PASSWORD=$P PYTHONPATH=src uv run manage.py createsuperuser --noinput
 ```
 
-"That username is already taken" means the account is already there. Sign in with it yourself first. In the pull request, put only the command that shows it to the owner, never the password:
+"That username is already taken" means the account is already there. Sign in with it yourself first. In the pull request, put only the command that shows it to the owner, never the password. For OpenHands:
 
 ```bash
 kubectl exec -n openhands canvas-0 -c canvas -- cat /home/openhands/.openhands/sandboxes/test-login
+```
+
+For Pi Roam, with your sandbox's name from `$HOSTNAME`:
+
+```bash
+kubectl exec -n pi-roam sandbox-0 -c sandbox -- cat /home/pi/.local/state/previews/test-login
 ```
 
 ## 5. Finish the pull request
