@@ -41,6 +41,17 @@ const TYPES = {
   ".woff2": "font/woff2",
 };
 
+// Where to connect. A build's backend is at IPv4. In live mode it is either
+// address of "localhost", as a dev server may listen on IPv6 only. They are
+// given here because Linux leaves ::1 out of a lookup if only loopback has IPv6.
+const IPV4 = { host: "127.0.0.1" };
+const BOTH_ADDRESSES = [{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }];
+const LOCALHOST = {
+  host: "localhost",
+  autoSelectFamily: true, // tries each in turn, and asks the lookup for a list
+  lookup: (_host, _options, done) => process.nextTick(done, null, BOTH_ADDRESSES),
+};
+
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const fail = (message, code = 1) => {
   console.error(message);
@@ -90,10 +101,9 @@ async function stop({ slot, pid }) {
   rmSync(recordOf(slot), { force: true });
 }
 
-// A dev server is asked for as "localhost", because it may listen on IPv6 only
-const canConnect = (port, host = "127.0.0.1") =>
+const canConnect = (port, to = IPV4) =>
   new Promise((done) => {
-    const socket = net.connect(port, host);
+    const socket = net.connect({ port, ...to });
     socket.once("connect", () => (socket.destroy(), done(true)));
     socket.once("error", () => done(false));
   });
@@ -154,8 +164,8 @@ function targetOf(url, { api, live }) {
   return { port: api && pathname.startsWith("/api/") ? api : live.port, path: url };
 }
 
-const callOptions = ({ port, path }, req, host) => ({
-  host, port, path, method: req.method, headers: localHeaders(port, req),
+const callOptions = ({ port, path }, req, to) => ({
+  ...to, port, path, method: req.method, headers: localHeaders(port, req),
 });
 
 const stoppedMessage = (port) =>
@@ -187,7 +197,7 @@ function join(socket, other) {
 function forwardUpgrade(record, req, socket, head) {
   socket.on("error", () => socket.destroy());
   const target = targetOf(req.url, record);
-  const call = http.request({ ...callOptions(target, req, "localhost"), agent: false });
+  const call = http.request({ ...callOptions(target, req, LOCALHOST), agent: false });
   socket.on("close", () => call.destroy());
   call.on("upgrade", (answer, other, otherHead) => {
     socket.write(headOf(answer));
@@ -226,10 +236,10 @@ function handle(record, devServer, req, res) {
     const target = targetOf(req.url, record);
     // A dev server lets some files be kept for a year, at an address that moves on
     const headers = { "cache-control": "no-store" };
-    return forward(callOptions(target, req, "localhost"), req, res, stoppedMessage(target.port), headers);
+    return forward(callOptions(target, req, LOCALHOST), req, res, stoppedMessage(target.port), headers);
   }
   if (api && (!dir || pathname.startsWith("/api/"))) {
-    const options = callOptions({ port: api, path: req.url }, req, "127.0.0.1");
+    const options = callOptions({ port: api, path: req.url }, req, IPV4);
     return forward(options, req, res, "The sandbox's backend has stopped");
   }
   return serveBuild(dir, pathname, res);
@@ -297,7 +307,7 @@ const logEnd = (slot) =>
 
 async function devServerStarted({ port, branch, live }) {
   for (let attempts = LIVE_START_SECONDS * 10; attempts > 0; attempts--) {
-    if (await canConnect(live.port, "localhost")) return true;
+    if (await canConnect(live.port, LOCALHOST)) return true;
     const sandbox = await identify({ port, branch });
     if (!sandbox || sandbox.failed) return false;
     await sleep(100);
@@ -308,7 +318,7 @@ async function devServerStarted({ port, branch, live }) {
 // Resolves to what the public address answered. Leaves nothing running if it fails.
 async function launch({ slot, branch, port, dir, api, live }) {
   // Or a server that was already there would be taken for the dev server
-  if (live && (await canConnect(live.port, "localhost"))) throw new Error(`Something else is using port ${live.port}`);
+  if (live && (await canConnect(live.port, LOCALHOST))) throw new Error(`Something else is using port ${live.port}`);
   const settings = JSON.stringify({ slot, branch, port, dir, api, live });
   const child = spawn(process.execPath, [import.meta.filename, "serve", settings], { detached: true, stdio: "ignore" });
   child.on("error", () => {});
@@ -391,7 +401,7 @@ async function start(branch, values) {
   }
   const folder = dir && path.resolve(dir);
   if (folder && !existsSync(path.join(folder, "index.html"))) fail(`No index.html in ${folder}. Build the app first.`);
-  if (api && !(await canConnect(Number(api), live && "localhost"))) {
+  if (api && !(await canConnect(Number(api), live && LOCALHOST))) {
     fail(`Nothing answers on port ${api}. Start the backend first.`);
   }
 

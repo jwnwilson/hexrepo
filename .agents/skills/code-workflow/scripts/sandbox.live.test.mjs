@@ -11,6 +11,27 @@ import { after, before, beforeEach, afterEach, test } from "node:test";
 const SCRIPT = path.join(import.meta.dirname, "sandbox.mjs");
 const FIRST_PORT = 18201; // sandbox.test.mjs runs at the same time, from 18101
 
+const WAIT_SECONDS = 10;
+
+// Both addresses of "localhost": a lookup by name can leave one out
+const LOCALHOST = {
+  host: "localhost",
+  autoSelectFamily: true,
+  lookup: (_host, _options, done) => done(null, [{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }]),
+};
+
+// Makes name lookups behave as on a Linux machine whose only IPv6 is loopback:
+// connecting to "localhost" then tries 127.0.0.1 alone
+const NO_IPV6_BY_NAME = `
+const dns = require("node:dns");
+const lookup = dns.lookup;
+dns.lookup = (host, options, done) => {
+  if (host !== "localhost" || !(options.hints & dns.ADDRCONFIG)) return lookup(host, options, done);
+  const found = { address: "127.0.0.1", family: 4 };
+  process.nextTick(() => (options.all ? done(null, [found]) : done(null, found.address, found.family)));
+};
+`;
+
 // Listens on "localhost", as Vite does, which may be IPv6 only
 const DEV_SERVER = `
 import http from "node:http";
@@ -26,7 +47,7 @@ server.on("upgrade", (req, socket) => {
     "x-url: " + req.url + "\\r\\nx-origin: " + req.headers.origin + "\\r\\nx-cookie: " + req.headers.cookie + "\\r\\n\\r\\n");
   socket.pipe(socket);
 });
-server.listen(Number(process.argv[2]), "localhost");
+server.listen(Number(process.argv[2]), process.argv[3] ?? "localhost");
 `;
 
 // Starts a child that ignores being asked to stop, and notes both processes
@@ -85,10 +106,18 @@ const freePort = () =>
 
 const answers = (port) =>
   new Promise((done) => {
-    const socket = net.connect(port, "localhost");
+    const socket = net.connect({ port, ...LOCALHOST });
     socket.once("connect", () => (socket.destroy(), done(true)));
     socket.once("error", () => done(false));
   });
+
+async function waitFor(what, isDone) {
+  const end = Date.now() + WAIT_SECONDS * 1000;
+  while (!(await isDone())) {
+    if (Date.now() > end) throw new Error(`Waited ${WAIT_SECONDS} seconds for ${what}`);
+    await new Promise((done) => setTimeout(done, 20));
+  }
+}
 
 const devServer = (port, file = "dev.mjs") => `"${process.execPath}" ${file} ${port}`;
 
@@ -101,11 +130,11 @@ async function startLive(...more) {
 }
 
 // A backend of its own, outside the sandbox
-async function backend(t) {
+async function backend(t, ...host) {
   const port = await freePort();
-  const child = execFile(process.execPath, [path.join(app, "dev.mjs"), String(port)]);
+  const child = execFile(process.execPath, [path.join(app, "dev.mjs"), String(port), ...host]);
   t.after(() => child.kill());
-  while (!(await answers(port)));
+  await waitFor(`the backend on port ${port}`, () => answers(port));
   return port;
 }
 
@@ -150,6 +179,22 @@ test("an offline worker can't keep showing an older sandbox, in live mode too", 
 test("never lets the browser keep what a dev server sends", async () => {
   await startLive();
   assert.equal((await get("/node_modules/.vite/deps/react.js?v=1")).headers.get("cache-control"), "no-store");
+});
+
+test("reaches servers that listen on IPv6 only, where a lookup of localhost leaves it out", async (t) => {
+  writeFileSync(path.join(folder, "lookup.cjs"), NO_IPV6_BY_NAME);
+  env.NODE_OPTIONS = `--require "${path.join(folder, "lookup.cjs")}"`;
+  const api = await backend(t, "::1");
+  const port = await freePort();
+  const command = `${devServer(port)} ::1`;
+  const { code, stderr } = await run("start", "a", "--live", command, "--port", String(port), "--api", String(api));
+  assert.equal(code, 0, stderr);
+  assert.match(await (await get("/")).text(), new RegExp(`host: localhost:${port}`));
+  assert.match(await (await get("/api/x")).text(), new RegExp(`host: localhost:${api}`));
+  assert.match(await upgrade("/hmr"), /^HTTP\/1\.1 101 /);
+  // And still sees that a port is taken
+  const second = await run("start", "b", "--live", "exit 1", "--port", String(api));
+  assert.match(second.stderr, new RegExp(`using port ${api}`));
 });
 
 test("passes WebSockets on, both ways", async () => {
@@ -209,7 +254,7 @@ test("a start that was interrupted can still be stopped", async () => {
   const port = await freePort();
   const args = [SCRIPT, "start", "a", "--live", "sleep 60", "--port", String(port)];
   const starting = execFile("node", args, { env, cwd: app });
-  while (!(await answers(FIRST_PORT)));
+  await waitFor(`the sandbox on port ${FIRST_PORT}`, () => answers(FIRST_PORT));
   starting.kill();
   await run("stop", "a");
   assert.equal(await answers(FIRST_PORT), false);
@@ -238,7 +283,7 @@ test("stop ends the dev server and what it started", async () => {
 async function crash() {
   const { pid } = await (await get("/__sandbox")).json();
   process.kill(pid);
-  while (await get("/").then(() => true, () => false));
+  await waitFor("the sandbox to go", () => get("/").then(() => false, () => true));
 }
 
 test("restore starts the dev server again", async () => {
