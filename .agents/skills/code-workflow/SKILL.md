@@ -75,7 +75,7 @@ Passing tests don't count as running it. Start the app and use the change the wa
 |---|---|
 | `aipet_be` | `docker compose -p mytask up -d db redis`, `PYTHONPATH=src uv run manage.py migrate`, `PYTHONPATH=src uv run manage.py runserver 8000`. Try `/api/v1/health` and `/api/v1/docs` |
 | `fastapi_admin` | `docker compose -p mytask up -d db`, `env $(cat env/local.env \| xargs) uv run alembic upgrade head` (in bash), `PYTHONPATH=src ENVIRONMENT=dev uv run uvicorn app.interactor.api.fastapi.main:app --port 8000 --env-file env/local.env`. Routes that need a login answer 403: try those with the `client` test fixture |
-| `aipet_fe` | `pnpm install --frozen-lockfile`, `pnpm exec vite --port 8088 --strictPort --open=false`. It calls the backend on port 8000. Set `VITE_DISABLE_AUTH=false` for the login pages or any call that needs a user, and log in as one you made with `manage.py createsuperuser` |
+| `aipet_fe` | `pnpm install --frozen-lockfile`, `pnpm exec vite --port 8088 --strictPort --open=false`. It calls the backend on port 8000. Set `VITE_DISABLE_AUTH=false` for the login pages or any call that needs a user, and log in as one you made with `manage.py createsuperuser`. Headless Chromium has no WebGPU, so the scene uses WebGL: the canvas's `data-engine` says which. Add `?engine=webgl` to force it |
 | `aipet` | `make install`, copy `apps/server/.env.example` to `apps/server/.env`, then `pnpm dev`. Client on port 8080, server on 3000 |
 | `llm_training_service` | `uv sync --extra dev --extra inference --extra training`, then `uv run pytest tests/unit tests/integration`. In `ui`: `npm ci`, `npm test -- --run`, `npm run dev`. Don't run the smoke or e2e tests: they rent GPUs |
 | `monitor` | A Lambda with no server. Call its handler with a sample event |
@@ -114,7 +114,7 @@ For the "before" picture, run `origin/main` in another worktree on another port,
 node $S/record.mjs http://localhost:8089 /tmp/pr/before --no-gif            # final.png
 ```
 
-The script fails on page errors and broken steps. **Open every image and look at it**: a blank page is also a picture. Check a phone width too if the layout changed.
+The script fails on page errors and broken steps. **Open every image and look at it**: a blank page is also a picture. If Chromium closes as soon as a page draws text, the computer has no fonts: install `fonts-dejavu-core`. Check a phone width too if the layout changed.
 
 No screen? Save the real request and response, or the command and its output, before and after.
 
