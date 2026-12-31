@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks that a rebuilt cluster has everything: nodes, apps, certificates, and every
 # site through the tunnel. Only reads, so it is safe on any cluster.
+# shellcheck disable=SC2016 # jq reads what is in single quotes
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -35,10 +36,11 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 pass() { echo "ok    $1"; }
 fail() { echo "FAIL  $1"; failures=$((failures + 1)); }
-report() { # description, what is wrong, one on each line
-  local problem
-  [[ -n $2 ]] || { pass "$1"; return; }
-  while IFS= read -r problem; do fail "$1: $problem"; done <<< "$2"
+report() { # description, command that prints what is wrong, one on each line
+  local problem problems
+  problems=$("${@:2}") || problems="this could not be checked"
+  [[ -n $problems ]] || { pass "$1"; return; }
+  while IFS= read -r problem; do fail "$1: $problem"; done <<< "$problems"
 }
 
 # First, so that a cluster that doesn't answer never passes
@@ -60,29 +62,29 @@ print(json.dumps({
     for group in groups for name, settings in (group.get("hosts") or {}).items()
 }))
 PYTHON
-report "every node is ready, with its labels and taints" "$(jq -r --slurpfile expected "$work/expected" '
+report "every node is ready, with its labels and taints" jq -r --slurpfile expected "$work/expected" '
   (.items | map({key: .metadata.name, value: .}) | from_entries) as $nodes
   | $expected[0] | to_entries[] | .key as $name | $nodes[$name] as $node
   | if $node == null then "\($name) is missing"
-    elif any($node.status.conditions[]; .type == "Ready" and .status == "True") | not then "\($name) is not ready"
+    elif any($node.status.conditions[]?; .type == "Ready" and .status == "True") | not then "\($name) is not ready"
     else ((.value.labels - [$node.metadata.labels // {} | to_entries[] | "\(.key)=\(.value)"])
       + (.value.taints - [$node.spec.taints // [] | .[]
           | .key + (if (.value // "") == "" then "" else "=" + .value end) + ":" + .effect]))
       | select(length > 0) | "\($name) lacks \(join(", "))"
-    end' "$work/nodes")"
+    end' "$work/nodes"
 
 # "make temporal-down" leaves an app installed, but with no copies
 jq -r '.items[] | select(.kind == "DaemonSet" or .spec.replicas != 0)
   | "\(.metadata.namespace)/\(.metadata.name)"' "$work/apps" > "$work/names"
-missing=$(for app in $APPS; do grep -qx "$app" "$work/names" || echo "$app"; done)
-report "every app is installed, and not paused" "$missing"
-report "everything installed is running" "$(jq -r '.items[]
+missing() { for app in $APPS; do grep -qx "$app" "$work/names" || echo "$app"; done; }
+report "every app is installed, and not paused" missing
+report "everything installed is running" jq -r '.items[]
   | (if .kind == "DaemonSet" then [.status.numberReady, .status.desiredNumberScheduled]
      else [.status.readyReplicas, .spec.replicas] end | map(. // 0)) as [$ready, $wanted]
-  | select($ready < $wanted) | "\(.metadata.namespace)/\(.metadata.name) has \($ready) of \($wanted)"' "$work/apps")"
-report "every certificate is ready" "$(jq -r 'if .items == [] then "there are no certificates" else .items[]
+  | select($ready < $wanted) | "\(.metadata.namespace)/\(.metadata.name) has \($ready) of \($wanted)"' "$work/apps"
+report "every certificate is ready" jq -r 'if .items == [] then "there are no certificates" else .items[]
   | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
-  | "\(.metadata.namespace)/\(.metadata.name)" end' "$work/certificates")"
+  | "\(.metadata.namespace)/\(.metadata.name)" end' "$work/certificates"
 
 if address=$(./scripts/tunnel-address.sh); then
   pass "the tunnel is connected"
@@ -91,11 +93,12 @@ if address=$(./scripts/tunnel-address.sh); then
       sed 's/.*host: //; s/"//g' | sort)
   for site in $sites; do
     # Asked elsewhere, because /etc/hosts and the home network can answer differently
-    found=$(dig +short @1.1.1.1 "$site" A | tail -1)
-    # Through the tunnel, whatever DNS says. curl gives 000 for a bad certificate
-    status=$(curl -s -o /dev/null -m 20 --resolve "$site:443:$address" -w '%{http_code}' "https://$site/") || true
+    found=$(dig +short @1.1.1.1 "$site" A | tail -1) || found=""
+    # Through the tunnel, whatever DNS says. curl fails for a bad certificate too
+    status=$(curl -s -o /dev/null -m 20 --resolve "$site:443:$address" -w '%{http_code}' "https://$site/") ||
+      status="nothing usable, or has a bad certificate"
     if [[ $found != "$address" ]]; then fail "$site: DNS doesn't point at the tunnel"
-    elif [[ ! $status =~ ^[234] ]]; then fail "$site answers $status (000 means no answer, or a bad certificate)"
+    elif [[ ! $status =~ ^[234] ]]; then fail "$site answers $status"
     else pass "$site answers, with a valid certificate"; fi
   done
 else

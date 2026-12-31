@@ -31,6 +31,12 @@ prometheus-adapter:
               - {key: dedicated, operator: NotIn, values: [inference]}
 grafana:
   affinity: *workers
+  # By default it gets a fifth of a CPU, and is restarted if it hasn't started in under
+  # three minutes. On a busy node it never did, so monitoring never finished installing
+  resources:
+    limits: {cpu: "1", memory: 500Mi}
+  livenessProbe:
+    failureThreshold: 30 # Ten seconds each
 kube-state-metrics:
   affinity: *workers
 prometheusOperator:

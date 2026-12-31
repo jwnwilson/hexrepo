@@ -20,7 +20,8 @@ Some secrets exist only on your computer, so this step can't be done later.
 3. Save these in a password manager. Git ignores them, and nothing else has a copy:
    - `projects/openhands/.env.k3s` and `projects/openhands/github-app.pem`
    - `projects/pi_roam/.env.roam`. The `github-app.pem` beside it is only a link: in a new copy of the repo, `make setup` there creates it again
-   - `projects/raspberry_kube/.env.edge` and `infra/nodes/inventory.yaml`
+   - `projects/raspberry_kube/.env.edge` and `projects/raspberry_kube/infra/nodes/inventory.yaml`
+   - `projects/openhands/.env.host` and `projects/openhands/infra/tf/terraform.tfstate`, even if the Hetzner server is gone. Step 12 uses them to make sure that it isn't taking tasks
 4. In OpenHands and Pi Roam, push any work you want to keep.
 
 ## 2. Stop the old cluster

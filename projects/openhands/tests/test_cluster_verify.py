@@ -41,11 +41,12 @@ esac
 # Answers as the site and the DNS record named in $BROKEN would not
 CURL = """#!/bin/bash
 [[ "$*" == *"--resolve "*":443:203.0.113.7"* ]] || exit 9
-[[ -n ${BROKEN:-} && "$*" == *"$BROKEN"* ]] && { echo "$ANSWER"; exit; }
+[[ -n ${BROKEN:-} && "$*" == *"$BROKEN"* ]] && { echo "$ANSWER"; exit "${CODE:-0}"; }
 echo 403
 """
 DIG = """#!/bin/bash
 [[ -n ${MOVED:-} && "$*" == *"$MOVED"* ]] && { echo 203.0.113.99; exit; }
+[[ -n ${NO_DNS:-} && "$*" == *"$NO_DNS"* ]] && exit 9
 echo 203.0.113.7
 """
 
@@ -144,7 +145,9 @@ NOT_READY = {"conditions": [{"type": "Ready", "status": "False"}]}
     [
         (without(healthy(), "nodes", "plain"), "plain"),
         (replaced(healthy(), "nodes", node("plain") | {"status": NOT_READY}), "plain"),
+        (replaced(healthy(), "nodes", node("plain") | {"status": {}}), "plain"),
         (replaced(healthy(), "nodes", node("models")), "models"),
+        (healthy() | {"nodes": [*healthy()["nodes"], {}]}, "could not be checked"),
         (without(healthy(), "workloads", "roam"), "pi-roam/roam"),
         (
             replaced(
@@ -188,7 +191,9 @@ NOT_READY = {"conditions": [{"type": "Ready", "status": "False"}]}
     ids=[
         "node missing",
         "node not ready",
+        "node says nothing",
         "labels and taints missing",
+        "unreadable answer",
         "app missing",
         "app not ready",
         "app paused",
@@ -211,10 +216,18 @@ def test_finds_what_is_wrong_in_the_cluster(
     "env",
     [
         {"BROKEN": "roam.", "ANSWER": "502"},
-        {"BROKEN": "roam.", "ANSWER": "000"},
+        {"BROKEN": "roam.", "ANSWER": "000", "CODE": "60"},
+        {"BROKEN": "roam.", "ANSWER": "200", "CODE": "28"},
         {"MOVED": "roam."},
+        {"NO_DNS": "roam."},
     ],
-    ids=["error page", "no answer or a bad certificate", "DNS points elsewhere"],
+    ids=[
+        "error page",
+        "bad certificate",
+        "stops halfway",
+        "DNS points elsewhere",
+        "DNS doesn't answer",
+    ],
 )
 def test_finds_a_site_that_visitors_cant_reach(
     tmp_path: Path, env: dict[str, str]
@@ -225,6 +238,7 @@ def test_finds_a_site_that_visitors_cant_reach(
     failures = [line for line in output.splitlines() if line.startswith("FAIL")]
     assert len(failures) == 1, output
     assert "roam.jwnwilson.co.uk" in failures[0]
+    assert "temporal.jwnwilson.co.uk" in output, "the other sites are still checked"
 
 
 def test_a_disconnected_tunnel_is_a_failure(tmp_path: Path) -> None:
