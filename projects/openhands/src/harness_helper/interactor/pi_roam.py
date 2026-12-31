@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness_helper.adaptor.approval_desk import desk_at
 from harness_helper.adaptor.files import FileStore, ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
 from harness_helper.domain.errors import ServiceError, StateError
@@ -30,6 +31,10 @@ from harness_helper.interactor.connections import (
 TOKEN_PATH = Path("/run/harness/github-token")
 # The agent's Docker sees only the projects folder
 WORK_FOLDER = "/home/pi/projects/tasks"
+
+# In projects/openhands/infra/k3s/app/board.yaml. The key can't be here, because the
+# agent can read everything in this pod
+APPROVALS_URL = "http://board.openhands:8011"
 
 # The same words are in projects/pi_roam/image/notion-tasks
 
@@ -73,6 +78,7 @@ def _answer_board() -> int:
                 datetime.now(UTC),
                 PI_ROAM,
                 choice.save,
+                desk=desk_at(APPROVALS_URL),
                 projects=ProjectChoice(folder),
             )
     except ServiceError as error:

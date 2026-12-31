@@ -182,8 +182,9 @@ jobs:
     # Pi Roam may still be starting the first time
     - name: Check the login and the agent's limits
       run: |
-        # One check runs inside OpenHands, whose own deploy may be restarting it
+        # Two checks need OpenHands, whose own deploy may be restarting it
         kubectl rollout status -n openhands statefulset/canvas --timeout=10m
+        kubectl rollout status -n openhands deployment/board --timeout=2m
         ./scripts/verify.sh || { sleep 60; ./scripts/verify.sh; }
     - name: Remember what was deployed
       env:

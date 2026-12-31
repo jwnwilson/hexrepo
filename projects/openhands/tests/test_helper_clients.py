@@ -9,7 +9,7 @@ import httpx
 import pytest
 from helper_world import LINK
 
-from harness_helper.adaptor.github import APPROVER_LOGIN, GitHubPullRequests
+from harness_helper.adaptor.github import APPROVER_LOGIN, GitHubPullRequests, token_in
 from harness_helper.adaptor.http import call
 from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.adaptor.openhands import OpenHandsAgent
@@ -473,7 +473,7 @@ def github(tmp_path: Path, **answers: Any) -> tuple[GitHubPullRequests, list[Any
             return httpx.Response(200, json=answers["pulls"] if is_match else [])
         return httpx.Response(200, json=answers[path.rsplit("/", 1)[1]])
 
-    return GitHubPullRequests(client(handle), "hexrepo", token), sent
+    return GitHubPullRequests(client(handle), "hexrepo", token_in(token)), sent
 
 
 def test_finds_the_latest_pull_request_for_a_branch(tmp_path: Path) -> None:
@@ -510,7 +510,7 @@ def test_a_number_without_a_pull_request_is_not_an_outage(tmp_path: Path) -> Non
             return httpx.Response(200, json={"repositories": names})
         return httpx.Response(404)
 
-    assert GitHubPullRequests(client(answer), "hexrepo", token).at(9) is None
+    assert GitHubPullRequests(client(answer), "hexrepo", token_in(token)).at(9) is None
 
 
 def test_notices_a_pull_request_into_another_branch(tmp_path: Path) -> None:
@@ -628,6 +628,33 @@ def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
     assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
 
 
+@pytest.mark.parametrize(
+    "answer", [{"data": {}}, {"errors": [{"type": "FORBIDDEN"}], "data": None}]
+)
+def test_marks_a_draft_as_ready(answer: dict[str, Any]) -> None:
+    """GitHub answers 200 even if it refused."""
+    asked: list[Any] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/installation/repositories":
+            names = [{"full_name": "me/hexrepo"}]
+            return httpx.Response(200, json={"repositories": names})
+        if request.method == "GET":
+            assert request.url.path == "/repos/me/hexrepo/pulls/9"
+            return httpx.Response(200, json={**OPEN, "node_id": "PR_x"})
+        asked.append((request.url.path, json.loads(request.content)["variables"]))
+        return httpx.Response(200, json=answer)
+
+    pull_requests = GitHubPullRequests(client(handle), "hexrepo", lambda: "t")
+    if "errors" in answer:
+        with pytest.raises(Refused):
+            pull_requests.mark_ready(PULL)
+    else:
+        pull_requests.mark_ready(PULL)
+
+    assert asked == [("/graphql", {"id": "PR_x"})]
+
+
 @pytest.mark.parametrize("status", [403, 405, 422])
 def test_a_merge_with_conflicts_is_refused(tmp_path: Path, status: int) -> None:
     with pytest.raises(Refused):
@@ -639,10 +666,10 @@ def test_says_when_the_repository_or_token_is_missing(tmp_path: Path) -> None:
     token = tmp_path / "token"
 
     with pytest.raises(ServiceError, match="token"):
-        GitHubPullRequests(http, "hexrepo", token).latest("b")
+        GitHubPullRequests(http, "hexrepo", token_in(token)).latest("b")
     token.write_text("t")
     with pytest.raises(ServiceError, match="hexrepo"):
-        GitHubPullRequests(http, "hexrepo", token).latest("b")
+        GitHubPullRequests(http, "hexrepo", token_in(token)).latest("b")
 
 
 def test_looks_past_the_first_page_of_repositories(tmp_path: Path) -> None:
@@ -659,11 +686,11 @@ def test_looks_past_the_first_page_of_repositories(tmp_path: Path) -> None:
         return httpx.Response(200, json=body)
 
     assert (
-        GitHubPullRequests(client(github), "hexrepo", token).repository()
+        GitHubPullRequests(client(github), "hexrepo", token_in(token)).repository()
         == "me/hexrepo"
     )
     with pytest.raises(ServiceError, match="missing"):
-        GitHubPullRequests(client(github), "missing", token).repository()
+        GitHubPullRequests(client(github), "missing", token_in(token)).repository()
     assert pages == [1, 2, 1, 2]
 
 

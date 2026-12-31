@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,23 @@ def test_approves_one_commit_with_a_token_that_can_do_no_more(key: str) -> None:
         ("/app/installations/34/access_tokens", limits),
         ("/repos/me/hexrepo/pulls/9/reviews", review),
     ]
+
+
+@pytest.mark.parametrize(("minutes", "tokens"), [(60, 1), (4, 2)])
+def test_uses_a_token_again_until_shortly_before_it_ends(
+    key: str, minutes: int, tokens: int
+) -> None:
+    asked: list[str] = []
+    end = (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(201, json={"token": "t", "expires_at": end})
+
+    app = approver(key, answer)
+
+    assert (app.token(), app.token()) == ("t", "t")
+    assert len(asked) == tokens
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@ from helper_world import OTHER, PASS, PULL, Crash, Service, World
 from harness_helper.adaptor.files import FileStore
 from harness_helper.domain.errors import Busy, Full
 from harness_helper.domain.models import Checks, Status
-from harness_helper.domain.prompts import HOW_TO_APPROVE
+from harness_helper.domain.prompts import GONE, HOW_TO_APPROVE
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY, TIME_LIMIT
 
 
@@ -319,7 +319,7 @@ def test_still_answers_for_a_server_that_has_moved(
 
     service.run()
 
-    assert "To Do" in world.our_comments[-1]
+    assert GONE in world.our_comments[-1]
 
 
 @pytest.fixture

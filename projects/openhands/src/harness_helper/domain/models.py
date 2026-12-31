@@ -142,6 +142,15 @@ class PullRequest:
     branch: str
 
 
+@dataclass(frozen=True)
+class Offer:
+    """Whether a task's pull request can be approved, and which commit."""
+
+    is_open: bool
+    hint: str = ""
+    commit: str | None = None
+
+
 class Checks(Enum):
     PASSED = auto()
     RUNNING = auto()

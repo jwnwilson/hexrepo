@@ -10,7 +10,8 @@ metadata:
 spec:
   selector: {app: board}
   ports:
-    - {port: 8010, targetPort: http}
+    - {name: http, port: 8010, targetPort: http}
+    - {name: approvals, port: 8011, targetPort: approvals}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -49,6 +50,8 @@ spec:
             - {name: VIEW_DIRECTORY, value: /var/lib/notion-view}
             # As in ingress.yaml. Only a page from here may ask for anything
             - {name: UI_HOST, value: agents.jwnwilson.co.uk}
+            # The other container
+            - {name: APPROVALS_URL, value: "http://127.0.0.1:8011"}
           ports:
             - {name: http, containerPort: 8010}
           readinessProbe:
@@ -57,14 +60,14 @@ spec:
             httpGet: {path: /board-api/health, port: http}
             periodSeconds: 30
             timeoutSeconds: 5
-          securityContext:
+          securityContext: &locked
             runAsUser: 10004
             runAsGroup: 10001
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
             seccompProfile: {type: RuntimeDefault}
-          resources:
+          resources: &small
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
           volumeMounts:
@@ -79,11 +82,49 @@ spec:
             - {name: helper-domain, mountPath: /opt/harness/src/harness_helper/domain}
             - {name: helper-adaptor, mountPath: /opt/harness/src/harness_helper/adaptor}
             - {name: helper-interactor, mountPath: /opt/harness/src/harness_helper/interactor}
+
+        # Approves on GitHub when the owner chooses Approve on a board. Apart from the
+        # board, because it holds the key. Pi Roam's board asks it too: see the
+        # network policy below
+        - name: approver
+          image: agent-canvas
+          command: [python3, -m, harness_helper.interactor.approval_server]
+          env:
+            - {name: PYTHONPATH, value: /opt/harness/src}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          ports:
+            - {name: approvals, containerPort: 8011}
+          # No readiness check, or a slow moment here would take the board away too. If
+          # this container can't start at all, the board is still unreachable
+          livenessProbe:
+            httpGet: {path: /approvals/health, port: approvals}
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            <<: *locked
+            runAsUser: 10005
+          resources: *small
+          volumeMounts:
+            - {name: notion, mountPath: /etc/notion, readOnly: true}
+            - {name: approver, mountPath: /etc/approver/settings, readOnly: true}
+            - {name: approver-key, mountPath: /etc/approver/key, readOnly: true}
+            - {name: harness-src, mountPath: /opt/harness/src/harness}
+            - {name: helper-domain, mountPath: /opt/harness/src/harness_helper/domain}
+            - {name: helper-adaptor, mountPath: /opt/harness/src/harness_helper/adaptor}
+            - {name: helper-interactor, mountPath: /opt/harness/src/harness_helper/interactor}
       volumes:
         - name: state
           persistentVolumeClaim: {claimName: state-canvas-0}
         - name: notion
           secret: {secretName: notion, optional: true, defaultMode: 0440}
+        # Optional, because approving here is
+        - name: approver
+          secret: {secretName: approver, optional: true, defaultMode: 0440}
+        - name: approver-key
+          secret: {secretName: approver-key, optional: true, defaultMode: 0440}
+        - name: harness-src
+          configMap: {name: harness-src}
         - name: helper-domain
           configMap: {name: helper-domain}
         - name: helper-adaptor
@@ -105,6 +146,14 @@ spec:
             matchLabels: {app: login}
       ports:
         - {port: 8010, protocol: TCP}
+    # Only approvals, for Pi Roam's board. Its agent shares that pod, so it can ask too
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: pi-roam}
+          podSelector:
+            matchLabels: {app: roam}
+      ports:
+        - {port: 8011, protocol: TCP}
   egress:
     - to:
         - namespaceSelector:
@@ -114,7 +163,7 @@ spec:
       ports:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
-    # Notion
+    # Notion and GitHub
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

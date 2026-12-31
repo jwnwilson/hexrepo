@@ -527,10 +527,10 @@ test("says who wrote each message, and sets the agent's apart", async () => {
   );
 });
 
-const REVIEW = { ...TASK, status: "In Review", approve: { isOpen: true, hint: "It merges once its checks pass." } };
+const REVIEW = { ...TASK, status: "In Review", approve: { isOpen: true, hint: "It merges once its checks pass.", commit: "sha-1" } };
 const approving = () => world.find(".approve");
 
-test("approves the version I see once, however often I click", async () => {
+test("approves the commit I see once, however often I click", async () => {
   world.answers.read = { ok: REVIEW };
   await world.open("t1");
   assert.match(approving().textContent, /It merges once its checks pass\./);
@@ -539,24 +539,39 @@ test("approves the version I see once, however often I click", async () => {
 
   world.button("Approve").click();
   world.button("Approve").click();
-  answer({ ok: { ...REVIEW, approve: { isOpen: false, hint: "Approval sent." } } });
+  answer({ ok: { ...REVIEW, approve: { isOpen: false, hint: "Approved." } } });
   await settle();
 
-  assert.deepEqual(world.of("approve"), [{ do: "approve", id: "t1", version: "v1", after: "c1" }]);
+  assert.deepEqual(world.of("approve"), [{ do: "approve", id: "t1", commit: "sha-1" }]);
   assert.equal(world.button("Approve").hidden, true);
-  assert.match(approving().textContent, /Approval sent\./);
+  assert.match(approving().textContent, /Approved\./);
 });
 
 test("says why an approval didn't work, and shows the task as it is now", async () => {
   world.answers.read = { ok: REVIEW };
   await world.open("t1");
-  world.answers.approve = { ...changed({ ...REVIEW, version: "v2" }), message: "It wasn't approved." };
+  world.answers.approve = { ...changed({ ...REVIEW, approve: { ...REVIEW.approve, commit: "sha-2" } }), message: "It wasn't approved." };
 
   await world.click("Approve");
   assert.deepEqual(alerts(), ["It wasn't approved."]);
+  await world.click("I looked again");
   await world.click("Approve");
 
-  assert.deepEqual(world.of("approve").map(({ version }) => version), ["v1", "v2"]);
+  assert.deepEqual(world.of("approve").map(({ commit }) => commit), ["sha-1", "sha-2"]);
+});
+
+test("never moves the button to newer code while the task is open", async () => {
+  world.answers.read = { ok: REVIEW };
+  await world.open("t1");
+  world.answers.read = { ok: { ...REVIEW, approve: { ...REVIEW.approve, commit: "sha-2" } } };
+  await pass(15_000);
+
+  assert.equal(world.button("Approve").hidden, true);
+  assert.match(approving().textContent, /code changed/);
+  await world.click("I looked again");
+  await world.click("Approve");
+
+  assert.deepEqual(world.of("approve").map(({ commit }) => commit), ["sha-2"]);
 });
 
 test("offers to approve only what is ready, and not over unsaved changes", async () => {
@@ -569,11 +584,12 @@ test("offers to approve only what is ready, and not over unsaved changes", async
   assert.equal(approving().hidden, true);
 });
 
-test("works with an older server, which can't approve", async () => {
-  const { approve, ...old } = REVIEW;
-  world.answers.read = { ok: old };
-  await world.open("t1");
+for (const [name, approve] of [["knows no approvals", undefined], ["names no commit", { isOpen: true, hint: "" }]]) {
+  test(`works with an older server, which ${name}`, async () => {
+    world.answers.read = { ok: { ...REVIEW, approve } };
+    await world.open("t1");
 
-  assert.equal(approving().hidden, true);
-  assert.equal(world.field("Title").value, "Date format");
-});
+    assert.equal(world.button("Approve").hidden, true);
+    assert.equal(world.field("Title").value, "Date format");
+  });
+}
