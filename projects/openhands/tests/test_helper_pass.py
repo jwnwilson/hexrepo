@@ -313,3 +313,38 @@ def test_works_and_links_where_the_tool_says(world: World, service: Service) -> 
 
     assert world.started == [("/home/pi/projects/tasks/p1", "Task p1")]
     assert "https://h/x/p/session/" in world.our_comments[0]
+
+
+@pytest.mark.parametrize(
+    ("project", "default", "expected"),
+    [
+        ("aipet", "Hexrepo", "aipet"),
+        ("", "Hexrepo", "Hexrepo"),
+        ("aipet", None, ""),  # A tool without projects
+    ],
+)
+def test_starts_a_task_in_its_project(
+    world: World, service: Service, project: str, default: str | None, expected: str
+) -> None:
+    world.add("p1", project=project)
+    service.tool = replace(service.tool, default_project=default)
+    service.run()
+
+    assert world.projects == [expected]
+    is_named = "belongs to the project aipet" in world.messages[0]
+    assert is_named == (expected == "aipet")
+
+
+def test_starts_in_the_same_project_after_a_crash(
+    world: World, service: Service
+) -> None:
+    world.add("p1", project="aipet")
+    service.tool = replace(service.tool, default_project="Hexrepo")
+    world.fail = {"start": Crash()}
+    with pytest.raises(Crash):
+        service.run()
+
+    world.fail = {}
+    service.run()
+
+    assert world.projects == ["aipet"]

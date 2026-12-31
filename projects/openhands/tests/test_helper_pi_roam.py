@@ -14,6 +14,7 @@ import pytest
 from fake_notion import FakeNotion, id_of
 from helper_world import NOW, PULL, Service, World
 
+from harness_helper.adaptor.files import ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
 from harness_helper.domain.errors import NotFound, ServiceError
 from harness_helper.domain.models import Status
@@ -50,7 +51,7 @@ def test_asks_one_question_per_line() -> None:
     plugin = Plugin(lambda _: {"ok": None})
     text = "Fix the footer\nand add 🎉"
 
-    agent_with(plugin).start("c-1", "/tasks/p1", text, "Footer")
+    agent_with(plugin).start("c-1", "/tasks/p1", text, "Footer", "aipet")
 
     (line,) = plugin.lines
     assert line.count("\n") == 1
@@ -61,6 +62,7 @@ def test_asks_one_question_per_line() -> None:
         "folder": "/tasks/p1",
         "text": text,
         "title": "Footer",
+        "project": "aipet",
     }
 
 
@@ -117,7 +119,8 @@ def answer_from(world: World, question: Question) -> object:
     conversation = values.pop("conversation")
     match question["ask"]:
         case "start":
-            world.start(conversation, values["folder"], values["text"], values["title"])
+            names = ("folder", "text", "title", "project")
+            world.start(conversation, *(values[name] for name in names))
             return {"ok": None}
         case "has_message":
             since = datetime.fromisoformat(values["since"])
@@ -218,6 +221,18 @@ def test_a_new_setting_ends_an_older_choice(
 
     assert "ok" in ask('{"do": "list"}\n')
     assert not (tmp_path / "view.json").exists()
+
+
+def test_the_board_changes_the_project_for_tasks_without_one(
+    notion: FakeNotion, ask: Callable[[str], Any], tmp_path: Path
+) -> None:
+    def default() -> object:
+        return ask('{"do": "list"}\n')["ok"]["projects"]["default"]
+
+    assert default() == "Hexrepo"
+    assert ask('{"do": "project", "name": " My  tools "}\n') == {"ok": {}}
+    assert default() == "My tools"
+    assert ProjectChoice(tmp_path).default() == "My tools"
 
 
 def test_the_board_says_when_notion_is_not_set_up() -> None:

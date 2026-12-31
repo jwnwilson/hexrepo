@@ -13,11 +13,13 @@ from uuid import UUID
 
 from harness_helper.domain.errors import StateError
 from harness_helper.domain.models import Look, Run
+from harness_helper.domain.projects import DEFAULT_PROJECT, tidy
 from harness_helper.domain.state import Record, State
 
 logger = logging.getLogger(__name__)
 
 VIEW_FILE = "view.json"
+PROJECT_FILE = "default-project"
 # For the owner and the group: on the cluster, the board and the service that takes
 # tasks are different users
 SHARED_MODE = 0o640
@@ -73,6 +75,27 @@ class ViewChoice:
         write_whole(self.folder / VIEW_FILE, content, SHARED_MODE)
 
 
+@dataclass(frozen=True)
+class ProjectChoice:
+    """Where tasks go that have no project in Notion."""
+
+    folder: Path
+
+    def default(self) -> str:
+        path = self.folder / PROJECT_FILE
+        try:
+            return tidy(path.read_text()) or DEFAULT_PROJECT
+        except FileNotFoundError:
+            return DEFAULT_PROJECT
+        except (OSError, ValueError) as error:
+            # Tasks matter more than where their sessions are listed
+            logger.error("Cannot read %s: %s", path, type(error).__name__)
+            return DEFAULT_PROJECT
+
+    def save(self, name: str) -> None:
+        write_whole(self.folder / PROJECT_FILE, name)
+
+
 def write_whole(path: Path, content: str, mode: int = 0o600) -> None:
     """Replaces the file in one step, so a crash never leaves half of it."""
     temporary: Path | None = None
@@ -119,6 +142,7 @@ def _decode_run(run: Any) -> Run:
         is_launched=bool(run["is_launched"]),
         message=str(run.get("message", "")),
         is_reply=bool(run.get("is_reply", False)),
+        project=str(run.get("project", "")),
     )
 
 

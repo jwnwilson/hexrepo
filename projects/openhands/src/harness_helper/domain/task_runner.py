@@ -229,6 +229,7 @@ class TaskRunner:
             self._said(comments),
             self._branch(task),
             self.pull_requests.repository(),
+            "" if self.tool.default_project is None else task.project,
         )
         run = Run(
             task.page_id,
@@ -237,6 +238,7 @@ class TaskRunner:
             self.now,
             is_launched=False,
             message=message,
+            project=task.project,
         )
         seen = tuple(comment.id for comment in comments)
         started = state.start(run, Record(seen, digest(task.title, text)))
@@ -266,7 +268,11 @@ class TaskRunner:
         else:
             page = branch_name(run.page_id).rsplit("-", 1)[1]
             folder = f"{self.tool.work_folder}/{page}"
-            self.agent.start(run.conversation_id, folder, run.message, run.title)
+            default = self.tool.default_project
+            project = "" if default is None else run.project or default
+            self.agent.start(
+                run.conversation_id, folder, run.message, run.title, project
+            )
         self.store.save(state.mark_launched(self.now))
         logger.info("Started a turn in session %s", run.conversation_id)
 

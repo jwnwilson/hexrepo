@@ -42,6 +42,7 @@ configMapGenerator:
       - ../../../src/harness_helper/domain/interfaces.py
       - ../../../src/harness_helper/domain/merging.py
       - ../../../src/harness_helper/domain/models.py
+      - ../../../src/harness_helper/domain/projects.py
       - ../../../src/harness_helper/domain/prompts.py
       - ../../../src/harness_helper/domain/pulls.py
       - ../../../src/harness_helper/domain/rules.py
