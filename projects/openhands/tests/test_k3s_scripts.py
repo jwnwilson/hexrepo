@@ -18,7 +18,7 @@ from harness.settings import (
 )
 
 PROJECT = Path(__file__).parents[1]
-UI_HOST = "agents-k3s.jwnwilson.co.uk"
+UI_HOST = "agents.jwnwilson.co.uk"
 HOST_ENV = {name: f"value-{name.lower()}" for name in REQUIRED} | {
     "ALLOWED_EMAIL": "me@example.com,you@example.com",
     "HCLOUD_TOKEN": "hetzner",
@@ -127,6 +127,7 @@ case "$*" in
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
   "exec "*) exit "${EXEC_EXIT:-0}" ;;
+  "get secret login "*) printf %s "${CLUSTER_HOST-UI_HOST}" | base64 ;;
   "get secret "*) exit "${SECRETS_EXIT:-0}" ;;
   "apply -f -")
     content=$(cat)
@@ -142,7 +143,8 @@ def cluster(project: Path) -> Path:
     real = shutil.which("kubectl")
     assert real, "kubectl is needed to render the manifests"
     path = project / "bin/kubectl"
-    path.write_text(f"#!/bin/bash\n{KUBECTL.replace('REAL_KUBECTL', real)}")
+    stand_in = KUBECTL.replace("REAL_KUBECTL", real).replace("UI_HOST", UI_HOST)
+    path.write_text(f"#!/bin/bash\n{stand_in}")
     path.chmod(0o755)
     write_env(project / ".env.k3s", {**HOST_ENV, "UI_HOST": UI_HOST})
     return project
@@ -328,10 +330,11 @@ def test_github_deploys_without_the_secrets(cluster: Path) -> None:
     ("option", "env", "message"),
     [
         ("--keep-secrets", {"SECRETS_EXIT": "1"}, "make k3s-deploy"),
+        ("--keep-secrets", {"CLUSTER_HOST": "old.example.com"}, "k3s-deploy"),
         ("--keep-secrets", {"AGENT_ALLOWED": "true"}, "permissions"),
         ("--keep-secret", {}, "Usage"),
     ],
-    ids=["never installed", "agent is an admin", "unknown option"],
+    ids=["never installed", "address changed", "agent is an admin", "unknown option"],
 )
 def test_github_deploy_changes_nothing_when_it_cannot_be_right(
     cluster: Path, option: str, env: dict[str, str], message: str
