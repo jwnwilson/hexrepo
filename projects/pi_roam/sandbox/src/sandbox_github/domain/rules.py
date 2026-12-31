@@ -43,8 +43,21 @@ def _check_name(requested_by: str) -> str:
     return name
 
 
+def _check_encodable(*texts: str) -> None:
+    """JSON can carry half of a character, which can't be sent on to GitHub."""
+    try:
+        for text in texts:
+            text.encode()
+    except UnicodeEncodeError:
+        raise Refused(
+            "The title, description or name holds a broken character that can't "
+            "be sent. Write it again."
+        ) from None
+
+
 def check_publish(request: PublishRequest) -> PublishRequest:
     """The request, tidied."""
+    _check_encodable(request.title, request.body, request.requested_by)
     branch = check_branch(request.branch)
     title = _check_title(request.title)
     name = _check_name(request.requested_by)

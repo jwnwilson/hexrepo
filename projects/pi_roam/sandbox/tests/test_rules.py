@@ -102,6 +102,24 @@ def test_refuses_a_body_github_would_cut() -> None:
         check_publish(replace(REQUEST, body="a" * 60_001))
 
 
+# Half of a character, which JSON can carry and UTF-8 can't
+BROKEN = "a \ud800 b"
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        replace(REQUEST, title=BROKEN),
+        replace(REQUEST, body=BROKEN),
+        replace(REQUEST, requested_by=BROKEN),
+    ],
+    ids=["title", "body", "requested_by"],
+)
+def test_refuses_text_that_cannot_be_sent(request_: PublishRequest) -> None:
+    with pytest.raises(Refused, match="can't be sent"):
+        check_publish(request_)
+
+
 def test_description_checks_the_request() -> None:
     with pytest.raises(Refused):
         description(replace(REQUEST, branch="main"))

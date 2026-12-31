@@ -45,11 +45,18 @@ def _reading(what: str) -> Iterator[None]:
         raise _failed(what, "its answer made no sense") from None
 
 
+def _text(value: Any) -> str:
+    """So that a missing value never becomes the text "None"."""
+    if not isinstance(value, str) or not value:
+        raise TypeError("not text")
+    return value
+
+
 def _pull_request(pull: Any) -> PullRequest:
     return PullRequest(
         number=int(pull["number"]),
-        node_id=str(pull["node_id"]),
-        url=str(pull["html_url"]),
+        node_id=_text(pull["node_id"]),
+        url=_text(pull["html_url"]),
         is_draft=bool(pull["draft"]),
     )
 
@@ -72,7 +79,24 @@ class GitHub:
             found = response.json()
             if not isinstance(found, list):
                 raise TypeError("not a list")
-            return _pull_request(found[0]) if found else None
+            if not found:
+                return None
+            # The token can change any pull request, so the filter isn't enough.
+            # Others only, and there is no saying whether ours exists
+            ours = [pull for pull in found if self._is_ours(pull, branch)]
+            if not ours:
+                raise ValueError("only other pull requests")
+            return _pull_request(ours[0])
+
+    def _is_ours(self, pull: Any, branch: str) -> bool:
+        """From this branch of this repository, not a fork, and to main."""
+        head = pull["head"]
+        home = head["repo"] or {}  # None once a fork is deleted
+        return (
+            head["ref"] == branch
+            and home.get("full_name") == self.full_name
+            and pull["base"]["ref"] == MAIN
+        )
 
     def create(self, branch: str, title: str, body: str, is_draft: bool) -> PullRequest:
         what = "open the pull request"
@@ -123,7 +147,7 @@ class GitHub:
             )
             if response.status_code != httpx.codes.CONFLICT:
                 with _reading(what):
-                    return str(response.json()["commit"]["sha"])
+                    return _text(response.json()["commit"]["sha"])
             self._log(what, response)
         raise _failed(what, "other changes to the images kept getting there first")
 
@@ -140,7 +164,7 @@ class GitHub:
         if response.status_code == httpx.codes.NOT_FOUND:
             return ""
         with _reading(what):
-            return str(response.json()["sha"])
+            return _text(response.json()["sha"])
 
     def _url(self, rest: str) -> str:
         return f"{API_URL}/repos/{self.full_name}/{rest}"
@@ -157,7 +181,14 @@ class GitHub:
         """A successful answer, or one with the `allowed` status."""
         headers = {"Accept": accept, "Authorization": f"Bearer {self.token()}"}
         try:
-            response = self.client.request(method, url, headers=headers, **options)
+            response = self.client.request(
+                method,
+                url,
+                headers=headers,
+                # A redirect could send the token's request somewhere else
+                follow_redirects=False,
+                **options,
+            )
         except httpx.HTTPError as error:
             # Only the type, because the text can quote the request's headers
             logger.warning("Could not %s: %s", what, type(error).__name__)

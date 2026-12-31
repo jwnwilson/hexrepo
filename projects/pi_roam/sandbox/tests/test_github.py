@@ -26,6 +26,14 @@ ANSWERED_PULL = {
     "node_id": "PR_made_up",
     "html_url": PULL.url,
     "draft": True,
+    "head": {"ref": BRANCH, "repo": {"full_name": FULL_NAME}},
+    "base": {"ref": "main"},
+}
+OTHERS: dict[str, dict[str, object]] = {
+    "wrong branch": {"head": {"ref": "release", "repo": {"full_name": FULL_NAME}}},
+    "fork": {"head": {"ref": BRANCH, "repo": {"full_name": "other/hexrepo"}}},
+    "deleted fork": {"head": {"ref": BRANCH, "repo": None}},
+    "wrong base": {"base": {"ref": "release"}},
 }
 ADDED = {"commit": {"sha": "c" * 40}}
 
@@ -76,6 +84,21 @@ def test_finds_only_our_own_open_pull_request_to_main() -> None:
 
 def test_finds_none() -> None:
     assert Api(answer(body=[])).github().find_open(BRANCH) is None
+
+
+@pytest.mark.parametrize("other", OTHERS.values(), ids=OTHERS)
+def test_never_takes_another_pull_request_for_ours(other: dict[str, object]) -> None:
+    api = Api(answer(body=[ANSWERED_PULL | {"number": 99} | other]))
+
+    # Not "none", which would try to open a second one
+    with pytest.raises(Refused, match="look for the pull request"):
+        api.github().find_open(BRANCH)
+
+
+def test_picks_ours_out_of_the_answer() -> None:
+    other = ANSWERED_PULL | {"number": 99} | OTHERS["wrong branch"]
+
+    assert Api(answer(body=[other, ANSWERED_PULL])).github().find_open(BRANCH) == PULL
 
 
 def test_creates_a_pull_request_to_main() -> None:
@@ -268,6 +291,46 @@ def test_a_redirect_is_not_an_answer() -> None:
 
     with pytest.raises(Refused, match="301"):
         api.github().update(PULL, "T", "B")
+
+
+def test_does_not_follow_a_redirect_even_if_the_client_would() -> None:
+    api = Api(
+        httpx.Response(307, headers={"location": "https://example.invalid/elsewhere"}),
+        answer(body=ANSWERED_PULL),
+    )
+    client = httpx.Client(transport=httpx.MockTransport(api), follow_redirects=True)
+
+    with pytest.raises(Refused, match="307"):
+        GitHub(client, FULL_NAME, lambda: TOKEN).update(PULL, "T", "B")
+
+    assert [request.url.host for request in api.requests] == ["api.github.com"]
+
+
+@pytest.mark.parametrize("value", [None, "", 5])
+@pytest.mark.parametrize("key", ["node_id", "html_url"])
+def test_a_pull_request_needs_its_id_and_address(key: str, value: object) -> None:
+    api = Api(answer(201, ANSWERED_PULL | {key: value}))
+
+    with pytest.raises(Refused, match="made no sense"):
+        api.github().create(BRANCH, "T", "B", is_draft=True)
+
+
+@pytest.mark.parametrize("value", [None, "", 5])
+def test_an_image_needs_its_commit(value: object) -> None:
+    api = Api(answer(404), answer(201, {"commit": {"sha": value}}))
+
+    with pytest.raises(Refused, match="made no sense"):
+        api.github().add("friends/x/a.png", b"picture")
+
+
+@pytest.mark.parametrize("value", [None, "", 5])
+def test_replacing_an_image_needs_its_sha(value: object) -> None:
+    api = Api(answer(body={"sha": value}))
+
+    with pytest.raises(Refused, match="made no sense"):
+        api.github().add("friends/x/a.png", b"picture")
+
+    assert [request.method for request in api.requests] == ["GET"]
 
 
 def test_can_only_do_these_things() -> None:
