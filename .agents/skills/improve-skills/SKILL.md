@@ -57,7 +57,7 @@ If you can't start fresh agents, say in the pull request that it is untested.
 
 ## 4. Open a draft pull request
 
-Title: `docs: improve skill <name>`. In the description, give each lesson, how often it happened, links to any public review comments, and the before and after results.
+Title: `docs: improve skill <name>`. In the description, give each lesson, how often it happened, links to any public review comments, and the before and after results. Add the **Conversation** and **Try it** sections from step 5 of [code-workflow](../code-workflow/SKILL.md), because CI refuses a pull request without them: this one has "Nothing to open".
 
 **The repo is public and the chats are private.** The script hides secrets it recognises, but not all of them. Describe a lesson in your own words. Never quote a chat, or include names, addresses, costs, account details or where a key leaked. Read the whole diff and description for these before you push, then delete `lessons.json`.
 

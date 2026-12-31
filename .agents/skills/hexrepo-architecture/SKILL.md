@@ -155,7 +155,7 @@ python3 tools/ci/changed_targets.py origin/main HEAD
 | `projects/llm_training_service` | Unit and integration tests, or only the UI's tests for a change in `ui`. A deploy of the service trains models on rented GPUs |
 | `tools/hextech`, `templates` | The CLI and template tests |
 | `tools/ci`, `.github/actions`, `tools/bash_scripts` | Everything that depends on them. Keep these in their own pull request, except when adding a project |
-| Docs and skills | Secret scan only |
+| Docs and skills | Only what runs on every pull request: the secret scan, and the check of its description |
 
 - Keep a pull request to one project or library where you can. It runs less and is easier to review.
 - CI only tests the backend projects and libraries. It doesn't deploy them, publish libraries or apply the shared Terraform in `infra/tf`: `aipet_be`, `monitor` and that network are retired, and `fastapi_admin` isn't deployed.
