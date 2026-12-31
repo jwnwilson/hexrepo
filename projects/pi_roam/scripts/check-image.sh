@@ -56,6 +56,8 @@ check "has the agent's tools" \
   "git --version && jq --version && rg --version && uv --version && docker compose version && docker buildx version && /usr/bin/gh --version"
 check "loads the task plugin" \
   "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
+check "loads the Automations plugin" \
+  "pi-roam plugin list | grep -E 'badlogic.automation +required'"
 check "can run the task rules" \
   "PYTHONPATH=/opt/harness-helper/src /opt/harness-helper/.venv/bin/python -c 'import harness_helper.interactor.pi_roam'"
 check "says when Notion isn't set up" \

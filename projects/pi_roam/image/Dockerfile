@@ -40,6 +40,10 @@ COPY --chmod=644 \
 # The board's page, which OpenHands shares too
 COPY --chmod=644 openhands/apps/task-board/extension.js \
   /opt/pi-plugins/agent-tasks/board-page.js
+# Schedules, by Pi's author. It has all of Pi Roam's access, so read what changed
+# before you raise the commit. Root's too, like the plugin above.
+ADD https://github.com/badlogic/pi-roam-automation.git#c67028500948c8c5cafb14057df8142e53a0e43c \
+  /opt/pi-plugins/automation
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # Pi Roam doesn't start for a user without a name

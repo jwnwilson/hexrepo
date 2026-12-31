@@ -21,6 +21,15 @@ def test_source_images_are_pinned() -> None:
         assert re.fullmatch(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}", source), source
 
 
+def test_other_peoples_code_is_pinned() -> None:
+    # A plugin runs with all of Pi Roam's access, and a branch or tag can change
+    sources = re.findall(r"^ADD (\S+)", DOCKERFILE, re.MULTILINE)
+
+    assert sources
+    for source in sources:
+        assert re.fullmatch(r"https://github\.com/\S+\.git#[0-9a-f]{40}", source), source
+
+
 def test_installs_the_official_package() -> None:
     # The package called plain "pi-roam" is somebody else's
     assert re.search(

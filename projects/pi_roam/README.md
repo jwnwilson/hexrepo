@@ -72,6 +72,22 @@ These differ in Pi Roam:
 
 The board works while tasks are paused.
 
+## Run tasks on a schedule
+
+**Automations** in the sidebar lists every schedule and when it runs next. It appears once there is one. This is the plugin [pi-roam-automation](https://github.com/badlogic/pi-roam-automation).
+
+1. Start a session for the schedule, and choose its project and model. Each run adds to this same conversation, so give each schedule its own.
+2. In the session, open **+ > New… > Automation**. Write the task, choose how often it repeats and when it first runs. Or ask the agent, such as "every Monday at 6, check for outdated dependencies".
+3. Click it under **Automations** to change, pause or delete it, or to use **Run now**.
+
+Before you rely on it:
+
+- **Each run is billed to the Claude key**, and doesn't count towards the daily limit of Notion tasks. A long conversation makes each run cost more, so start a new session now and then.
+- **Agents can make schedules too.** To stop that, turn off their switches in **Settings > Automation tools**.
+- **It repeats by interval**, such as every day or every week, not "on weekdays". When the clocks change, the time moves by an hour, so correct **Next run**.
+- If Pi Roam was down, a missed schedule runs once when it is back. In an archived session it doesn't run.
+- Schedules live in Pi Roam's own data, which has no backups.
+
 ## Commands
 
 | Command | What it does |
@@ -101,7 +117,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. It can't approve its own pull requests.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and Pi Roam doesn't start without it.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) is somebody else's, fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
 - **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
