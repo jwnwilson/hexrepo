@@ -43,8 +43,9 @@ class Agent(Protocol):
 
     def last_message(self, conversation_id: str) -> str: ...
 
-    def failure(self, conversation_id: str, since: datetime) -> str:
-        """Why the turn that began at `since` failed, or empty if nothing says so."""
+    def failure(self, conversation_id: str, since: datetime | None) -> str:
+        """Why the latest turn failed, or empty if nothing says so. `since` is when it
+        began, or None if it is the only one."""
 
 
 class Tasks(Protocol):

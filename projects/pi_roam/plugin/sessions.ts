@@ -69,6 +69,9 @@ const STATUSES: Record<RunState["kind"], string> = {
 	stopped: "paused",
 };
 
+/** Pi Roam leaves out what comes with these too: another code, or a bare count. */
+const WORDLESS: ReadonlySet<string> = new Set(["orphaned", "turn_limit"]);
+
 const KINDS = new Map<unknown, Kind>([
 	["status", { needs: [], answer: async ({ conversation }, ctx) => ({ ok: await status(conversation!, ctx) }) }],
 	["start", { needs: ["folder", "text", "title", "project"], answer: start }],
@@ -295,12 +298,14 @@ async function lastMessage({ conversation }: Fields, ctx: ServerCtx): Promise<An
 	return { ok: answers.findLast(({ at }) => at >= row.sentAt)?.text ?? "" };
 }
 
-/** Why the latest turn failed: the provider's words, or else Pi Roam's code. Empty if it didn't fail. */
+/** Why the latest turn failed: the words that came with it, or else Pi Roam's code. Empty if it didn't fail. */
 async function failure({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
 	const row = await liveRow(conversation!, ctx);
 	if (row === undefined) return NOT_FOUND;
 	const { main } = await runsOf(row.session, ctx);
-	return { ok: main?.run.kind === "failed" ? main.run.detail || main.run.reason : "" };
+	if (main?.run.kind !== "failed") return { ok: "" };
+	const { reason, detail } = main.run;
+	return { ok: WORDLESS.has(reason) ? reason : detail || reason };
 }
 
 function digestOf(text: string): string {

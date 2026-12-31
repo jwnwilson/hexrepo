@@ -1,3 +1,4 @@
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -213,6 +214,11 @@ def test_cuts_a_long_error_short() -> None:
         "ntn_123456abcdef",
         "eyJhbGciOi.eyJzdWIi.sflKxw-_",
         "AKIAABCDEFGHIJKLMNOP",
+        "AIzaSyA1234567890abcdefghijk",
+        "xoxb-1234567890-abcdef",
+        "hf_abcdefghijkl",
+        "ya29.a0AbCdEf_wxyz",
+        "secret_abc123def456",
     ],
 )
 def test_never_shows_a_key_that_an_error_quotes(secret: str) -> None:
@@ -222,15 +228,30 @@ def test_never_shows_a_key_that_an_error_quotes(secret: str) -> None:
     assert secret[-4:] not in shown
 
 
-def test_hides_what_a_header_or_address_signs_in_with() -> None:
-    shown = failed(
-        "Authorization: Bearer abc.123 at https://me:pass@h.example/x?key=q1"
-    )
+@pytest.mark.parametrize(
+    ("why", "shown"),
+    [
+        ("Authorization: Bearer abc.123", "Authorization: Bearer [hidden]"),
+        ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic [hidden]"),
+        ("x-api-key: 0123456789abcdef", "x-api-key: [hidden]"),
+        ('{"api_key": "abcd1234efgh"}', '{"api_key": "[hidden]"}'),
+        ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7M", "AWS_SECRET_ACCESS_KEY=[hidden]"),
+        (
+            "at https://me:pass@h.example/x?key=q1",
+            "at https://[hidden]@h.example/x?key=[hidden]",
+        ),
+    ],
+)
+def test_hides_what_a_name_says_is_secret(why: str, shown: str) -> None:
+    assert f"`{shown}`" in failed(why)
 
-    assert "abc" not in shown
-    assert "pass" not in shown
-    assert "q1" not in shown
-    assert "h.example/x" in shown
+
+def test_a_huge_error_does_not_hold_up_the_rest() -> None:
+    begun = time.monotonic()
+
+    failed("eyJ-" * 10_000)
+
+    assert time.monotonic() - begun < 1
 
 
 @pytest.mark.parametrize(
@@ -239,6 +260,12 @@ def test_hides_what_a_header_or_address_signs_in_with() -> None:
         "The 'gpt-5.6-terra' model is not supported",
         "claude-haiku-5-5-20260101 hit its limit (req_011CSHoEeqs5)",
         "Ask-anything task-list risk-free",
+        "max_tokens: 200000 > 128000, which is the limit",
+        "aws secret_access_key is missing",
+        "Missing bearer token in header",
+        "Bearer authentication is required",
+        "Invalid API key: not found",
+        "What happened?See https://h.example/docs",
     ],
 )
 def test_keeps_what_helps_to_find_the_cause(why: str) -> None:

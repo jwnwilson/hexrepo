@@ -314,7 +314,7 @@ class TaskRunner:
                 self.agent.stop(run.conversation_id)
                 self._block(run, decision.reason)
             case Step.BLOCK if decision.reason == BLOCKED_REASONS["error"]:
-                self._block(run, prompts.failed(self._failure(run)))
+                self._block(run, prompts.failed(self._failure(run)), has_failed=True)
             case Step.BLOCK:
                 self._block(run, decision.reason)
         self.store.save(state.finish())
@@ -355,11 +355,13 @@ class TaskRunner:
         self._say(run.page_id, self._last_message(run), prompts.HOW_TO_APPROVE)
         logger.info("Session %s finished %s", run.conversation_id, pull.url)
 
-    def _block(self, run: Run, reason: str = "") -> None:
+    def _block(self, run: Run, reason: str = "", has_failed: bool = False) -> None:
         self.board.update(run.page_id, Status.BLOCKED)
         logger.info("Session %s needs the owner. %s", run.conversation_id, reason)
         message = self._last_message(run)
-        self._say(run.page_id, reason, message, prompts.REPLY_HERE)
+        # It may be about the same error
+        shown = prompts.without_secrets(message) if has_failed else message
+        self._say(run.page_id, reason, shown, prompts.REPLY_HERE)
 
     def _link(self, run: Run) -> str:
         return f"{self.tool.conversation_url}/{run.conversation_id}"
@@ -375,8 +377,10 @@ class TaskRunner:
         return prompts.agent_comment(message, self._link(run), self.tool.name)
 
     def _failure(self, run: Run) -> str:
+        # A new conversation can fail before the pass that marks it as launched
+        since = run.started_at if run.is_reply else None
         try:
-            return self.agent.failure(run.conversation_id, run.started_at)
+            return self.agent.failure(run.conversation_id, since)
         except ServiceError as error:
             logger.warning("Could not read why the agent stopped. %s", error)
             return ""

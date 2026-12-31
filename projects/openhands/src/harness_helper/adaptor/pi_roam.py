@@ -21,6 +21,9 @@ class PiRoamAgent:
         except ValueError:
             raise ServiceError("Pi Roam sent an unexpected answer") from None
         match answer:
+            case {"ok": str(text)}:
+                # Notion can't be sent half an emoji, which a cut can leave
+                return text.encode(errors="replace").decode()
             case {"ok": value}:
                 return value
             case {"error": "not_found"}:
@@ -63,7 +66,7 @@ class PiRoamAgent:
             return message
         raise ServiceError("Pi Roam sent an unexpected last message")
 
-    def failure(self, conversation_id: str, since: datetime) -> str:
+    def failure(self, conversation_id: str, since: datetime | None) -> str:
         """Pi Roam only knows about the latest turn, so `since` isn't needed."""
         why = self._ask("failure", conversation_id)
         if isinstance(why, str):

@@ -344,6 +344,48 @@ def test_says_why_the_agent_stopped(world: World, service: Service) -> None:
     )
 
 
+def test_says_why_even_if_the_start_was_noticed_late(
+    world: World, service: Service
+) -> None:
+    world.fail_after = {"start": ServiceError("OpenHands is unreachable")}
+    with pytest.raises(ServiceError):
+        service.run()
+    world.fail_after = {}
+    world.failed_because = "Not supported"
+    world.failed_at = service.world.now
+
+    service.finish_turn("error")
+    service.run()
+
+    assert "`Not supported`" in world.our_comments[0]
+
+
+def test_an_old_error_is_not_the_reason_for_a_reply(
+    world: World, service: Service
+) -> None:
+    world.failed_because = "Old"
+    service.run()
+    service.finish_turn("error")
+    world.owner_says("Go on")
+    service.run()
+
+    service.finish_turn("error")
+
+    assert "`Old`" in world.our_comments[0]
+    assert "Old" not in world.our_comments[1]
+
+
+def test_hides_keys_in_what_the_agent_said_before_an_error(
+    world: World, service: Service
+) -> None:
+    world.says = "Trying\nwith sk-ant-api03-abcdefgh"
+    service.run()
+
+    service.finish_turn("error")
+
+    assert "Trying\nwith [hidden]" in world.our_comments[0]
+
+
 def test_an_error_is_only_the_reason_when_the_agent_failed(
     world: World, service: Service
 ) -> None:

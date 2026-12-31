@@ -100,6 +100,12 @@ def test_reads_why_a_turn_failed() -> None:
         agent_with(Plugin(lambda _: {"ok": None})).failure("c-1", NOW)
 
 
+def test_half_an_emoji_does_not_break_what_comes_next() -> None:
+    agent = PiRoamAgent(StringIO('{"ok": "Bad \\ud83d"}\n'), StringIO())
+
+    assert agent.failure("c-1", None) == "Bad ?"
+
+
 def test_an_unknown_session_is_not_found() -> None:
     agent = PiRoamAgent(StringIO('{"error": "not_found"}\n'), StringIO())
 
@@ -136,7 +142,7 @@ def answer_from(world: World, question: Question) -> object:
             since = datetime.fromisoformat(values["since"])
             return {"ok": world.has_message(conversation, values["text"], since)}
         case "failure":
-            return {"ok": world.failure(conversation, world.now)}
+            return {"ok": world.failure(conversation, None)}
         case name:
             return {"ok": getattr(world, name)(conversation, *values.values())}
 

@@ -15,6 +15,11 @@ from harness_helper.domain.errors import Busy, Full, NotFound, ServiceError
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
 SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 CONVERSATIONS = "/api/conversations"
+# Claude Code's errors are also sent as its last message
+ERROR_MESSAGE = "ACP error: "
+# These don't stop an agent
+WARNINGS = frozenset({"PluginLoadError", "MarketplaceLoadError"})
+ERRORS_READ = 10
 RENAME_TIMEOUT = 5  # Seconds. It must not hold up the work
 
 logger = logging.getLogger(__name__)
@@ -97,21 +102,24 @@ class OpenHandsAgent:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"
         match self._call("GET", path):
             case {"response": str(message)}:
+                if message.startswith(ERROR_MESSAGE):
+                    return ""  # `failure` gives it
                 return SUGGESTIONS.sub("", message).strip()
         raise ServiceError("OpenHands sent an unexpected last message")
 
-    def failure(self, conversation_id: str, since: datetime) -> str:
-        # The latest, because one about a plugin that didn't load can come before it
+    def failure(self, conversation_id: str, since: datetime | None) -> str:
         params: dict[str, str | int] = {
             "kind": "ConversationErrorEvent",
             "sort_order": "TIMESTAMP_DESC",
-            "limit": 1,
-            "timestamp__gte": since.isoformat(),
+            "limit": ERRORS_READ,
         }
+        if since:
+            params = {**params, "timestamp__gte": since.isoformat()}
         path = f"{CONVERSATIONS}/{conversation_id}/events/search"
-        match self._call("GET", path, params=params):
-            case {"items": []}:
-                return ""
-            case {"items": [{"code": str(code), "detail": str(detail)}]}:
-                return detail.strip() or code
-        raise ServiceError("OpenHands sent an unexpected error event")
+        try:
+            events = self._call("GET", path, params=params)["items"]
+            found = (event for event in events if event["code"] not in WARNINGS)
+            latest = next(found, None)
+            return (latest["detail"].strip() or str(latest["code"])) if latest else ""
+        except (KeyError, TypeError, AttributeError):
+            raise ServiceError("OpenHands sent an unexpected error event") from None

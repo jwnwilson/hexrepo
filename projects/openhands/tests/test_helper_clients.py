@@ -716,6 +716,8 @@ def test_reads_the_last_message() -> None:
         ('A\n<!-- suggestions: ["a"] -->\nB\n<!-- suggestions: ["b"] -->', "A\nB"),
         ('Done. <!-- suggestions: ["a"] -->', "Done."),
         ("Kept <!-- a note -->", "Kept <!-- a note -->"),
+        # Its own copy of what `failure` gives
+        ("ACP error: [-32603] Not supported", ""),
     ],
 )
 def test_hidden_suggestions_stay_out_of_notion(response: str, expected: str) -> None:
@@ -773,15 +775,17 @@ def test_finds_a_reply_that_was_already_sent() -> None:
 
 def test_reads_why_the_last_turn_failed() -> None:
     since = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
-    events = [{"code": "ACPPromptError", "detail": " Not supported. "}]
+    times = {"timestamp__gte": since.isoformat()}
+    skipped = {"code": "PluginLoadError", "detail": "No such plugin"}
+    events = [skipped, {"code": "ACPPromptError", "detail": " Not supported. "}]
 
     def openhands(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/conversations/c-1/events/search"
         assert dict(request.url.params) == {
             "kind": "ConversationErrorEvent",
             "sort_order": "TIMESTAMP_DESC",
-            "limit": "1",
-            "timestamp__gte": since.isoformat(),
+            "limit": "10",
+            **times,
         }
         return httpx.Response(200, json={"items": events})
 
@@ -790,8 +794,8 @@ def test_reads_why_the_last_turn_failed() -> None:
     assert agent.failure("c-1", since) == "Not supported."
     events = [{"code": "ACPPromptError", "detail": ""}]
     assert agent.failure("c-1", since) == "ACPPromptError"
-    events = []
-    assert agent.failure("c-1", since) == ""
+    events, times = [skipped], {}
+    assert agent.failure("c-1", None) == ""
 
 
 @pytest.mark.parametrize("answer", [{}, [], {"items": [{"detail": None}]}])
