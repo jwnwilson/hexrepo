@@ -1,11 +1,13 @@
 """Saves the settings of the GitHub App that records approvals.
 
-Finds the App by its name, where it is installed, and who the owner is in Notion.
+Checks the App and its key, and finds where it is installed and who the owner is
+in Notion.
 """
 
 import argparse
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,13 @@ class SetupError(Exception):
     """What to do about it. Never contains a secret."""
 
 
+@dataclass(frozen=True)
+class Choices:
+    key_file: Path
+    app_id: str
+    owner: str = ""
+
+
 def _get(client: httpx.Client, url: str, **options: Any) -> Any:
     try:
         response = client.get(url, **options)
@@ -44,14 +53,29 @@ def _get(client: httpx.Client, url: str, **options: Any) -> Any:
         raise SetupError(f"No usable answer: {type(error).__name__}") from None
 
 
-def find_app(client: httpx.Client, key: str, repository: str) -> tuple[str, str]:
-    """Its ID, and that of its installation."""
-    app_id = str(_get(client, f"{API_URL}/apps/{APPROVER_SLUG}")["id"])
+def _sign_in(client: httpx.Client, app_id: str, key: str) -> dict[str, str]:
+    """GitHub hides a private App from everyone else, so it can't be found by name."""
+    if not (app_id.isascii() and app_id.isdigit()):
+        raise SetupError("Add APP_ID=, the number under About on the App's page")
     try:
         app_jwt = build_app_jwt(app_id, key, datetime.now(UTC))
     except (ValueError, jwt.PyJWTError) as error:
         raise SetupError(f"This is not a usable key: {type(error).__name__}") from None
     headers = {"Authorization": f"Bearer {app_jwt}"}
+    try:
+        slug = _get(client, f"{API_URL}/app", headers=headers)["slug"]
+    except SetupError as error:
+        raise SetupError(
+            f"GitHub doesn't accept this key for App {app_id}: {error}"
+        ) from None
+    if slug != APPROVER_SLUG:
+        raise SetupError(f"App {app_id} is {slug}, not {APPROVER_SLUG}")
+    return headers
+
+
+def find_installation(
+    client: httpx.Client, headers: Mapping[str, str], repository: str
+) -> str:
     installed = _get(client, f"{API_URL}/app/installations", headers=headers)
     if len(installed) != 1:
         raise SetupError(f"Install {APPROVER_SLUG} once, on {repository} only")
@@ -69,7 +93,7 @@ def find_app(client: httpx.Client, key: str, repository: str) -> tuple[str, str]
         raise SetupError(
             f"{APPROVER_SLUG} needs read and write access to: {', '.join(missing)}"
         )
-    return app_id, str(found["id"])
+    return str(found["id"])
 
 
 def find_owner(client: httpx.Client, name: str) -> tuple[str, str]:
@@ -104,8 +128,7 @@ def save(project_dir: Path, values: Mapping[str, str], key: str) -> None:
 
 def set_up(
     project_dir: Path,
-    key_file: Path,
-    name: str,
+    chosen: Choices,
     github: httpx.Client,
     connect_notion: Callable[[str], httpx.Client] = notion_client,
 ) -> str:
@@ -115,15 +138,17 @@ def set_up(
     if not token or not repositories:
         raise SetupError(f"Set up Notion in {ENV_FILE} first")
     try:
-        key = key_file.expanduser().read_text()
+        key = chosen.key_file.expanduser().read_text()
     except (OSError, ValueError) as error:
         raise SetupError(f"Cannot read the key: {type(error).__name__}") from None
-    app_id, installation_id = find_app(github, key, repositories.split(",")[0].strip())
+    headers = _sign_in(github, chosen.app_id, key)
+    repository = repositories.split(",")[0].strip()
+    installation_id = find_installation(github, headers, repository)
     with connect_notion(token) as notion:
-        owner, owner_name = find_owner(notion, name)
+        owner, owner_name = find_owner(notion, chosen.owner)
     save(
         project_dir,
-        dict(zip(APPROVER, (app_id, installation_id, owner), strict=True)),
+        dict(zip(APPROVER, (chosen.app_id, installation_id, owner), strict=True)),
         key,
     )
     return owner_name
@@ -133,11 +158,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project_dir", type=Path)
     parser.add_argument("key_file", type=Path)
+    parser.add_argument("--app-id", default="")
     parser.add_argument("--owner", default="")
     args = parser.parse_args(argv)
     try:
         with httpx.Client(timeout=TIMEOUT_SECONDS) as github:
-            owner = set_up(args.project_dir, args.key_file, args.owner, github)
+            chosen = Choices(args.key_file, args.app_id, args.owner)
+            owner = set_up(args.project_dir, chosen, github)
     except (SetupError, TokenError, StateError) as error:
         print(error, file=sys.stderr)
         return 1
