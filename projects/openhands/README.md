@@ -134,7 +134,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 - **Limits:** one task at a time, up to three new ones a day (UTC), and 90 minutes for each turn. Replies come before new tasks and don't count towards the three. Tasks go to the first repository in `GITHUB_REPOSITORIES`.
 - **Replying:** write a normal comment on the task's page. Don't resolve it until the agent has answered, because Notion hides resolved comments from the server. Comments on GitHub don't reach the agent.
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
-- **Approving:** your approval on GitHub is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes.
+- **Approving:** your approval on GitHub is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. To approve, open the pull request on GitHub, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
 - **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
 - **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes.
 
