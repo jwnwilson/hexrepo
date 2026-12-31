@@ -131,7 +131,8 @@ Press **Fork from here** under any finished answer to try something else from th
 
 - **Who can fork:** anyone who can read the session and may start sessions in its project. Pi Roam's own rules decide both. The fork is theirs, and its messages use the project's providers, as in any session they start. Others don't see the button.
 - **It works with every provider,** because Pi Roam keeps the whole chat itself. You can also pick another model in the fork.
-- **The project, model, folder and privacy** are those of the original.
+- **The project, model and folder** are those of the original.
+- **A fork starts private,** because people you shut out of the original could otherwise read its chat in the fork. Share it if others need it.
 - **Files are shared, not copied.** Forking doesn't undo changes to files. The fork's agent is told to make its own git worktree before it changes any, but check when both are working.
 - **Not copied:** helper agents, schedules, waiting messages, and values that the agent's scripts stored.
 - **A fork of a Notion task isn't part of the task.** It doesn't write to Notion or count towards the daily limit.

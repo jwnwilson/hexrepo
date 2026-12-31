@@ -24,7 +24,7 @@ import { agentOf, isOffered, modelIn, NAME_MAX, type ServerCtx } from "./session
 export type { Forked } from "./contract.ts";
 export type Copy = (from: SessionId, to: SessionId, upTo: EntryId, ctx: ServerCtx) => Promise<void>;
 type Answer = { readonly session: SessionId; readonly answeredAt: number };
-type Original = { readonly name: string; readonly parent: WorkspaceId; readonly private: boolean };
+type Original = { readonly name: string; readonly parent: WorkspaceId };
 
 const LIMIT_MS = 60_000;
 const ARCHIVE_TRIES = 20;
@@ -44,12 +44,12 @@ export async function forkSession(
 ): Promise<Forked> {
 	const original = await limited(() => sessionReadBy(asker, session, ctx), ctx);
 	if (original === undefined) return NOT_FOUND;
-	const history = await ctx.get(SessionHistory, { session });
-	const upTo = await limited((step) => history.findAnswer({ answeredAt }, step), ctx);
-	if (upTo === null) return NOT_FOUND;
 	const project = withTicks(await asker.get(Workspace, { workspace: original.parent }), "make");
 	const makes = project?.makes && (await until(project.makes, () => true, ctx));
 	if (project === undefined || !makes || !mayMake(makes, SessionWorkspace)) return { error: "not_allowed" };
+	const history = await ctx.get(SessionHistory, { session });
+	const upTo = await limited((step) => history.findAnswer({ answeredAt }, step), ctx);
+	if (upTo === null) return NOT_FOUND;
 	const { workspace } = await project.makeWorkspace(await copyOf(session, original, ctx), asker);
 	const made = sessionOf(workspace);
 	try {
@@ -104,14 +104,15 @@ async function choicesOf(session: SessionId, ctx: ServerCtx) {
 	};
 }
 
-/** What to make: a session like the original. With the project's own model if the original's is gone. */
-async function copyOf(session: SessionId, { name, parent, private: isPrivate }: Original, ctx: ServerCtx) {
+/** What to make: a private session like the original. With the project's own model if the original's is gone. */
+async function copyOf(session: SessionId, { name, parent }: Original, ctx: ServerCtx) {
 	const { model, location } = await limited(() => choicesOf(session, ctx), ctx);
 	return {
 		kind: SessionWorkspace.name,
 		name: name.slice(0, NAME_MAX - ENDING.length) + ENDING,
 		input: {
-			shared: !isPrivate,
+			// Someone may have been shut out of the original, and those roles stay there
+			shared: false,
 			location: location && { kind: "folder", location },
 			model: (await isOffered(model, parent, ctx)) ? model : await modelIn(parent, ctx),
 		},

@@ -59,7 +59,10 @@ export const SessionHistory = tasksPlugin.remote("session-history", {
 	},
 });
 
-const Forked = union([obj({ session: SessionId }), obj({ error: oneOf("not_found", "not_allowed", "failed") })]);
+const Forked = union([
+	obj({ session: SessionId }),
+	obj({ error: oneOf("not_found", "not_allowed", "busy", "failed") }),
+]);
 export type Forked = Static<typeof Forked>;
 
 /** Forks a session from an answer, for a person who can read it and may start sessions in its project (`forks.ts`). */

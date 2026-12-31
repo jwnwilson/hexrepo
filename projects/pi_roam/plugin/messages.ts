@@ -10,6 +10,7 @@ export const messages = tasksPlugin.messages({
 		fork: "Fork from here",
 		forking: "Forking…",
 		forkFailed: "Couldn't fork this session. Try again.",
+		forkBusy: "You're already forking a session. Try again when it's done.",
 		forkNotAllowed: "You can't start sessions in this project.",
 		forkNotFound: "Only the main agent's finished answers can be forked.",
 		forked: "Forked here, in the same folder.",

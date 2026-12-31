@@ -29,7 +29,12 @@ import { messages } from "./messages.ts";
 const NOTHING = [] as const;
 const INFO = ["info"] as const;
 const MAKES = ["makes"] as const;
-const PROBLEMS = { not_found: "forkNotFound", not_allowed: "forkNotAllowed", failed: "forkFailed" } as const;
+const PROBLEMS = {
+	not_found: "forkNotFound",
+	not_allowed: "forkNotAllowed",
+	busy: "forkBusy",
+	failed: "forkFailed",
+} as const;
 /** Pi Roam names an answer by the time it was given: `a:<time>`. */
 const ANSWER_KEY = /^a:(\d+)$/;
 

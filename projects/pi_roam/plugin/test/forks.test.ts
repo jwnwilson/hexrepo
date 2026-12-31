@@ -114,6 +114,29 @@ it("lets another person fork only what they can read, where they may start sessi
 	const forked = sessionIn(await fork(session, first!.at, editor));
 	assert.deepEqual(await textsIn(forked), ["One"]);
 	assert.deepEqual(await settingsOf(forked), await settingsOf(session));
+	// Someone may have been shut out of the original, and the fork doesn't know
+	assert.equal((await infoOf(forked)).private, true);
+	assert.deepEqual(await fork(forked, first!.at, reader), { error: "not_found" });
+});
+
+it("runs one fork at a time for each person", async () => {
+	const me = await owner(world.server, context);
+	const [first] = await answersIn(session);
+	const press = () =>
+		world.server.host.root(
+			async (ctx) => (await ctx.get(SessionForks, {})).fork({ session, answeredAt: first!.at }, ctx),
+			context,
+			{ principal: me },
+		);
+
+	const results = await Promise.all([press(), press()]);
+
+	assert.equal(results.filter((result) => "session" in result).length, 1);
+	assert.deepEqual(
+		results.filter((result) => "error" in result),
+		[{ error: "busy" }],
+	);
+	sessionIn(await press());
 });
 
 it("lets no agent fork, and no person or agent read a history directly", async () => {
