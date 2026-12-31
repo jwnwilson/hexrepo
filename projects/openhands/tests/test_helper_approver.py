@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -22,7 +23,12 @@ from harness_helper.adaptor.github_approver import (
 )
 from harness_helper.domain.errors import Refused, ServiceError, StateError
 from harness_helper.domain.models import Look
-from harness_helper.interactor.approver_setup import SetupError, find_owner, set_up
+from harness_helper.interactor.approver_setup import (
+    Choices,
+    SetupError,
+    find_owner,
+    set_up,
+)
 
 
 @pytest.fixture(scope="module")
@@ -172,13 +178,19 @@ def run_setup(
     installed: list[Any] | None = None,
     people: list[Any] | None = None,
     owner: str = "",
+    slug: str = APPROVER_SLUG,
+    app_id: str = "12",
 ) -> str:
     (folder / ".env.k3s").write_text(f"{ENV}APPROVER_APP_ID=old\n")
     (folder / "downloaded.pem").write_text(key)
 
     def github(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"/apps/{APPROVER_SLUG}":
-            return httpx.Response(200, json={"id": 12})
+        token = request.headers["Authorization"].removeprefix("Bearer ")
+        if jwt.decode(token, options={"verify_signature": False})["iss"] != "12":
+            return httpx.Response(401)
+        # GitHub hides a private App from everyone but itself
+        if request.url.path == "/app":
+            return httpx.Response(200, json={"id": 12, "slug": slug})
         assert request.url.path == "/app/installations"
         found = [INSTALLED] if installed is None else installed
         return httpx.Response(200, json=found)
@@ -187,8 +199,8 @@ def run_setup(
         users = [{"id": "bot", "type": "bot"}, *([ANA] if people is None else people)]
         return httpx.Response(200, json={"results": users, "has_more": False})
 
-    pem = folder / "downloaded.pem"
-    return set_up(folder, pem, owner, client(github), lambda _: client(notion))
+    chosen = Choices(folder / "downloaded.pem", app_id, owner)
+    return set_up(folder, chosen, client(github), lambda _: client(notion))
 
 
 def test_setup_finds_and_saves_everything(tmp_path: Path, key: str) -> None:
@@ -225,6 +237,24 @@ def test_setup_saves_nothing_if_the_app_is_not_right(
 
     assert not (tmp_path / APPROVER_KEY_FILE).exists()
     assert "APPROVER_APP_ID=old" in (tmp_path / ".env.k3s").read_text()
+
+
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"app_id": ""}, "APP_ID"),
+        ({"app_id": "13"}, "doesn't accept this key for App 13"),
+        ({"slug": "noel-hexrepo-harness"}, "is noel-hexrepo-harness, not"),
+    ],
+)
+def test_setup_refuses_another_app(
+    tmp_path: Path, key: str, wrong: dict[str, str], message: str
+) -> None:
+    """The agents' own App could never approve their work."""
+    with pytest.raises(SetupError, match=message):
+        run_setup(tmp_path, key, **wrong)  # type: ignore[arg-type]
+
+    assert not (tmp_path / APPROVER_KEY_FILE).exists()
 
 
 def test_setup_reports_a_file_that_is_not_a_key(tmp_path: Path) -> None:

@@ -143,10 +143,10 @@ K3S_LOGIN = TF_VAR_ui_host=$$(ENV_FILE=.env.k3s ./scripts/setting.sh UI_HOST) ||
 	TF_VAR_ingress_ip=$$(../raspberry_kube/scripts/tunnel-address.sh) || exit 1; \
 	export TF_VAR_ui_host TF_VAR_ingress_ip; $(AWS_LOGIN)
 
-# Lets you approve with a comment in Notion: make k3s-approver KEY=~/Downloads/x.pem
+# Lets you approve with a comment in Notion: make k3s-approver APP_ID=123 KEY=~/Downloads/x.pem
 # If several people can write in your Notion, add OWNER="Your Name"
 k3s-approver:
-	@PYTHONPATH=src uv run --frozen python -m harness_helper.interactor.approver_setup . "$(KEY)" --owner "$(OWNER)"
+	@PYTHONPATH=src uv run --frozen python -m harness_helper.interactor.approver_setup . "$(KEY)" --app-id "$(APP_ID)" --owner "$(OWNER)"
 
 k3s-setup:
 	@./scripts/k3s-setup.sh

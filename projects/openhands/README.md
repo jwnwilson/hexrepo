@@ -330,9 +330,9 @@ GitHub only accepts an approval from someone other than the author, so this uses
 
 1. Deploy the latest version of everything that takes tasks: OpenHands, Pi Roam and, if you use it, Hetzner. An older one sends the word to the agent and doesn't merge. The Notion connection must also be allowed to read user information.
 2. Create a [GitHub App](https://github.com/settings/apps/new) called `noel-hexrepo-approver`. For another name, first change `APPROVER_SLUG` in `src/harness_helper/adaptor/github.py`. Turn its webhook off, let only your own account install it, and give it **Contents** and **Pull requests**, both **Read and write**. Without Contents, GitHub doesn't count its approvals.
-3. **Install App**: choose **Only select repositories**, then only the first one in `GITHUB_REPOSITORIES`, which is where tasks go.
-4. **Private keys > Generate a private key**. This downloads a file.
-5. Run `make k3s-approver KEY=~/Downloads/<file>.pem`. It checks the App, finds you in Notion and saves the settings.
+3. **Generate a private key**, which GitHub needs before it can be installed. This downloads a file.
+4. **Install App**: choose **Only select repositories**, then only the first one in `GITHUB_REPOSITORIES`, which is where tasks go.
+5. Run `make k3s-approver APP_ID=<number> KEY=~/Downloads/<file>.pem`, with the **App ID** from the App's page. It checks the App, finds you in Notion and saves the settings.
 6. Run `make k3s-deploy`, then `make k3s-verify`, and delete the downloaded file.
 
 **To turn it off,** remove the three `APPROVER_` lines from `.env.k3s` and run `make k3s-deploy`, or uninstall the App on GitHub.
