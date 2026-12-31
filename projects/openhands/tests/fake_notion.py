@@ -1,6 +1,7 @@
 """A stand-in for Notion that remembers what it is told, over HTTP."""
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -8,6 +9,8 @@ from uuid import UUID
 import httpx
 
 from harness_helper.adaptor.notion import NotionBoard
+from harness_helper.domain.models import Run
+from harness_helper.domain.state import State
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 VIEW = "/v1/views/view/queries"
@@ -30,6 +33,21 @@ def _answer(status: int, body: Any = None) -> httpx.Response:
 def _person(user: str) -> Any:
     name, email = PEOPLE[user]
     return {"id": user, "type": "person", "name": name, "person": {"email": email}}
+
+
+@dataclass(frozen=True)
+class Memory:
+    """What the service that takes tasks remembers."""
+
+    is_on: bool = True
+    starts: tuple[datetime, ...] = ()
+    current: Run | None = None
+
+    def is_switched_on(self) -> bool:
+        return self.is_on
+
+    def load(self) -> State:
+        return State(self.current, self.starts)
 
 
 class FakeNotion:

@@ -42,11 +42,11 @@ test("draws the server's columns, with titles as text", async () => {
   assert.deepEqual(world.sentTo, { url: "/board-api/ask", method: "POST", type: "application/json" });
 });
 
-test("says when no task will start", async () => {
-  world.answers.list = { ok: { ...LIST, isOn: false, notice: "Paused. No task will start." } };
+test("says why no task will start, also while the service is on", async () => {
+  world.answers.list = { ok: { ...LIST, isOn: true, notice: "The limit is reached." } };
   await world.open();
 
-  assert.match(world.text(), /Paused\. No task will start\./);
+  assert.match(world.text(), /The limit is reached\./);
   assert.doesNotMatch(world.text(), /Agents are taking tasks/);
 });
 

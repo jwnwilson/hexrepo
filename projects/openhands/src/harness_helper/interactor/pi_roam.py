@@ -67,8 +67,7 @@ def _answer_board() -> int:
         with connect(TOKEN_PATH, choice.view_id_for(request)) as (board, _):
             store = FileStore(Path(setting("STATE_DIRECTORY")))
             now = datetime.now(UTC)
-            is_on = store.is_switched_on
-            answer = handle(request, board, is_on, now, NAME, choice.save)
+            answer = handle(request, board, store, now, NAME, choice.save)
     except ServiceError as error:
         logger.error("%s", error)
         answer = problem("unavailable", NOT_SET_UP)

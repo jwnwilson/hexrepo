@@ -69,7 +69,7 @@ spec:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
           volumeMounts:
-            # Only to see whether the harness helper is switched on
+            # Only to see whether the harness helper is switched on, and today's limit
             - name: state
               mountPath: /var/lib/notion-station
               subPath: notion-station

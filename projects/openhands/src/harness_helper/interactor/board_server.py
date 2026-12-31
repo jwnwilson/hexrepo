@@ -70,7 +70,7 @@ def board_for(settings: Settings) -> NotionBoard:
 def answerer(
     settings_folder: Path, state_folder: Path, view_folder: Path
 ) -> Callable[[object, str], Json]:
-    is_on = FileStore(state_folder).is_switched_on
+    progress = FileStore(state_folder)
 
     def answer(request: object, email: str) -> Json:
         # Each time, so that a new secret on the cluster works without a restart
@@ -84,7 +84,7 @@ def answerer(
             logger.error("%s", error)
             return problem("unavailable", VIEW_UNKNOWN)
         now, board = datetime.now(UTC), board_for(chosen)
-        return handle(request, board, is_on, now, "OpenHands", choice.save, email)
+        return handle(request, board, progress, now, "OpenHands", choice.save, email)
 
     return answer
 

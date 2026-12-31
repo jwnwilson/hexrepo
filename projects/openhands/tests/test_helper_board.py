@@ -5,17 +5,23 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from fake_notion import NOW, FakeNotion, id_of, text
+from fake_notion import NOW, FakeNotion, Memory, id_of, text
 
+from harness_helper.domain.errors import StateError
+from harness_helper.domain.models import Run
+from harness_helper.domain.rules import MAX_TASKS_PER_DAY
+from harness_helper.domain.state import State
 from harness_helper.domain.task_board import handle
 
 PULL = "https://github.com/o/r/pull/101"
+ON = Memory()
+FULL = (NOW,) * MAX_TASKS_PER_DAY
 SESSION = "https://roam.example.com/session/1"
 
 
-def ask(notion: FakeNotion, *, is_on: bool = True, **request: Any) -> Any:
+def ask(notion: FakeNotion, memory: Memory = ON, **request: Any) -> Any:
     board = notion.board()
-    return handle(request, board, lambda: is_on, NOW, "Pi Roam", lambda _: None)
+    return handle(request, board, memory, NOW, "Pi Roam", lambda _: None)
 
 
 def opened(notion: FakeNotion, page_id: str) -> Any:
@@ -91,10 +97,66 @@ def test_notes_say_what_the_owner_needs(
 
 @pytest.mark.parametrize("is_on", [True, False])
 def test_says_when_the_service_is_paused(is_on: bool) -> None:
-    answer = ask(FakeNotion(), is_on=is_on, do="list")["ok"]
+    answer = ask(FakeNotion(), Memory(is_on), do="list")["ok"]
 
     assert answer["isOn"] is is_on
     assert bool(answer["notice"]) is not is_on
+
+
+@pytest.mark.parametrize(
+    ("memory", "is_full"),
+    [
+        (Memory(starts=FULL), True),
+        (Memory(starts=FULL[1:]), False),
+        (Memory(starts=tuple(NOW - timedelta(days=1) for _ in FULL)), False),
+        (Memory(is_on=False, starts=FULL), False),  # Being paused matters more
+    ],
+)
+def test_says_when_the_daily_limit_holds_a_task_back(
+    memory: Memory, is_full: bool
+) -> None:
+    notion = FakeNotion()
+    for number, status in enumerate(("To Do", "Backlog", "Done"), 1):
+        notion.add(number, status, status)
+
+    answer = ask(notion, memory, do="list")["ok"]
+
+    cards = [card for column in answer["columns"] for card in column["cards"]]
+    noted = {card["title"] for card in cards if "midnight UTC" in card["note"]}
+    assert noted == ({"To Do"} if is_full else set())
+    assert (f"limit of {MAX_TASKS_PER_DAY}" in answer["notice"]) is is_full
+
+
+def test_does_not_hold_back_the_last_task_while_it_starts() -> None:
+    """It counts before Notion says In Progress, which can fail for a while."""
+    notion = FakeNotion()
+    last = notion.add(1, "To Do", "Last")
+    current = Run(last, "Last", "c", NOW, is_launched=False)
+
+    answer = ask(notion, Memory(starts=FULL, current=current), do="list")["ok"]
+
+    assert answer["notice"] == ""
+    assert answer["columns"][1]["cards"][0]["note"] == ""
+
+
+def test_the_limit_is_no_news_while_nothing_waits() -> None:
+    assert ask(FakeNotion(), Memory(starts=FULL), do="list")["ok"]["notice"] == ""
+
+
+def test_shows_the_tasks_even_if_the_limit_is_unknown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Damaged(Memory):
+        def load(self) -> State:
+            raise StateError("Cannot read it")
+
+    notion = FakeNotion()
+    notion.add(1, "To Do", "Waits")
+
+    answer = ask(notion, Damaged(), do="list")["ok"]
+
+    assert [card["note"] for card in answer["columns"][1]["cards"]] == [""]
+    assert "Cannot read it" in caplog.text
 
 
 def test_opens_a_task_with_its_messages() -> None:
@@ -406,9 +468,7 @@ def test_refuses_bad_requests(request_body: object) -> None:
     notion = FakeNotion()
     notion.add(1, "To Do")
 
-    answer = handle(
-        request_body, notion.board(), lambda: True, NOW, "Pi Roam", lambda _: None
-    )
+    answer = handle(request_body, notion.board(), ON, NOW, "Pi Roam", lambda _: None)
 
     assert answer["error"] == "invalid"
     assert notion.sent == []

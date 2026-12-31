@@ -20,7 +20,7 @@ from harness_helper.domain.errors import (
     StateError,
     ViewGone,
 )
-from harness_helper.domain.interfaces import Pages
+from harness_helper.domain.interfaces import Pages, Progress
 from harness_helper.domain.models import (
     MAX_TEXT,
     SOMEONE,
@@ -29,6 +29,7 @@ from harness_helper.domain.models import (
     Page,
     Status,
 )
+from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
 from harness_helper.domain.view import view_id_in
 
 MAX_TITLE = 200
@@ -72,6 +73,11 @@ NOT_OUR_VIEW = (
     "This view can't be used. It must list tasks from the same Notion database."
 )
 PAUSED = "This server is paused. It won't start any tasks."
+LIMIT_REACHED = (
+    f"Today's limit of {MAX_TASKS_PER_DAY} new tasks is reached. "
+    "The next one starts after midnight UTC."
+)
+HELD_BACK = "Starts after midnight UTC"
 
 CHANGED = "This task changed in Notion. Your text is still here."
 NOT_MOVED = "This task changed in Notion, so it wasn't moved. Try again."
@@ -122,7 +128,7 @@ class Changed(Exception):
 def handle(
     request: object,
     board: Pages,
-    is_on: Callable[[], bool],
+    progress: Progress,
     now: datetime,
     tool_name: str,
     save_view: Callable[[str], None],
@@ -132,7 +138,7 @@ def handle(
 
     `email` is of who is logged in, or None if only the owner can use the board."""
     try:
-        return {"ok": _answer(request, board, is_on, now, save_view, email)}
+        return {"ok": _answer(request, board, progress, now, save_view, email)}
     except Invalid as error:
         return problem("invalid", str(error))
     except PageGone:
@@ -158,7 +164,7 @@ def problem(code: str, message: str) -> Json:
 def _answer(
     request: object,
     board: Pages,
-    is_on: Callable[[], bool],
+    progress: Progress,
     now: datetime,
     save_view: Callable[[str], None],
     email: str | None,
@@ -167,7 +173,7 @@ def _answer(
         raise Invalid("The request is not an object.")
     match request.get("do"):
         case "list":
-            return _list(board, is_on(), now)
+            return _list(board, progress, now)
         case "read":
             return _show(board, _open(board, _page_id(request)))
         case "save":
@@ -177,7 +183,9 @@ def _answer(
         case "reply":
             return _reply(board, request, email)
         case "archived":
-            return {"cards": [_card(page, now) for page in board.archived()]}
+            return {
+                "cards": [_card(page, _note(page, now)) for page in board.archived()]
+            }
         case "archive":
             return _archive(board, request)
         case "view":
@@ -216,19 +224,45 @@ def _new_status(request: dict[str, Any], name: str) -> Status:
 # The requests
 
 
-def _list(board: Pages, is_on: bool, now: datetime) -> Json:
+def _held_back(
+    pages: tuple[Page, ...], progress: Progress, now: datetime
+) -> frozenset[str]:
+    """The tasks that the daily limit keeps waiting."""
+    waiting = frozenset(page.page_id for page in pages if page.status == Status.TO_DO)
+    if not waiting or not progress.is_switched_on():
+        return frozenset()
+    try:
+        state = progress.load()
+    except StateError as error:
+        # The tasks matter more than this hint
+        logger.warning("Can't tell whether the daily limit is reached. %s", error)
+        return frozenset()
+    if may_start(state.starts, now):
+        return frozenset()
+    # Counted already, but Notion may not say In Progress yet
+    return waiting - {state.current.page_id} if state.current else waiting
+
+
+def _list(board: Pages, progress: Progress, now: datetime) -> Json:
     pages = board.pages()
+    is_on = progress.is_switched_on()
+    held_back = _held_back(pages, progress, now)
+
+    def card(page: Page) -> Json:
+        is_held_back = page.page_id in held_back
+        return _card(page, HELD_BACK if is_held_back else _note(page, now))
+
     known = {status for _, statuses, _ in COLUMNS for status in statuses}
     return {
         "isOn": is_on,
-        "notice": "" if is_on else PAUSED,
+        "notice": LIMIT_REACHED if held_back else "" if is_on else PAUSED,
         "view": {"name": board.view.name, "url": board.view.link},
         "columns": [
             {
                 "title": name,
                 "drop": drop,
                 "cards": [
-                    _card(page, now)
+                    card(page)
                     for page in _in_order(pages, statuses)
                     + (_others(pages, known) if name == NEEDS_YOU else ())
                 ],
@@ -257,13 +291,13 @@ def _others(pages: tuple[Page, ...], known: set[Status]) -> tuple[Page, ...]:
     return tuple(page for page in pages if page.status not in known)
 
 
-def _card(page: Page, now: datetime) -> Json:
+def _card(page: Page, note: str) -> Json:
     return {
         "id": page.page_id,
         "taskId": page.task_id,
         "title": page.title or "(no title)",
         "status": page.status,
-        "note": _note(page, now),
+        "note": note,
         "tags": list(page.tags),
         "canArchive": _archive_hint(page) == "",
     }
