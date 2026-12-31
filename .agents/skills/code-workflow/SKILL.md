@@ -53,7 +53,7 @@ Run each finding's command yourself. Drop the ones that don't fail, and rate the
 | Medium | Wrong result in a realistic case, a documented setup that stops working, an unhandled failure, a breaking API change | Fix now, with a test |
 | Low | Unlikely and harmless, or a matter of style | Mention it in the pull request |
 
-Always consider: input checks, who may call it, secrets in code or logs, old clients, retries and running twice, and undoing the deploy. If the diff changes a secret or setting, check that whatever is already running picks it up: most services read them only when they start, so the deploy must restart them, including when it is run again after failing halfway.
+Always consider: input checks, who may call it, secrets in code or logs, old clients, retries and running twice, and undoing the deploy. If the diff changes a secret or setting, check that whatever is already running picks it up: most services read them only when they start, so the deploy must restart them, including when it is run again after failing halfway. For every command whose result decides what happens next, ask what happens if it fails rather than answers: a lookup or safety check that can't run must stop the script, not count as "none found" or "safe". `|| true`, `!` and an empty result all hide that.
 
 **c. Database.** If the diff touches a query, model or migration, count the queries and read the plan. Don't judge by eye.
 
