@@ -1,7 +1,7 @@
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { admitOwner, Http, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { TaskBoard } from "./contract.ts";
+import { BoardKind, TaskBoard } from "./contract.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { answerQuestion, sessionFor } from "./sessions.ts";
@@ -20,6 +20,7 @@ const log = (line: string) => console.log(`${new Date().toISOString()} Agent tas
 export default defineFacet((host) => {
 	serveStore(host);
 	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
+	thingServer(host, BoardKind, { implement: () => ({}) });
 	const ask = boardRunner(BOARD_COMMAND, { limitMs: BOARD_LIMIT_MS, log });
 	host.serve(TaskBoard, () => ({ ask: ({ request }, ctx) => ask(request, ctx.abortSignal) }), { admit: admitOwner });
 	contribute(host, tasksPlugin.id("tasks"), (self) => {

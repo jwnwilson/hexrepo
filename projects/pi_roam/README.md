@@ -61,7 +61,7 @@ Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of 
 
 ### Task board
 
-Open **Agent tasks** on Pi Roam's Home page. It is the same board as in OpenHands, and works the same way: see [how to use it](../openhands/README.md#task-board). It shows the tasks in Pi Roam's Notion view, and Notion stays the only place where they are stored.
+Open **Agent tasks** in the sidebar, above your sessions, or on Pi Roam's Home page. The sidebar stays in view, so you can switch between the board and a session. It is the same board as in OpenHands, and works the same way: see [how to use it](../openhands/README.md#task-board). It shows the tasks in Pi Roam's Notion view, and Notion stays the only place where they are stored.
 
 These differ in Pi Roam:
 
@@ -121,6 +121,6 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | A Notion task is Blocked with an error straight away | Open its conversation. Usually no model is chosen, or the Claude key reached its limit |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
 | The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
-| **Agent tasks** is missing from Home | Only the owner sees it. Check who you are in **Your settings** |
+| **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |

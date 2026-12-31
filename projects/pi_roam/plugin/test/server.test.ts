@@ -6,10 +6,10 @@ import { afterEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
-import { TaskBoard } from "../contract.ts";
+import { BoardKind, TaskBoard } from "../contract.ts";
 import { runPass } from "../pass.ts";
 import { sessionFor } from "../sessions.ts";
-import { startWorld, type World } from "./world.ts";
+import { boardIn, piOf, startWorld, type World } from "./world.ts";
 
 let world: World;
 afterEach(() => world.close());
@@ -51,12 +51,28 @@ it("takes a task from To Do to Done with the real rules", async () => {
 	assert.equal(await runPass(command, options, new AbortController().signal), 0, logged.join("\n"));
 });
 
+it("keeps one board, at the same address, after a restart", async () => {
+	world = await startWorld();
+	const before = await world.root(boardIn);
+
+	world = await world.restart();
+
+	assert.equal(await world.root(boardIn), before);
+});
+
 it("shows the board to the owner only", async () => {
 	world = await startWorld(["One"]);
 	await world.ask({ ask: "start", conversation: "c1", folder: join(world.folder, "c1"), text: "Go", title: "Footer" });
 	const session = await world.root((ctx) => sessionFor("c1", ctx));
 	const guest = await person(world.server, { name: "Guest" }, context);
 	const agent = { kind: "worker", session: session! } as const;
+	const thing = await world.root(boardIn);
+	const open = (principal: PiRoamPrincipal) =>
+		world.server.host.root(
+			async (ctx) => void (await ctx.get(BoardKind.contract, { workspace: await piOf(ctx), thing })),
+			context,
+			{ principal },
+		);
 	const list = async (principal: PiRoamPrincipal) =>
 		world.server.host.root(
 			async (ctx) => (await ctx.get(TaskBoard, {})).ask({ request: { do: "list" } }, ctx),
@@ -67,6 +83,9 @@ it("shows the board to the owner only", async () => {
 	// There is no program for the rules here, and that is what the owner hears
 	const answer = await list(await owner(world.server, context));
 	assert.deepEqual(Object.keys(answer as object), ["error", "message"]);
+	await open(await owner(world.server, context));
+	await refused(open(guest), "forbidden");
+	await refused(open(agent), "forbidden");
 	await refused(list(guest), "forbidden");
 	await refused(list(agent), "forbidden");
 	await refused(

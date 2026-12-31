@@ -24,17 +24,28 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { BoardKind } from "../contract.ts";
 import { type Answer, answerQuestion } from "../sessions.ts";
 
 const SOURCE = fileURLToPath(new URL("../", import.meta.url));
 const newFolder = () => mkdtemp(join(tmpdir(), "agent-tasks-"));
 
 /** As in the image: Pi Roam refuses a plugin that has Pi Roam itself inside its folder. */
-async function installed(): Promise<string> {
+export async function installed(): Promise<string> {
 	const target = join(await newFolder(), "agent-tasks");
 	const left = ["node_modules", "test"].map((name) => join(SOURCE, name));
 	await cp(SOURCE, target, { recursive: true, filter: (path) => !left.includes(path) });
 	return target;
+}
+
+export const piOf = async (ctx: Ctx<PiRoamPrincipal>) => (await ctx.get(Things, {})).pi({}, ctx);
+
+/** The only board there is. */
+export async function boardIn(ctx: Ctx<PiRoamPrincipal>) {
+	const { list } = await ctx.get(ThingsList, { workspace: await piOf(ctx), kind: BoardKind.name, from: "" });
+	const { rows } = await until(list, ({ rows }) => rows.length > 0, within("the board", ctx));
+	assert.equal(rows.length, 1);
+	return idOf(BoardKind, rows[0]!)!;
 }
 
 type Root = <T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => Promise<T>;
@@ -89,7 +100,7 @@ export async function startWorld(script?: readonly string[]): Promise<World> {
 	const world = worldOn(server, await newFolder());
 	if (script === undefined) return world;
 	const by = await owner(server, context);
-	const pi = await world.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	const pi = await world.root(piOf);
 	const provider = await testModelProvider(server, { workspace: pi, by, script: [...script] }, context);
 	await world.root(async (ctx) => {
 		const { list } = await ctx.get(ThingsList, { workspace: pi, kind: SessionDefaultsKind.name, from: "" });

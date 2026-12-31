@@ -10,11 +10,11 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `sessions.ts` | Starts, messages, stops and reads sessions |
 | `sign-in.ts`, `sign-in-page.ts` | Sign in the owner after the Auth0 login, without an owner link |
 | `store.ts` | Remembers which session belongs to which task |
-| `server.ts` | The timer, the links from Notion to a session, and who may use the board |
+| `server.ts` | The timer, the board's entry in the sidebar, the links from Notion to a session, and who may use the board |
 | `contract.ts` | How the page reaches the server |
 | `commands.ts` | Asks the rules one thing for the page |
-| `web.tsx` | Adds the page and its tile on Home |
+| `web.tsx` | Shows the page in the coding app, beside its sidebar, and adds its tile on Home |
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |
 | `board-page.js` | The page itself. Copied from [OpenHands' task board](../../openhands/apps/task-board), so change it there. `npm run page` copies it again |
 
-To test it: `npm ci --ignore-scripts`, `npm test`, `npm run check`. It needs Node 26.15.1 or newer, `uv`, and Chrome for the page's tests. Set `CHROMIUM_BIN` if Chrome isn't found.
+To test it: `npm ci --ignore-scripts`, `npm test`, `npm run check`. It needs Node 26.15.1 or newer, `uv` and Chrome. Set `CHROMIUM_BIN` if Chrome isn't found.
