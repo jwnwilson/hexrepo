@@ -30,6 +30,8 @@ RUN mkdir -p /opt/pi-plugins/agent-tasks
 COPY --chmod=644 \
   pi_roam/plugin/board.module.css pi_roam/plugin/board.tsx \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
+  pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
+  pi_roam/plugin/forks.ts pi_roam/plugin/history.ts \
   pi_roam/plugin/messages.ts pi_roam/plugin/pass.ts \
   pi_roam/plugin/plugin.json pi_roam/plugin/plugin.ts \
   pi_roam/plugin/program.ts pi_roam/plugin/rail-plugins.module.css \
@@ -37,6 +39,7 @@ COPY --chmod=644 \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
   pi_roam/plugin/styles.ts pi_roam/plugin/web.tsx \
+  pi_roam/plugin/worker.ts \
   /opt/pi-plugins/agent-tasks/
 # The board's page, which OpenHands shares too
 COPY --chmod=644 openhands/apps/task-board/extension.js \

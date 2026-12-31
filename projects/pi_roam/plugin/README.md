@@ -1,6 +1,6 @@
 # Agent tasks
 
-Runs tasks from a Notion board as Pi Roam sessions, and shows that board as a page. It's part of the Pi Roam image: see [the project's README](../README.md#start-tasks-from-notion).
+Runs tasks from a Notion board as Pi Roam sessions, and shows that board as a page. It also lets people fork a session. It's part of the Pi Roam image: see [the project's README](../README.md#start-tasks-from-notion).
 
 Every 30 seconds it starts the task rules, a Python program that OpenHands also uses, and answers their questions about sessions. The page asks the same program, one request at a time. **The plugin decides nothing about a task.** Statuses, columns, limits, messages, and everything about Notion and GitHub, belong in [`harness_helper`](../../openhands/src/harness_helper). How the board looks belongs in [`apps/task-board`](../../openhands/apps/task-board).
 
@@ -15,6 +15,9 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `commands.ts` | Asks the rules one thing for the page |
 | `web.tsx` | Shows the page in the coding app, beside its sidebar, and adds its tile on Home |
 | `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |
+| `fork.tsx`, `fork.module.css` | Show **Fork from here** under each answer, and the line in a fork that leads back |
+| `forks.ts` | Makes the fork: checks who asks, has Pi Roam make a session like the original as that person, and has the history copied |
+| `history.ts`, `worker.ts` | Read and write a session's history, inside that session's own process |
 | `styles.ts` | Adds styles in a way that Pi Roam allows |
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |
 | `board-page.js` | The page itself. Copied from [OpenHands' task board](../../openhands/apps/task-board), so change it there. `npm run page` copies it again |

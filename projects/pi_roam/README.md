@@ -125,6 +125,23 @@ Keep the first sentence as it is: the review uses it to leave out its own sessio
 
 Choose a Claude model for that session. A ChatGPT sign-in can expire, and then the review fails until you sign in again.
 
+## Fork a session
+
+Press **Fork from here** under any finished answer to try something else from that point. It opens a new session, "<name> (fork)", with the chat up to that answer. Both then go on separately.
+
+- **Who can fork:** anyone who can read the session and may start sessions in its project. Pi Roam's own rules decide both. The fork is theirs, and its messages use the project's providers, as in any session they start. Others don't see the button.
+- **It works with every provider,** because Pi Roam keeps the whole chat itself. You can also pick another model in the fork.
+- **The project, model and folder** are those of the original.
+- **A fork starts private,** because people you shut out of the original could otherwise read its chat in the fork. Share it if others need it.
+- **Files are shared, not copied.** Forking doesn't undo changes to files. The fork's agent is told to make its own git worktree before it changes any, but check when both are working.
+- **Not copied:** helper agents, schedules, waiting messages, and values that the agent's scripts stored.
+- **A fork of a Notion task isn't part of the task.** It doesn't write to Notion or count towards the daily limit.
+- **Still tied to the original:** uploaded files, and pages or documents made in it. A question that was open when you forked belongs to the original too, so answer it there.
+- **If Pi Roam restarts while it forks,** a "(fork)" session without the "Forked here" line can stay behind. Archive it and fork again.
+- **Cost:** forking is free, and the fork's own cost starts at zero. Its first message sends the whole chat again.
+
+Our plugin adds this. Remove it once Pi Roam can fork sessions by itself. After you raise Pi Roam's version, fork a session and ask the agent what was said before.
+
 ## Commands
 
 | Command | What it does |

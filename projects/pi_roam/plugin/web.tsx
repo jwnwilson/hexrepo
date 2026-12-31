@@ -1,4 +1,4 @@
-// Puts the task board into Pi Roam's page. The coding app lists it in its sidebar and shows it beside that, because it
+// Puts the task board and the Fork button into Pi Roam's page. The coding app lists it in its sidebar and shows it beside that, because it
 // is a thing with a view. Its tile on Home opens the same place.
 import { defineFacet, idOf, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
@@ -22,6 +22,7 @@ import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
 import { type Address, type Ask, newMemory } from "./board-page.js";
 import { BoardKind, BoardView, TaskBoard } from "./contract.ts";
+import { forks } from "./fork.tsx";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { PLUGINS_SECTION } from "./rail-plugins.tsx";
@@ -59,6 +60,7 @@ export default defineFacet((_host, self) => {
 	});
 	self.contribute(CodingRailSections, [PLUGINS_SECTION]);
 	homePart(self, { slot: "tile", part: tasksPlugin.id("tile"), component: BoardTile });
+	forks(self);
 	self.contribute(Translations, messages.translations);
 });
 

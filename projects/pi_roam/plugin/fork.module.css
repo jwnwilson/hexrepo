@@ -1,0 +1,16 @@
+.status {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8125rem;
+}
+
+.line {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8125rem;
+	text-align: center;
+}
+
+.line a {
+	color: inherit;
+	text-decoration: underline;
+}
