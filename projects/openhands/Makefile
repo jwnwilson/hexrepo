@@ -186,14 +186,24 @@ k3s-notion-check:
 	@kubectl $(IN_HELPER) -- sh /opt/harness-helper/run.sh --check
 
 # Lets the cluster take tasks from Notion. Pauses the Hetzner server first, or
-# both would take the same task.
+# both would take the same task. Looks for the server itself, because a destroy
+# that fails halfway drops the outputs and leaves the server running.
 k3s-notion-resume: k3s-notion-check
-	@outputs=$$($(TF) output -json) || { \
+	@if [ ! -f infra/tf/terraform.tfstate ]; then \
+		[ "$(HETZNER)" = none ] || { \
+			echo "This folder has no record of the Hetzner server (infra/tf/terraform.tfstate), so nothing changed. If you never had one, add HETZNER=none."; exit 1; }; \
+		echo "Found no Hetzner server to pause."; exit 0; \
+	fi; \
+	resources=$$($(TF) state list) || { \
 		echo "Couldn't check for a Hetzner server, so nothing changed."; exit 1; }; \
-	if echo "$$outputs" | grep -q server_ip; then \
-		$(SSH) 'sudo rm -f $(NOTION_SWITCH)' && echo "Paused on the Hetzner server."; \
-	elif [ -f infra/tf/terraform.tfstate ] || [ "$(HETZNER)" = none ]; then echo "Found no Hetzner server to pause."; \
-	else echo "This folder has no record of the Hetzner server (infra/tf/terraform.tfstate), so nothing changed. If you never had one, add HETZNER=none."; exit 1; fi
+	if ! echo "$$resources" | grep -q '^hcloud_server\.host'; then \
+		echo "Found no Hetzner server to pause."; exit 0; \
+	fi; \
+	ip=$$($(TF) output -raw server_ip) && [ -n "$$ip" ] || { \
+		echo "The Hetzner server still exists, but Terraform lost its address, so nothing changed. If make destroy failed, run it again first."; exit 1; }; \
+	$(SSH) 'sudo rm -f $(NOTION_SWITCH)' || { \
+		echo "Couldn't pause the Hetzner server, so the cluster stays as it was."; exit 1; }; \
+	echo "Paused on the Hetzner server."
 	@kubectl $(IN_HELPER) -- touch $(NOTION_SWITCH)
 	@echo "On. The cluster checks Notion every 30 seconds."
 

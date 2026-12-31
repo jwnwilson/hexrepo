@@ -427,20 +427,41 @@ def resume(
     return result.returncode, result.stdout
 
 
+def terraform(resources: str = "", address: str = "") -> str:
+    """Answers like Terraform, which prints nothing for an output it has lost."""
+    return f"""case "$*" in
+  *"state list") printf '{resources}' ;;
+  *"output -raw server_ip") printf '{address}' ;;
+esac"""
+
+
+SERVER = r"hcloud_firewall.host\nhcloud_server.host\n"
+
+
 @pytest.mark.parametrize(
-    ("terraform", "has_state", "pauses_hetzner", "switches_on"),
+    ("answers", "has_state", "ssh", "pauses_hetzner", "switches_on"),
     [
-        ("""echo '{"server_ip": {}}'""", True, True, True),
-        ("echo '{}'", True, False, True),
-        ("echo '{}'", False, False, False),
-        ("exit 1", True, False, False),
+        (terraform(SERVER, "192.0.2.1"), True, "echo ssh:", True, True),
+        (terraform(SERVER, "192.0.2.1"), True, "false", False, False),
+        (terraform(SERVER), True, "echo ssh:", False, False),
+        (terraform(), True, "echo ssh:", False, True),
+        ("exit 1", False, "echo ssh:", False, False),
+        ("exit 1", True, "echo ssh:", False, False),
     ],
-    ids=["exists", "was deleted", "no record here", "cannot tell"],
+    ids=[
+        "exists",
+        "cannot be reached",
+        "was half deleted",
+        "was deleted",
+        "no record here",
+        "cannot tell",
+    ],
 )
 def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
     tmp_path: Path,
-    terraform: str,
+    answers: str,
     has_state: bool,
+    ssh: str,
     pauses_hetzner: bool,
     switches_on: bool,
 ) -> None:
@@ -451,7 +472,8 @@ def test_the_cluster_only_takes_tasks_when_hetzner_does_not(
     code, done = resume(
         tmp_path,
         "k3s-notion-resume",
-        terraform=terraform,
+        f"SSH={ssh}",
+        terraform=answers,
         kubectl='echo "kubectl: $*"',
     )
 
@@ -469,7 +491,7 @@ def test_the_cluster_takes_tasks_when_there_was_never_a_hetzner_server(
         tmp_path,
         "k3s-notion-resume",
         "HETZNER=none",
-        terraform="echo '{}'",
+        terraform="exit 1",
         kubectl='echo "kubectl: $*"',
     )
 
