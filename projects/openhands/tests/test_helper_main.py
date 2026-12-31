@@ -159,6 +159,7 @@ def test_each_secret_only_goes_to_its_own_service(
                 "Name": {"type": "title", "title": [{"plain_text": "Footer"}]},
                 "Status": {"type": "status", "status": {"name": "To Do"}},
                 "Conversation": {"type": "url", "url": None},
+                "Pull request": {"type": "url", "url": None},
             },
         }
         answers: dict[str, Any] = {

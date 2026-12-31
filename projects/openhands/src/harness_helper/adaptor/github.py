@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 
 from harness_helper.adaptor.http import call
-from harness_helper.domain.errors import ServiceError
+from harness_helper.domain.errors import NotFound, ServiceError
 from harness_helper.domain.models import Checks, PullRequest
 
 API_URL = "https://api.github.com"
@@ -27,6 +27,20 @@ PASSED = frozenset({"success", "neutral", "skipped"})
 
 def _is_by_approver(review: Any) -> bool:
     return (review["user"] or {}).get("login") == APPROVER_LOGIN  # None once deleted
+
+
+def _pull_request(pull: Any) -> PullRequest:
+    base = pull["base"]
+    return PullRequest(
+        number=pull["number"],
+        url=pull["html_url"],
+        head=pull["head"]["sha"],
+        is_draft=pull["draft"],
+        is_merged=pull["merged_at"] is not None,
+        is_open=pull["state"] == "open",
+        is_for_main=base["ref"] == base["repo"]["default_branch"],
+        branch=pull["head"]["ref"],
+    )
 
 
 class GitHubPullRequests:
@@ -76,19 +90,17 @@ class GitHubPullRequests:
         owner = self._full_name.split("/")[0]
         params = {"head": f"{owner}:{branch}", "state": "all"}
         found = self._call("GET", f"{self._path}/pulls", params=params)
-        if not found:
+        return _pull_request(found[0]) if found else None
+
+    def at(self, number: int) -> PullRequest | None:
+        """The one with this number, unless it comes from a fork."""
+        try:
+            pull = self._call("GET", f"{self._path}/pulls/{number}")
+        except NotFound:
             return None
-        pull = found[0]
-        base = pull["base"]
-        return PullRequest(
-            number=pull["number"],
-            url=pull["html_url"],
-            head=pull["head"]["sha"],
-            is_draft=pull["draft"],
-            is_merged=pull["merged_at"] is not None,
-            is_open=pull["state"] == "open",
-            is_for_main=base["ref"] == base["repo"]["default_branch"],
-        )
+        home = pull["head"]["repo"] or {}  # None once a fork is deleted
+        is_ours = home.get("full_name") == self._full_name
+        return _pull_request(pull) if is_ours else None
 
     def is_approved(self, pull: PullRequest) -> bool:
         """Whether the owner's last word was to approve exactly this commit."""

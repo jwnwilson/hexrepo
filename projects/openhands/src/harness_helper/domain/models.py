@@ -33,6 +33,7 @@ class Task:
     edited_at: datetime
     conversation_id: str | None
     task_id: str = ""  # Such as HEX-7, if the board has a column for it
+    pull_request: str | None = None  # The link, which may be to anything
 
     @property
     def name(self) -> str:
@@ -125,6 +126,7 @@ class PullRequest:
     is_merged: bool
     is_open: bool
     is_for_main: bool
+    branch: str
 
 
 class Checks(Enum):

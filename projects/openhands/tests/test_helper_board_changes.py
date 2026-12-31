@@ -126,6 +126,58 @@ def test_a_page_outside_the_view_cannot_be_archived() -> None:
     assert notion.writes == []
 
 
+PULL = "https://github.com/o/r/pull/85"
+
+
+def link_of(notion: FakeNotion, page_id: str) -> str | None:
+    link: str | None = notion.pages[page_id]["properties"]["Pull request"]["url"]
+    return link
+
+
+def test_changes_and_removes_the_pull_request() -> None:
+    notion = FakeNotion()
+    page_id = notion.add(1, "Blocked")
+    save: dict[str, Any] = {"do": "save", "id": page_id}
+    version = ask(notion, do="read", id=page_id)["ok"]["version"]
+
+    task = ask(notion, **save, version=version, pullRequest=f" {PULL}/files ")["ok"]
+
+    assert (task["pullRequest"], link_of(notion, page_id)) == (PULL, PULL)
+    assert task["status"] == "Blocked"
+    assert ask(notion, do="read", id=page_id)["ok"]["version"] == task["version"]
+
+    task = ask(notion, **save, version=task["version"], pullRequest="")["ok"]
+
+    assert (task["pullRequest"], link_of(notion, page_id)) == (None, None)
+    assert len(notion.writes) == 2
+
+
+@pytest.mark.parametrize("link", ["85", "https://github.com/o/r/issues/85", 85, "x\n"])
+def test_only_takes_a_link_to_a_pull_request(link: object) -> None:
+    notion = FakeNotion()
+    page_id = notion.add(1, "Blocked", pull=PULL)
+    version = ask(notion, do="read", id=page_id)["ok"]["version"]
+
+    answer = ask(notion, do="save", id=page_id, version=version, pullRequest=link)
+
+    assert answer["error"] == "invalid"
+    assert link_of(notion, page_id) == PULL
+    assert notion.writes == []
+
+
+def test_does_not_overwrite_a_link_the_agent_just_set() -> None:
+    notion = FakeNotion()
+    page_id = notion.add(1, "Blocked")
+    version = ask(notion, do="read", id=page_id)["ok"]["version"]
+    notion.pages[page_id]["properties"]["Pull request"]["url"] = PULL
+
+    answer = ask(notion, do="save", id=page_id, version=version, pullRequest="")
+
+    assert answer["error"] == "changed"
+    assert answer["task"]["pullRequest"] == PULL
+    assert link_of(notion, page_id) == PULL
+
+
 def test_names_the_view_it_shows() -> None:
     assert ask(FakeNotion(), do="list")["ok"]["view"] == {
         "name": "For agents",

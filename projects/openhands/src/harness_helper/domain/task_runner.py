@@ -19,6 +19,7 @@ from harness_helper.domain.models import (
     Task,
     Tool,
 )
+from harness_helper.domain.pulls import find_pull
 from harness_helper.domain.rules import (
     Step,
     branch_name,
@@ -217,7 +218,7 @@ class TaskRunner:
             task.title,
             text,
             self._said(comments),
-            branch_name(task.page_id),
+            self._branch(task),
             self.pull_requests.repository(),
         )
         run = Run(
@@ -232,6 +233,13 @@ class TaskRunner:
         started = state.start(run, Record(seen, digest(task.title, text)))
         self.store.save(started)
         self._launch(started, run)
+
+    def _branch(self, task: Task) -> str:
+        """Without a link, a new task starts even if GitHub is down."""
+        if not task.pull_request:
+            return branch_name(task.page_id)
+        pull = find_pull(self.pull_requests, task.page_id, task.pull_request)
+        return pull.branch if pull and pull.is_open else branch_name(task.page_id)
 
     # The current turn
 
@@ -300,7 +308,8 @@ class TaskRunner:
         return status == "running" and self._was_sent(run)
 
     def _deliver(self, run: Run) -> None:
-        pull = self.pull_requests.latest(branch_name(run.page_id))
+        link = self.board.task(run.page_id).pull_request
+        pull = find_pull(self.pull_requests, run.page_id, link)
         if pull is None or not pull.is_open or pull.is_draft:
             self._block(run)
             return

@@ -7,7 +7,7 @@ from harness_helper.domain import prompts
 from harness_helper.domain.errors import Refused
 from harness_helper.domain.interfaces import PullRequests, Tasks
 from harness_helper.domain.models import Checks, PullRequest, Status, Task
-from harness_helper.domain.rules import branch_name
+from harness_helper.domain.pulls import find_pull
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ class Merger:
 
     def settle(self, task: Task) -> Status:
         """Moves a task In Review on, if it can. Returns where it is now."""
-        pull = self.pull_requests.latest(branch_name(task.page_id))
+        pull = find_pull(self.pull_requests, task.page_id, task.pull_request)
         if pull is None:
             return Status.IN_REVIEW
         if pull.is_merged:

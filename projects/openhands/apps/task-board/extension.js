@@ -331,20 +331,19 @@ function columnTabs(memory, choose, receive) {
   };
 }
 
-// src/view.js
-var EXPLANATION2 = "The board shows the tasks in this view, and agents on this server only take tasks from it. If another tool also takes tasks, its view must not share any with this one. In Notion, open the view and copy its address.";
-function changeView(root, view, save) {
+// src/link.js
+function askForLink(root, { title, explanation, label, placeholder, action, value }, save) {
   const leave = () => closeDialog(dialog);
-  const link = element("input", { type: "url", value: view?.url ?? "", placeholder: "https://www.notion.so/…?v=…" });
+  const link = element("input", { type: "url", value: value ?? "", placeholder });
   const trouble = element("div");
-  const use = button("Use this view", () => {
+  const use = button(action, () => {
   }, "primary");
   use.type = "submit";
   const form = element(
     "form",
     { noValidate: true },
-    element("p", { textContent: EXPLANATION2 }),
-    labelled("Link to a Notion view", link),
+    element("p", { textContent: explanation }),
+    labelled(label, link),
     trouble,
     element("div", { className: "actions" }, button("Cancel", leave), use)
   );
@@ -356,10 +355,20 @@ function changeView(root, view, save) {
     if ("ok" in answer) leave();
     else trouble.replaceChildren(...drawTrouble(answer));
   });
-  const heading = element("header", {}, element("h2", { textContent: "Change the Notion view" }), iconButton("Close", "close", leave));
-  const dialog = openDialog(root, "Change the Notion view", "small", leave, heading, form);
+  const heading = element("header", {}, element("h2", { textContent: title }), iconButton("Close", "close", leave));
+  const dialog = openDialog(root, title, "small", leave, heading, form);
   link.select();
 }
+
+// src/view.js
+var WORDS = {
+  title: "Change the Notion view",
+  explanation: "The board shows the tasks in this view, and agents on this server only take tasks from it. If another tool also takes tasks, its view must not share any with this one. In Notion, open the view and copy its address.",
+  label: "Link to a Notion view",
+  placeholder: "https://www.notion.so/…?v=…",
+  action: "Use this view"
+};
+var changeView = (root, view, save) => askForLink(root, { ...WORDS, value: view?.url }, save);
 
 // src/board.js
 var UNSAVED = "This task has unsaved changes. Open it and save them first.";
@@ -595,6 +604,49 @@ function isOutdated({ base, title, text }, task) {
   if (!base) return false;
   const isNew = (now, before, mine = before) => now !== before && now !== mine?.trim();
   return isNew(task.title, base.title, title) || isNew(task.text, base.text, text);
+}
+
+// src/facts.js
+var WORDS2 = {
+  explanation: "Approving this task approves this pull request, which is then merged. Agents also continue on it. It must be in the repository they work in. To remove it, clear the link.",
+  label: "Link to a pull request",
+  placeholder: "https://github.com/…/pull/…",
+  action: "Save link"
+};
+function factsOf(root, saveLink) {
+  let link = null;
+  const links = element("div", { className: "links" });
+  const columns = element("dl");
+  const change = button("", () => askForLink(root, { ...WORDS2, title: change.textContent, value: link }, saveLink), "change-link");
+  const drawLinks = drawer(links, linksOf);
+  const drawColumns = drawer(columns, columnsOf);
+  const node = element("aside", { attributes: { "aria-label": "Details" } }, element("div", {}, links, change), columns);
+  return {
+    node,
+    draw(task, isBusy) {
+      link = task.pullRequest;
+      drawLinks(task.pullRequest, task.conversation, task.notionUrl);
+      drawColumns(task.attributes ?? []);
+      change.textContent = link ? "Change pull request" : "Add a pull request";
+      change.disabled = isBusy;
+    }
+  };
+}
+var linksOf = (pullRequest, conversation, notionUrl) => [
+  [pullRequest, "Pull request"],
+  [conversation, "Conversation"],
+  [notionUrl, "Open in Notion"]
+].filter(([href]) => href).map(([href, name]) => newTab(href, name, drawIcon("outside")));
+var columnsOf = (attributes) => attributes.map(
+  ({ name, values }) => element("div", { className: values.length === 0 ? "unset" : "" }, element("dt", { textContent: name }), drawValues(values))
+);
+function drawValues(values) {
+  if (values.length === 0) return element("dd", { className: "quiet", textContent: "Empty" });
+  const drawn = values.map(({ text, link, isTag }) => {
+    if (link) return newTab(link, text);
+    return element("span", { className: isTag ? "tag" : "", textContent: text });
+  });
+  return element("dd", {}, ...drawn);
 }
 
 // node_modules/marked/lib/marked.esm.js
@@ -3331,6 +3383,12 @@ function openTask(root, id, memory, { ask: ask2, address: address2, navigate }, 
     if ("ok" in answer) board.refresh();
     return answer;
   };
+  const saveLink = async (version, pullRequest) => {
+    const answer = await send({ do: "save", version, pullRequest }, (draft) => draft);
+    kept.refusal = null;
+    kept.redraw();
+    return answer;
+  };
   const archive = async (task, isArchived) => {
     const answer = await run({ do: "archive", isArchived });
     if ("ok" in answer && isArchived) {
@@ -3342,7 +3400,7 @@ function openTask(root, id, memory, { ask: ask2, address: address2, navigate }, 
     const refreshBoard = "ok" in answer ? board.restored(id) : board.refresh();
     await Promise.all([fresh.refresh(), refreshBoard]);
   };
-  const page = drawWindow({ root, kept, memory, setDraft, send, archive, leave });
+  const page = drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, leave });
   const fresh = keepFresh(
     () => ask2({ do: "read", id }),
     page.draw,
@@ -3363,7 +3421,7 @@ function openTask(root, id, memory, { ask: ask2, address: address2, navigate }, 
     };
   };
 }
-function drawWindow({ root, kept, memory, setDraft, send, archive, leave }) {
+function drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, leave }) {
   let task = null;
   const status = statusMenu((name) => send({ do: "save", version: task.version, status: name }, (draft) => draft));
   const trouble = element("div");
@@ -3371,10 +3429,9 @@ function drawWindow({ root, kept, memory, setDraft, send, archive, leave }) {
   const waiting = element("p", { className: "waiting" });
   const tools = { kept, setDraft, send };
   const [words, messages, reply] = [wordsOf(tools), messagesOf(), replyOf(tools)];
-  const facts = element("aside", { attributes: { "aria-label": "Details" } });
-  const drawFacts = drawer(facts, factsOf);
+  const facts = factsOf(root, (link) => saveLink(task.version, link));
   const main = element("div", { className: "main" }, ...words.nodes, ...messages.nodes);
-  const body = element("div", { className: "body" }, element("div", { className: "heading-row" }, ...words.heading), facts, main);
+  const body = element("div", { className: "body" }, element("div", { className: "heading-row" }, ...words.heading), facts.node, main);
   const foot = element("footer", {}, words.bar, reply.bar);
   const size = iconButton("", "expand", () => {
     memory.isWide = !memory.isWide;
@@ -3414,30 +3471,9 @@ function drawWindow({ root, kept, memory, setDraft, send, archive, leave }) {
     rename(put, task.archiveHint || "Archive");
     status.draw(task, kept.isBusy || isUnsaved || task.isArchived);
     for (const part of [words, messages, reply]) part.draw(task);
-    drawFacts(task.attributes ?? [], task.pullRequest, task.conversation, task.notionUrl);
+    facts.draw(task, kept.isBusy);
   };
   return { draw: draw2, stop: status.stop };
-}
-function factsOf(attributes, pullRequest, conversation, notionUrl) {
-  const links = [
-    [pullRequest, "Pull request"],
-    [conversation, "Conversation"],
-    [notionUrl, "Open in Notion"]
-  ].filter(([href]) => href);
-  return [
-    ...links.length > 0 ? [element("div", { className: "links" }, ...links.map(([href, name]) => newTab(href, name, drawIcon("outside"))))] : [],
-    element("dl", {}, ...attributes.map(
-      ({ name, values }) => element("div", { className: values.length === 0 ? "unset" : "" }, element("dt", { textContent: name }), drawValues(values))
-    ))
-  ];
-}
-function drawValues(values) {
-  if (values.length === 0) return element("dd", { className: "quiet", textContent: "Empty" });
-  const drawn = values.map(({ text, link, isTag }) => {
-    if (link) return newTab(link, text);
-    return element("span", { className: isTag ? "tag" : "", textContent: text });
-  });
-  return element("dd", {}, ...drawn);
 }
 
 // src/page.js
@@ -3613,6 +3649,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board .message.mine { margin-left: 2.5rem; border-radius: 12px 4px 12px 12px; background: var(--hover); }
 .task-board .message .by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
 .task-board aside { display: grid; align-content: start; gap: 1.25rem; padding: 0 1.5rem 1.5rem; }
+.task-board aside .change-link { min-height: 2rem; margin-top: 0.75rem; padding-block: 0.125rem; }
 .task-board aside .links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 .task-board aside dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 0.5rem 1rem; }
 .task-board aside dl > div { display: contents; }

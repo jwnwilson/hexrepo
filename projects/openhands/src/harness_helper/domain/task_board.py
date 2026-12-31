@@ -29,6 +29,7 @@ from harness_helper.domain.models import (
     Page,
     Status,
 )
+from harness_helper.domain.pulls import clean_link
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
 from harness_helper.domain.view import view_id_in
 
@@ -71,6 +72,9 @@ NOT_A_VIEW = (
 )
 NOT_OUR_VIEW = (
     "This view can't be used. It must list tasks from the same Notion database."
+)
+NOT_A_PULL_REQUEST = (
+    "This isn't a link to a pull request. Open it on GitHub and copy its address."
 )
 PAUSED = "This server is paused. It won't start any tasks."
 LIMIT_REACHED = (
@@ -115,7 +119,8 @@ class Opened:
 
     @property
     def version(self) -> str:
-        content = json.dumps([self.page.title, self.page.status, self.text])
+        page = self.page
+        content = json.dumps([page.title, page.status, page.pull_request, self.text])
         return hashlib.sha256(content.encode()).hexdigest()
 
 
@@ -219,6 +224,15 @@ def _new_status(request: dict[str, Any], name: str) -> Status:
         if request.get(name) == status:
             return status
     raise Invalid("Only the service sets this status.")
+
+
+def _new_link(request: dict[str, Any]) -> str | None:
+    """An empty one removes it."""
+    typed = _optional(request, "pullRequest", 0, MAX_LINK)
+    link = clean_link(typed) if typed else typed
+    if typed and link is None:
+        raise Invalid(NOT_A_PULL_REQUEST)
+    return link
 
 
 # The requests
@@ -393,6 +407,7 @@ def _save(board: Pages, request: dict[str, Any]) -> Json:
     text = _optional(request, "text", 0, MAX_PAGE_TEXT)
     is_moving = request.get("status") is not None
     status = _new_status(request, "status") if is_moving else None
+    link = _new_link(request)
     old = _open(board, page_id)
     if old.version != version:
         raise Changed(_show(board, old))
@@ -403,10 +418,13 @@ def _save(board: Pages, request: dict[str, Any]) -> Json:
     # never starts an agent on the old text
     if text is not None and text != old.text:
         new = _replace_text(board, old, text)
-    board.edit(page_id, title=title, status=status)
+    board.edit(page_id, title=title, status=status, pull_request=link)
     # Not from the view again, because the task may just have left it
     page = replace(
-        old.page, title=title or old.page.title, status=status or old.page.status
+        old.page,
+        title=title or old.page.title,
+        status=status or old.page.status,
+        pull_request=old.page.pull_request if link is None else link or None,
     )
     return _show(board, replace(new, page=page))
 

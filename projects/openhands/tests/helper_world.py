@@ -32,6 +32,11 @@ PULL = PullRequest(
     is_merged=False,
     is_open=True,
     is_for_main=True,
+    branch="agent/notion-p1",
+)
+# Made before the task, on a branch of its own
+OTHER = replace(
+    PULL, number=85, url=LINK[:-1] + "85", head="sha-85", branch="feat/webgl"
 )
 
 
@@ -55,7 +60,8 @@ class World:
     comments_on: set[str] = field(default_factory=lambda: {"p1"})
     comment_list: list[Comment] = field(default_factory=list)
     links: dict[str, str] = field(default_factory=dict)
-    pull: PullRequest | None = None
+    pull: PullRequest | None = None  # On the task's own branch
+    other: PullRequest | None = None
     approved: bool = False
     check_result: Checks = Checks.PASSED
     merged: list[str] = field(default_factory=list)
@@ -130,6 +136,9 @@ class World:
             )
         if pull_request:
             self.links[page_id] = pull_request
+            self.tasks_by_id[page_id] = replace(
+                self.tasks_by_id[page_id], pull_request=pull_request
+            )
         self._after("update")
 
     def comment(self, page_id: str, text: str) -> None:
@@ -196,6 +205,11 @@ class World:
         self._before("latest")
         return self.pull
 
+    def at(self, number: int) -> PullRequest | None:
+        self._before("at")
+        found = (pull for pull in (self.pull, self.other) if pull)
+        return next((pull for pull in found if pull.number == number), None)
+
     def is_approved(self, pull: PullRequest) -> bool:
         return self.approved
 
@@ -206,7 +220,11 @@ class World:
         self._before("merge")
         assert not pull.is_merged
         self.merged.append(pull.head)
-        self.pull = replace(pull, is_merged=True, is_open=False)
+        merged = replace(pull, is_merged=True, is_open=False)
+        if pull == self.other:
+            self.other = merged
+        else:
+            self.pull = merged
         self._after("merge")
 
     def _receive(self, conversation_id: str, text: str, runs: bool = True) -> None:

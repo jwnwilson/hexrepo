@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 from fake_notion import FakeNotion
-from helper_world import LINK, PULL
+from helper_world import LINK, OTHER, PULL
 
 from harness_helper.domain import approvals
 from harness_helper.domain.approvals import Approvals
@@ -18,11 +18,16 @@ class FakeGitHub:
 
     def __init__(self) -> None:
         self.pull: PullRequest | None = PULL
+        self.other: PullRequest | None = None
         self.approved: list[str] = []
         self.error: Exception | None = None
 
     def latest(self, branch: str) -> PullRequest | None:
         return self.pull
+
+    def at(self, number: int) -> PullRequest | None:
+        found = (pull for pull in (self.pull, self.other) if pull)
+        return next((pull for pull in found if pull.number == number), None)
 
     def repository(self) -> str:
         return "me/hexrepo"
@@ -67,6 +72,9 @@ class World:
         Approvals(
             self.notion.board(), self.pulls, approver, "ana", self.store
         ).run_pass()
+
+    def link(self, link: str | None) -> None:
+        self.notion.pages[self.page]["properties"]["Pull request"]["url"] = link
 
     def forget(self) -> None:
         self.store = MemoryLooks()
@@ -175,7 +183,7 @@ def test_code_pushed_since_the_review_began_needs_another_look(
 
 def test_a_change_that_was_undone_needs_another_look_too(seen: World) -> None:
     for link in ("https://github.com/me/hexrepo/pull/1", LINK):
-        seen.notion.pages[seen.page]["properties"]["Pull request"]["url"] = link
+        seen.link(link)
         seen.look()
     seen.notion.say(seen.page, "approve", by="ana")
 
@@ -190,7 +198,7 @@ def test_only_approves_the_pull_request_that_the_task_links_to(
     seen: World, link: str | None
 ) -> None:
     """An agent can change the link, and show the owner a harmless one."""
-    seen.notion.pages[seen.page]["properties"]["Pull request"]["url"] = link
+    seen.link(link)
     seen.notion.say(seen.page, "approve", by="ana")
 
     seen.look()
@@ -198,6 +206,41 @@ def test_only_approves_the_pull_request_that_the_task_links_to(
 
     assert seen.pulls.approved == []
     assert seen.answers == [approvals.WRONG_LINK]
+
+
+@pytest.mark.parametrize("own", [None, PULL], ids=["no other", "one of its own"])
+def test_approves_the_pull_request_that_the_owner_linked(
+    own: PullRequest | None,
+) -> None:
+    """The task was to finish one that already existed, on another branch."""
+    world = World()
+    world.pulls.pull, world.pulls.other = own, OTHER
+    world.link(f"{OTHER.url}/files")
+    world.look()
+    world.notion.say(world.page, "approve", by="ana")
+
+    world.look()
+
+    assert world.pulls.approved == [OTHER.head]
+    assert world.answers == [approvals.approved(OTHER)]
+
+
+def test_another_link_needs_another_look(seen: World) -> None:
+    """An agent may be able to change it on a task board, so nobody can approve a
+    pull request they weren't shown."""
+    seen.pulls.other = OTHER
+    seen.link(OTHER.url)
+    seen.notion.say(seen.page, "approve", by="ana")
+
+    seen.look()
+
+    assert seen.pulls.approved == []
+    assert seen.answers == [approvals.LOOK_AGAIN]
+
+    seen.notion.say(seen.page, "approve", by="ana")
+    seen.look()
+
+    assert seen.pulls.approved == [OTHER.head]
 
 
 def test_an_old_approval_does_not_cover_a_later_push(seen: World) -> None:

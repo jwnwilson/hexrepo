@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from harness_helper.domain.errors import Refused, ServiceError
 from harness_helper.domain.interfaces import Approver, LookStore, PullRequests, Reviews
 from harness_helper.domain.models import Comment, Look, Page, PullRequest, Version
-from harness_helper.domain.rules import branch_name, is_approval
+from harness_helper.domain.pulls import find_pull, is_link_to
+from harness_helper.domain.rules import is_approval
 
 NAME = "Approvals"
 REVIEW = "The owner approved this commit with a comment on the task in Notion."
@@ -23,7 +24,8 @@ NOT_HERE = (
 )
 NOT_READY = (
     "There is nothing to approve: the task has no open pull request into main that is "
-    "ready for review."
+    "ready for review. If the work is in another one, correct the task's Pull request "
+    "link, then comment approve again."
 )
 LOOK_AGAIN = (
     "Not approved yet. The code or the link changed since this task went to In Review, "
@@ -31,8 +33,9 @@ LOOK_AGAIN = (
     "comment approve again."
 )
 WRONG_LINK = (
-    "Not approved. The task doesn't link to the pull request from this task's own "
-    f"branch, so you may have looked at another one. {ON_GITHUB}"
+    "Not approved. The task doesn't link to an open pull request that the agents can "
+    "use, so you may have looked at another one. Correct the task's Pull request "
+    "link, then comment approve again."
 )
 REFUSED = f"GitHub refused the approval. {ON_GITHUB}"
 
@@ -79,7 +82,7 @@ class Approvals:
     def _look(self, page: Page, known: Look | None) -> Look | None:
         try:
             # In this order. A push after this line makes GitHub ignore the approval
-            pull = self.pull_requests.latest(branch_name(page.page_id))
+            pull = find_pull(self.pull_requests, page.page_id, page.pull_request)
             comments = self.board.comments(page.page_id)
             version = _version(page, pull)
             is_same = known is not None and known.version == version
@@ -112,7 +115,7 @@ class Approvals:
             return NOT_READY
         if self.pull_requests.is_approved(pull):
             return None
-        if page.pull_request != pull.url:
+        if not is_link_to(page.pull_request, pull):
             return WRONG_LINK
         return _approve(self.approver, pull) if is_same else LOOK_AGAIN
 
