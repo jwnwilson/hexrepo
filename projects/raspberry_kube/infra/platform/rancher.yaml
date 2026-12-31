@@ -1,0 +1,13 @@
+hostname: rancher.jwnwilson.co.uk
+replicas: 1
+ingress:
+  ingressClassName: nginx
+  # "secret" means that something else makes the certificate: here, cert-manager
+  tls:
+    source: secret
+  extraAnnotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    # kubectl goes through Rancher, and some of its connections stay open
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
