@@ -292,7 +292,8 @@ def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
 
 def test_dns_leaves_openhands_records_alone() -> None:
     """Its Terraform is linked from OpenHands, whose sandboxes have records too."""
-    code = "".join(path.read_text() for path in (PROJECT / "infra/tf").glob("*.tf"))
+    files = sorted((PROJECT / "infra/tf").glob("*.tf"))
+    code = "".join(path.read_text() for path in files)
 
     assert re.findall(r'^resource "(\S+)" "(\S+)"', code, re.MULTILINE) == [
         ("aws_route53_record", "ui"),
