@@ -14,7 +14,19 @@ Do the five steps in order. Fix what you find without asking, unless the fix cha
 1. Read the `hexrepo-architecture` skill to see where the code goes, and decide the layer of each part before you write it. For `openhands`, `pi_roam` or the cluster, read their skill too.
 2. Branch from an updated `origin/main`. Use a separate worktree if other work is in the checkout.
 3. Write a failing test, then the code. Run the project's tests and lint.
-4. Commit only when both pass. Push, then `gh pr create --draft`.
+4. Commit only when both pass. Push, then `gh pr create --draft`, with the link to this conversation in the description.
+
+**Find the link to this conversation** for where you are running. The owner opens it to see what was asked and decided:
+
+| You are in | Link |
+|---|---|
+| OpenHands | `node .agents/skills/code-workflow/scripts/conversation.mjs` prints it |
+| Pi Roam | `https://roam.jwnwilson.co.uk/at/w/<session>?app=pi.coding.app`. Your instructions say "You are in session `<session>`" |
+| Claude Code's desktop app | The `link` that the `get_session` tool of `ccd_session_mgmt` gives for `self`. Put it in backticks, because GitHub removes `claude://` links: the owner pastes it into a browser |
+| Claude Code on the web | The `https://claude.ai/code/...` address of this session |
+| Claude Code in a terminal | No link exists. Give `claude --resume <$CLAUDE_CODE_SESSION_ID>`, and say it works only on that computer |
+
+These open only for the owner, so they are safe in a public repo. Never make a conversation public or paste its text to get a link. If you can't find it, write what you tried, and never guess an address.
 
 If the owner said not to push, do steps 2 to 4 and stop there.
 
@@ -81,7 +93,7 @@ Passing tests don't count as running it. Start the app and use the change the wa
 | `monitor` | A Lambda with no server. Call its handler with a sample event |
 | `openhands`, `pi_roam` | See the `openhands` skill. Don't deploy to test |
 
-If an app's port is taken, use another one. The Compose files fix the database's port and container name, so if those are taken, use a temporary copy of the file with both changed, and point `DB_URL` at it. Don't stop what is using them. Before you migrate, wait for Postgres: `docker compose -p mytask exec -T db timeout 60 sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'`. If it fails, read `docker compose -p mytask logs db`. When you finish, stop what you started, unless a sandbox uses it: `docker compose -p mytask down -v`.
+If an app's port is taken, use another one. The Compose files fix the database's port and container name, so if those are taken, use a temporary copy of the file with both changed, and point `DB_URL` at it. Don't stop what is using them. Before you migrate, wait for Postgres: `docker compose -p mytask exec -T db timeout 60 sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'`. If it fails, read `docker compose -p mytask logs db`. When you finish, stop what you started, except what the owner will use to [try the change](#start-a-sandbox): `docker compose -p mytask down -v`.
 
 ### If anything on screen changed
 
@@ -120,7 +132,14 @@ No screen? Save the real request and response, or the command and its output, be
 
 ### Start a sandbox
 
-The owner tries the change here before merging, so do this for every change to an app that runs in a browser or answers requests. The address needs the owner's login, and only works from OpenHands on the home cluster, where `SANDBOX_URLS` is set.
+The owner tries the change here before merging. **Every change to something that runs in a browser or answers requests gets an address to try**, including pages inside OpenHands and Pi Roam, such as the task board. Which address depends on where you are:
+
+- **`SANDBOX_URLS` is set** (OpenHands on the home cluster): start a sandbox as below. Its address needs the owner's login.
+- **It isn't set:** there is no hosting. Leave the app running, and give its `http://localhost:<port>` address, which computer it works on, and the commands that start it again from the branch. In Pi Roam the owner can't reach that address, so give only the commands.
+
+**If the app needs Notion, a login or another live service, give it made-up data instead of skipping the sandbox.** What you ran for the pictures is what the owner can try: serve that page and its made-up answers from one small server, and pass its port as `--api`. Never use real data or keys for it.
+
+Only a change with nothing to open has no address: documentation, CI, Terraform, manifests or a command. Give the command that shows it working instead.
 
 Build the frontend so that it calls its own address, then start it. For `aipet_fe`:
 
@@ -136,7 +155,7 @@ node ../../$S/sandbox.mjs start "$(git branch --show-current)" --dir dist --api 
 - Run it again after every push that changes the app. The address stays the same.
 - There are three addresses, and a new sandbox replaces the oldest. When OpenHands restarts, sandboxes start again from the same build, so keep the `dist` folder. Backends and their databases don't come back.
 
-If it fails or says there is no hosting here, write why in the pull request. Never use a public tunnel instead.
+If it fails, put the error in the pull request, and the commands to start the app. Never use a public tunnel instead.
 
 **Test account.** All sandboxes share one, saved outside the repo. After migrating `aipet_be`, add it to the new database, from that project's folder:
 
@@ -170,8 +189,11 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 ## What changed
 <two or three plain sentences: what is different for the user, and why>
 
+## Conversation
+<the link to the conversation that made this, and which tool it opens in. If another conversation continues the work, keep this one and add yours>
+
 ## Try it
-<the sandbox's address, what to click or call there, and the command that shows the test account if the app has its own login> or "No sandbox: <the reason>"
+<the sandbox's address, or the localhost one and the commands that start it. Then what to click or call there, and the command that shows the test account if the app has its own login> or "Nothing to open: <what kind of change it is, and the command that shows it working>"
 
 ## See it
 <demo.gif>
@@ -212,4 +234,5 @@ Then tell the owner it is ready, with the link. **Never merge it yourself**, bec
 | "It's a small change" | Then each step takes a minute |
 | "The app won't start here" | Try the commands above. If it still fails, put the error under **Not checked** |
 | "The GIF already shows it" | The owner wants to try it. Start the sandbox |
+| "It needs Notion, so no sandbox" | The pictures came from a page that ran. Serve that one, with its made-up data |
 | "I'll say the interface is untested" | Only after you tried and can say what stopped you |
