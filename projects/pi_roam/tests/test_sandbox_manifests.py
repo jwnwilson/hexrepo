@@ -113,6 +113,16 @@ def test_containers_share_only_what_they_need(sandbox: Manifest) -> None:
     }
     assert seen["sandbox"] & seen["github"] == {("open-pr", None), ("harness", None)}
     assert not seen["docker"] & seen["github"]
+    # The whole `state` volume would add the SSH server's key
+    assert seen["docker"] == {
+        ("docker", None),
+        ("docker-home", None),
+        ("state", "home"),
+        ("docker-socket", None),
+        ("docker-ids", "passwd"),
+        ("docker-ids", "group"),
+        ("docker-ids", "subid"),
+    }
     # Or Compose, which passes on the paths it is given, would mount empty folders
     for name in ("sandbox", "docker"):
         assert mounts(container(sandbox, name))["/home/pi"] == ("state", "home")
@@ -151,6 +161,21 @@ def test_only_pi_roam_reaches_ssh(manifests: list[Manifest]) -> None:
     ]
 
 
+def test_no_other_policy_opens_a_sandbox(manifests: list[Manifest]) -> None:
+    """What policies allow adds up. One that also has conditions of another kind
+    counts too, because it might match."""
+    pod = find(manifests, "StatefulSet", "sandbox")["spec"]["template"]["metadata"]
+    # Kubernetes adds the second one
+    labels = pod["labels"] | {"statefulset.kubernetes.io/pod-name": "sandbox-0"}
+
+    assert {
+        m["metadata"]["name"]
+        for m in manifests
+        if m["kind"] == "NetworkPolicy"
+        and m["spec"]["podSelector"].get("matchLabels", {}).items() <= labels.items()
+    } == {"deny-by-default", "sandbox"}
+
+
 def test_sandboxes_reach_only_dns_and_the_internet(manifests: list[Manifest]) -> None:
     dns, internet = find(manifests, "NetworkPolicy", "sandbox")["spec"]["egress"]
     roams_dns = find(manifests, "NetworkPolicy", "roam")["spec"]["egress"][0]
@@ -179,7 +204,7 @@ def test_a_cleaned_sandbox_keeps_its_host_key(sandbox: Manifest) -> None:
     )
 
 
-def test_memory_is_limited(sandbox: Manifest) -> None:
+def test_memory_and_disk_are_limited(sandbox: Manifest) -> None:
     limits = {
         c["name"]: c["resources"]["limits"]["memory"] for c in sandbox["containers"]
     }
@@ -187,3 +212,6 @@ def test_memory_is_limited(sandbox: Manifest) -> None:
     assert limits == {"sandbox": "2Gi", "docker": "1536Mi", "github": "512Mi"}
     data, _ = mounts(container(sandbox, "github"))["/data"]
     assert volume(sandbox, data)["emptyDir"] == {"sizeLimit": "4Gi"}
+    # Or one big file there would fill the node's disk, which every pod shares
+    temporary, _ = mounts(container(sandbox, "sandbox"))["/tmp"]
+    assert volume(sandbox, temporary)["emptyDir"] == {"sizeLimit": "10Gi"}

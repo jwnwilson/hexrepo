@@ -166,7 +166,7 @@ spec:
 
       volumes:
         - name: tmp
-          emptyDir: {}
+          emptyDir: {sizeLimit: 10Gi}
         - name: sshd-config
           emptyDir: {}
         # Pi Roam's public key for each sandbox. The owner saves them after the first

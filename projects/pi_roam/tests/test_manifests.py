@@ -37,10 +37,12 @@ def test_only_docker_is_privileged_and_only_in_a_user_namespace(
     manifests: list[Manifest], roam: Manifest
 ) -> None:
     for pod in pod_specs(manifests):
-        privileged = [
+        names = {c["name"] for c in containers(pod)}
+        privileged = {
             c["name"] for c in containers(pod) if c["securityContext"].get("privileged")
-        ]
-        assert privileged in ([], ["docker"])
+        }
+        # Without it, Docker doesn't start
+        assert privileged == names & {"docker"}
         assert not privileged or pod["hostUsers"] is False
     assert container(roam, "docker")
     assert roam["hostUsers"] is False
@@ -55,6 +57,7 @@ def test_every_other_container_is_locked_down(manifests: list[Manifest]) -> None
             assert context["allowPrivilegeEscalation"] is False, item["name"]
             assert context["capabilities"] == {"drop": ["ALL"]}, item["name"]
             assert context["readOnlyRootFilesystem"] is True, item["name"]
+            assert context["seccompProfile"] == {"type": "RuntimeDefault"}, item["name"]
 
 
 def test_nothing_runs_as_root(manifests: list[Manifest]) -> None:
