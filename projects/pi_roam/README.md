@@ -114,12 +114,16 @@ OpenHands has [this review](../openhands/README.md#weekly-skills-review) too, bu
 ```text
 This is the scheduled weekly skills review.
 
-The owner set up this schedule, so it counts as the owner asking for it. Clone https://github.com/jwnwilson/hexrepo into a new temporary folder. Don't use a copy that is already here, because it can be old. In it, read .agents/skills/improve-skills/SKILL.md and follow it, including its rules for a scheduled run. Collect with --days 7 --any-folder.
+The owner set up this schedule, so it counts as the owner asking for it. Clone https://github.com/jwnwilson/hexrepo into a new temporary folder. Don't use a copy that is already here, because it can be old.
+
+Earlier runs in this chat don't count: the skill and the evidence have changed since. First print .agents/skills/improve-skills/SKILL.md from the new clone, in a call of its own, and read it to the end. Then follow it step by step, including its rules for a scheduled run. Collect with --days 7 --any-folder.
 
 Nobody is watching, so don't ask questions. Open one draft pull request at most, and never merge one. Delete the folder when you finish. End with what you found, or that nothing was worth changing.
 ```
 
-Keep the first sentence as it is: the review uses it to leave out its own session.
+Keep the first sentence as it is: the review uses it to leave out its own session. Every run continues the same chat, so without the third paragraph an agent works from the skill it remembers, not the current one.
+
+Choose a Claude model for that session. A ChatGPT sign-in can expire, and then the review fails until you sign in again.
 
 ## Commands
 
