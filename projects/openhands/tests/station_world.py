@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from notion_station.agents import Agent, Tool
-from notion_station.calls import Full, Refused
+from notion_station.calls import Full, NotFound, Refused
 from notion_station.github import Checks, PullRequest
 from notion_station.notion import CLOSED, Status
 from notion_station.rules import Comment, Task
@@ -55,6 +55,7 @@ class World:
     merged: list[str] = field(default_factory=list)
     stopped: list[str] = field(default_factory=list)
     started: list[tuple[str, str]] = field(default_factory=list)
+    names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     fail: dict[str, Exception] = field(default_factory=dict)
     fail_after: dict[str, Exception] = field(default_factory=dict)
@@ -169,6 +170,12 @@ class World:
         self._before("stop")
         self.sessions[conversation_id] = "paused"
         self.stopped.append(conversation_id)
+
+    def rename(self, conversation_id: str, title: str) -> None:
+        self._before("rename")
+        if conversation_id not in self.sessions:
+            raise NotFound("No such session")
+        self.names_given.append((conversation_id, title))
 
     def last_message(self, conversation_id: str) -> str:
         self._before("last_message")

@@ -75,6 +75,9 @@ class PiRoamAgent:
     def stop(self, conversation_id: str) -> None:
         self._ask("stop", conversation_id)
 
+    def rename(self, conversation_id: str, title: str) -> None:
+        self._ask("rename", conversation_id, title=title)
+
     def last_message(self, conversation_id: str) -> str:
         message = self._ask("last_message", conversation_id)
         if isinstance(message, str):

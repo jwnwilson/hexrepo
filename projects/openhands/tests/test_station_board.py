@@ -451,3 +451,15 @@ def test_shows_the_tasks_other_columns() -> None:
             "values": [{"text": "High", "link": None, "isTag": True}],
         },
     ]
+
+
+def test_a_card_shows_the_tasks_id() -> None:
+    notion = FakeNotion()
+    notion.add(1, "Backlog")
+    (card,) = ask(notion, do="list")["ok"]["columns"][0]["cards"]
+    assert card["taskId"] == ""  # Without the column, or for an old task
+
+    number = {"type": "unique_id", "unique_id": {"prefix": "HEX", "number": 7}}
+    notion.add(2, "To Do", Number=number)
+    (card,) = ask(notion, do="list")["ok"]["columns"][1]["cards"]
+    assert card["taskId"] == "HEX-7"

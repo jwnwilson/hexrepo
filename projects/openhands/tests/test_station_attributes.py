@@ -93,6 +93,15 @@ def test_leaves_out_what_the_page_shows_elsewhere() -> None:
     assert [each.name for each in attributes(columns)] == ["Area", "Zone"]
 
 
+def test_shows_the_tasks_id_before_the_rest() -> None:
+    columns = {
+        "Area": {"type": "select", "select": option("Web")},
+        "Task ID": {"type": "unique_id", "unique_id": {"prefix": "HEX", "number": 7}},
+    }
+
+    assert [each.name for each in attributes(columns)] == ["Task ID", "Area"]
+
+
 def test_a_card_shows_choices_but_not_the_agent() -> None:
     columns = {
         "Agent": {"type": "select", "select": option("OpenHands")},

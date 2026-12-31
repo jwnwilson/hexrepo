@@ -257,6 +257,7 @@ def _others(pages: tuple[Page, ...], known: set[Status]) -> tuple[Page, ...]:
 def _card(page: Page, now: datetime) -> Json:
     return {
         "id": page.page_id,
+        "taskId": page.task_id,
         "title": page.title or "(no title)",
         "status": page.status,
         "note": _note(page, now),

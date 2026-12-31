@@ -18,8 +18,10 @@ from notion_station.attributes import (
     STATUS,
     Attribute,
     attributes,
+    id_columns,
     tag_columns,
     tags,
+    task_id,
 )
 from notion_station.calls import BadRequest, NotFound, ServiceError, call
 from notion_station.markdown import plain, safe_link, to_markdown
@@ -79,6 +81,7 @@ class Page:
     is_archived: bool | None  # None if the board has no column for it
     tags: tuple[str, ...]
     attributes: tuple[Attribute, ...]
+    task_id: str
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,7 @@ def _page(page: Any) -> Page:
         is_archived=columns[ARCHIVED]["checkbox"] if _has_archive(columns) else None,
         tags=tags(columns),
         attributes=attributes(columns),
+        task_id=task_id(columns),
     )
 
 
@@ -162,6 +166,7 @@ def _task(page: Any) -> Task:
         status=_status(columns),
         edited_at=datetime.fromisoformat(page["last_edited_time"]),
         conversation_id=_conversation_id(columns[CONVERSATION]["url"]),
+        task_id=task_id(columns),
     )
 
 
@@ -173,7 +178,7 @@ def _asked(columns: Any) -> tuple[str, ...]:
     """The columns that a card needs."""
     archived = (ARCHIVED,) if _has_archive(columns) else ()
     fixed = (STATUS, PULL_REQUEST, CONVERSATION)
-    return (*fixed, *archived, *tag_columns(columns))
+    return (*fixed, *archived, *id_columns(columns), *tag_columns(columns))
 
 
 class Board:
@@ -237,8 +242,10 @@ class Board:
 
     def _open_pages(self) -> Iterator[Any]:
         rules = [_status_rule("does_not_equal", status) for status in CLOSED]
-        rules += _archive_rules(self._columns(), is_archived=False)
-        return self._query({"and": rules}, "created_time", STATUS, CONVERSATION)
+        columns = self._columns()
+        rules += _archive_rules(columns, is_archived=False)
+        asked = (STATUS, CONVERSATION, *id_columns(columns))
+        return self._query({"and": rules}, "created_time", *asked)
 
     def tasks(self) -> tuple[Task, ...]:
         """Open tasks in the view, oldest first, without the archived ones. A view

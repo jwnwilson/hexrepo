@@ -482,6 +482,7 @@ function drawCard(card, { unsaved, address: address2, navigate, drag, archive })
   const isUnsaved = unsaved.includes(card.id);
   const properties = { className: "card", draggable: true, dataset: { card: card.id } };
   const details = [
+    ...card.taskId ? [element("span", { className: "task-id", textContent: card.taskId })] : [],
     ...card.note ? [element("span", { className: "note", textContent: card.note })] : [],
     ...isUnsaved ? [element("span", { className: "note", textContent: "Unsaved changes" })] : [],
     ...(card.tags ?? []).map((tag) => element("span", { className: "tag", textContent: tag }))
@@ -3473,6 +3474,7 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 .task-board .card:active { cursor: grabbing; }
 .task-board .card .name { font-weight: 500; }
 .task-board .card .details { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.task-board .card .task-id { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-board .card .note { color: var(--muted); font-size: 0.8125rem; }
 .task-board .yours .card { border-color: color-mix(in srgb, var(--yours) 38%, transparent); }
 .task-board .yours .card .note { color: var(--yours); font-weight: 500; }
