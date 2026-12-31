@@ -1,4 +1,5 @@
 import logging
+import subprocess
 from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,31 @@ def test_the_first_message_has_the_task_and_the_rules() -> None:
         assert expected in message
     for rule in ("AGENTS.md", "code-workflow/SKILL.md", "Never merge", "public"):
         assert rule in message
+    assert "each one that matches the task" in message
+
+
+@pytest.mark.parametrize("is_repository_already", [True, False])
+def test_the_message_gets_the_repository_into_the_folder_itself(
+    tmp_path: Path, is_repository_already: bool
+) -> None:
+    """In a folder inside it, Pi Roam doesn't find the repository's skills."""
+    source, folder = tmp_path / "source", tmp_path / "task"
+    folder.mkdir()
+    git = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    subprocess.run([*git, "init", "-q", "-b", "main", source], check=True)
+    (source / "AGENTS.md").write_text("Rules")
+    subprocess.run([*git, "add", "."], cwd=source, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "First"], cwd=source, check=True)
+    if is_repository_already:  # OpenHands may do this before the agent starts
+        subprocess.run([*git, "init", "-q"], cwd=folder, check=True)
+    message = first_message("Footer", "Change it.", (), "agent/notion-1", "me/hexrepo")
+    command = message.split("`")[1].replace(
+        "https://github.com/me/hexrepo", str(source)
+    )
+
+    subprocess.run(["bash", "-c", command], cwd=folder, check=True)
+
+    assert (folder / "AGENTS.md").read_text() == "Rules"
 
 
 def test_check_changes_nothing(world: World, caplog: pytest.LogCaptureFixture) -> None:
