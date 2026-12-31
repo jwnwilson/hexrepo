@@ -121,7 +121,7 @@ No screen? Save the real request and response, or the command and its output, be
 
 ### Start a sandbox
 
-The owner tries the change here before merging, so do this for every change to an app that runs in a browser or answers requests. The address needs the owner's login, and only works from OpenHands on the home cluster, where `SANDBOX_URLS` is set.
+**Only when the task or the owner asks for one.** Otherwise skip this part: the images, or the saved requests and output, are enough. In a sandbox, the owner tries the change before merging. The address needs the owner's login, and only works from OpenHands on the home cluster, where `SANDBOX_URLS` is set.
 
 Build the frontend so that it calls its own address, then start it. For `aipet_fe`:
 
@@ -180,7 +180,7 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 <two or three plain sentences: what is different for the user, and why>
 
 ## Try it
-<the sandbox's address, what to click or call there, and the command that shows the test account if the app has its own login> or "No sandbox: <the reason>"
+<the sandbox's address, what to click or call there, and the command that shows the test account if the app has its own login> or "No sandbox: not asked for", or why it couldn't be started
 
 ## See it
 <demo.gif>
@@ -220,5 +220,5 @@ Then tell the owner it is ready, with the link. **Never merge it yourself**, bec
 | "Extra tests do no harm" | The owner reads each one. Merge or delete them |
 | "It's a small change" | Then each step takes a minute |
 | "The app won't start here" | Try the commands above. If it still fails, put the error under **Not checked** |
-| "The GIF already shows it" | The owner wants to try it. Start the sandbox |
+| "The GIF already shows it" | Not if the task or the owner asked for a sandbox. Start it |
 | "I'll say the interface is untested" | Only after you tried and can say what stopped you |

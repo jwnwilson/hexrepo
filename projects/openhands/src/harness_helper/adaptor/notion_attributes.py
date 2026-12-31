@@ -14,6 +14,7 @@ CONVERSATION = "Conversation"
 ARCHIVED = "Archived"
 AGENT = "Agent"
 PROJECT = "Project"  # Optional
+SANDBOX = "Sandbox"  # Optional
 # What the page of a task shows in a place of its own
 SHOWN_ELSEWHERE = (STATUS, PULL_REQUEST, CONVERSATION, ARCHIVED)
 ID = "unique_id"  # Notion numbers the tasks itself, and allows one such column
@@ -138,6 +139,14 @@ def project(columns: Mapping[str, Any]) -> str:
         for each in _values(columns[name]) or ()
     ]
     return tidy(found[0]) if found else ""
+
+
+def sandbox_columns(columns: Mapping[str, Any]) -> tuple[str, ...]:
+    return (SANDBOX,) if columns.get(SANDBOX, {}).get("type") == "checkbox" else ()
+
+
+def needs_sandbox(columns: Mapping[str, Any]) -> bool:
+    return any(columns[name]["checkbox"] for name in sandbox_columns(columns))
 
 
 def attributes(columns: Mapping[str, Any]) -> tuple[Attribute, ...]:

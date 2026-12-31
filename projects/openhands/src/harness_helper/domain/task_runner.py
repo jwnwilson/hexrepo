@@ -231,6 +231,7 @@ class TaskRunner:
             self._branch(task),
             self.pull_requests.repository(),
             "" if self.tool.default_project is None else task.project,
+            needs_sandbox=task.needs_sandbox,
         )
         run = Run(
             task.page_id,
