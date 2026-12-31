@@ -5,7 +5,7 @@ import { element } from "./dom.js";
 import { openTask } from "./task.js";
 
 /** What the page keeps while the owner moves around: what was typed, and the last list. Give each page the same one. */
-export const newMemory = () => ({ tasks: new Map(), list: null, isWide: false, notice: null, lastTask: null, open: null });
+export const newMemory = () => ({ tasks: new Map(), list: null, column: null, isWide: false, notice: null, lastTask: null, open: null });
 
 /**
  * Shows the board in `container`, and `task` over it unless that is null. Returns how to close it.

@@ -302,7 +302,7 @@ Before you move to a new version of OpenHands, run `make check-canvas VERSION=..
 
 **Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
 
-- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. On a phone, open the task and choose its status. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
+- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. A phone shows one column at a time, with tabs to choose, so drag it to a tab, or open the task and choose its status. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
 - **Edit a task or reply to the agent:** click it. It opens over the board, or in full screen if you prefer. Each task has its own address, so you can share or bookmark it. Your reply also appears as a comment in Notion, with your name, where Markdown signs such as `**` stay visible.
 - **Markdown and images:** descriptions and messages are shown as Markdown. Notion's own blocks, such as callouts, toggles and tables, are shown too, without their colours. **Edit** shows the text as Notion sends it, with tags such as `<code>`. **Add an image** takes the `https` link of an image, not a file. If a description holds an image that was uploaded to Notion, the board shows it, but you can only edit that text in Notion. Images load from their own site when you open a task, so that site can see your visit.
 - **Other columns** of your database, such as a priority, appear in the task. Change them in Notion.
