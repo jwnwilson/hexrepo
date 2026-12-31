@@ -1,6 +1,6 @@
 # Agent tasks
 
-Runs tasks from a Notion board as Pi Roam sessions, and shows that board as a page. It's part of the Pi Roam image: see [the project's README](../README.md#start-tasks-from-notion).
+Runs tasks from a Notion board as Pi Roam sessions, and shows that board as a page. It also lets the owner fork a session. It's part of the Pi Roam image: see [the project's README](../README.md#start-tasks-from-notion).
 
 Every 30 seconds it starts the task rules, a Python program that OpenHands also uses, and answers their questions about sessions. The page asks the same program, one request at a time. **The plugin decides nothing about a task.** Statuses, columns, limits, messages, and everything about Notion and GitHub, belong in [`harness_helper`](../../openhands/src/harness_helper). How the board looks belongs in [`apps/task-board`](../../openhands/apps/task-board).
 
@@ -10,11 +10,14 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `sessions.ts` | Starts, messages, stops and reads sessions. Finds or creates the project for each |
 | `sign-in.ts`, `sign-in-page.ts` | Sign in the owner after the Auth0 login, without an owner link |
 | `store.ts` | Remembers which session belongs to which task |
-| `server.ts` | The timer, the board's entry in the sidebar, the links from Notion to a session, and who may use the board |
+| `server.ts` | The timer, the board's entry in the sidebar, the links from Notion to a session, and who may use the board and fork |
 | `contract.ts` | How the page reaches the server |
 | `commands.ts` | Asks the rules one thing for the page |
 | `web.tsx` | Shows the page in the coding app, beside its sidebar, and adds its tile on Home |
 | `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |
+| `fork.tsx`, `fork.module.css` | Show **Fork from here** under each answer, and the line in a fork that leads back |
+| `forks.ts` | Makes the fork: checks who asks, makes a session like the original, and has the history copied |
+| `history.ts`, `worker.ts` | Read and write a session's history, inside that session's own process |
 | `styles.ts` | Adds styles in a way that Pi Roam allows |
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |
 | `board-page.js` | The page itself. Copied from [OpenHands' task board](../../openhands/apps/task-board), so change it there. `npm run page` copies it again |

@@ -1,7 +1,8 @@
-import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, BACKGROUND_CONTEXT, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { BoardKind, TaskBoard } from "./contract.ts";
+import { BoardKind, SessionForks, TaskBoard } from "./contract.ts";
+import { forkSession } from "./forks.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { answerQuestion, sessionFor } from "./sessions.ts";
@@ -23,6 +24,23 @@ export default defineFacet((host) => {
 	thingServer(host, BoardKind, { implement: () => ({}) });
 	const ask = boardRunner(BOARD_COMMAND, { limitMs: BOARD_LIMIT_MS, log });
 	host.serve(TaskBoard, () => ({ ask: ({ request }, ctx) => ask(request, ctx.abortSignal) }), { admit: admitOwner });
+	host.serve(
+		SessionForks,
+		(_params, principal, _admitted, self) => {
+			const runtime = self.registry(ServerRuntime);
+			return {
+				fork: (answer, ctx) => {
+					// Never happens: only the owner is let in
+					if (principal.kind !== "person") throw new Error("Only a person may fork a session");
+					const { host } = runtime.value;
+					// Goes on if the page is closed, so that no half-made session is left
+					const forking = host.root((server) => forkSession(answer, principal.person, server), BACKGROUND_CONTEXT);
+					return awaitWithContext(forking, ctx);
+				},
+			};
+		},
+		{ admit: admitOwner },
+	);
 	contribute(host, tasksPlugin.id("tasks"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (ctx) => {
