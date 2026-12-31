@@ -1,11 +1,13 @@
 """Everything we say to the agent, or to the owner on a task."""
 
+import re
 from collections.abc import Sequence
 from html import escape
 
 from harness_helper.domain.models import PullRequest
 
 MAX_QUOTE = 8000
+MAX_FAILURE = 500
 START_AGAIN = "To try again, update the task and set Status to To Do."
 REPLY_HERE = "Reply here to continue."
 CANNOT_READ = (
@@ -143,6 +145,28 @@ def split_comment(text: str, limit: int) -> tuple[str, ...]:
         # Only the break itself, because spaces after a line break are indentation
         rest = rest.lstrip(rest[0]) if rest[0].isspace() else rest
     return tuple(part for part in (*parts, rest) if part.strip())
+
+
+FAILED = "The agent stopped with an error"
+# A provider's error can quote the key it was given
+SECRETS = re.compile(
+    r"""\b(?:sk|xai|gsk|gh[a-z]|github_pat|ntn|secret)[-_][\w*-]{8,}
+    |\beyJ[\w-]+(?:\.[\w-]+)+
+    |\bA[KS]IA[A-Z0-9]{12,}
+    |(?<=bearer\s)\S+
+    |(?<=://)[^\s/@]+(?=@)
+    |(?<=[?&])[^\s&]+""",
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
+def failed(why: str) -> str:
+    """`why` is in the tool's or the model provider's own words, or empty."""
+    line = SECRETS.sub("[hidden]", " ".join(why.split())).replace("`", "'")
+    if not line:
+        return f"{FAILED}."
+    short = line if len(line) <= MAX_FAILURE else f"{line[:MAX_FAILURE].rstrip()}…"
+    return f"{FAILED}:\n\n`{short}`"
 
 
 def agent_comment(message: str, conversation_url: str, tool_name: str) -> str:

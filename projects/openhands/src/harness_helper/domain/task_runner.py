@@ -22,6 +22,7 @@ from harness_helper.domain.models import (
 )
 from harness_helper.domain.pulls import is_link_to, pull_to_work_on
 from harness_helper.domain.rules import (
+    BLOCKED_REASONS,
     Step,
     branch_name,
     is_of_another_tool,
@@ -312,6 +313,8 @@ class TaskRunner:
             case Step.STOP:
                 self.agent.stop(run.conversation_id)
                 self._block(run, decision.reason)
+            case Step.BLOCK if decision.reason == BLOCKED_REASONS["error"]:
+                self._block(run, prompts.failed(self._failure(run)))
             case Step.BLOCK:
                 self._block(run, decision.reason)
         self.store.save(state.finish())
@@ -370,6 +373,13 @@ class TaskRunner:
             logger.warning("Could not read the last message. %s", error)
             return ""
         return prompts.agent_comment(message, self._link(run), self.tool.name)
+
+    def _failure(self, run: Run) -> str:
+        try:
+            return self.agent.failure(run.conversation_id, run.started_at)
+        except ServiceError as error:
+            logger.warning("Could not read why the agent stopped. %s", error)
+            return ""
 
     def _say(self, page_id: str, *parts: str) -> None:
         """The status is already set, so a failure here must not hold up the rest."""

@@ -7,7 +7,7 @@ from enum import Enum, auto
 from urllib.parse import urlsplit
 
 from harness_helper.domain.models import CONVERSATION_PATHS, Comment, Run, Task
-from harness_helper.domain.prompts import elsewhere
+from harness_helper.domain.prompts import elsewhere, failed
 
 MAX_TASKS_PER_DAY = 10
 TIME_LIMIT = timedelta(minutes=90)  # For each turn
@@ -19,7 +19,7 @@ APPROVALS = frozenset({"approve", "approved"})
 MINUTES = int(TIME_LIMIT.total_seconds() // 60)
 
 BLOCKED_REASONS = {
-    "error": "The agent stopped with an error.",
+    "error": failed(""),  # The runner adds why
     "stuck": "The agent got stuck repeating itself.",
     "paused": "The session was paused in {tool}.",
     "waiting_for_confirmation": "The agent is waiting for you in {tool}.",

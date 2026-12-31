@@ -315,7 +315,7 @@ def test_a_deleted_page_stops_the_agent_and_frees_the_next(
     assert world.status_of("p2") == Status.IN_PROGRESS
 
 
-@pytest.mark.parametrize("failure", ["comment", "last_message"])
+@pytest.mark.parametrize("failure", ["comment", "last_message", "failure"])
 def test_a_missing_explanation_does_not_hold_up_the_next(
     world: World, service: Service, failure: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -328,6 +328,31 @@ def test_a_missing_explanation_does_not_hold_up_the_next(
 
     service.run()
     assert world.status_of("p2") == Status.IN_PROGRESS
+
+
+def test_says_why_the_agent_stopped(world: World, service: Service) -> None:
+    world.failed_because = "The 'gpt-x' model is not supported."
+    world.says = ""
+    service.run()
+
+    service.finish_turn("error")
+
+    (comment,) = world.our_comments
+    assert comment == (
+        "The agent stopped with an error:\n\n"
+        "`The 'gpt-x' model is not supported.`\n\nReply here to continue."
+    )
+
+
+def test_an_error_is_only_the_reason_when_the_agent_failed(
+    world: World, service: Service
+) -> None:
+    world.failed_because = "From an earlier step"
+    service.run()
+
+    service.finish_turn("paused")
+
+    assert "earlier" not in world.our_comments[0]
 
 
 def test_works_and_links_where_the_tool_says(world: World, service: Service) -> None:

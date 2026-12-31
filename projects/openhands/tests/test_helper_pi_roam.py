@@ -90,6 +90,16 @@ def test_a_bad_answer_is_a_service_error(answer: str) -> None:
     assert "private-id" not in str(error.value)
 
 
+def test_reads_why_a_turn_failed() -> None:
+    plugin = Plugin(lambda _: {"ok": "No model"})
+
+    assert agent_with(plugin).failure("c-1", NOW) == "No model"
+
+    assert json.loads(plugin.lines[0]) == {"ask": "failure", "conversation": "c-1"}
+    with pytest.raises(ServiceError, match="unexpected"):
+        agent_with(Plugin(lambda _: {"ok": None})).failure("c-1", NOW)
+
+
 def test_an_unknown_session_is_not_found() -> None:
     agent = PiRoamAgent(StringIO('{"error": "not_found"}\n'), StringIO())
 
@@ -125,6 +135,8 @@ def answer_from(world: World, question: Question) -> object:
         case "has_message":
             since = datetime.fromisoformat(values["since"])
             return {"ok": world.has_message(conversation, values["text"], since)}
+        case "failure":
+            return {"ok": world.failure(conversation, world.now)}
         case name:
             return {"ok": getattr(world, name)(conversation, *values.values())}
 

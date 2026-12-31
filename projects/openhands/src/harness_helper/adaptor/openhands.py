@@ -99,3 +99,19 @@ class OpenHandsAgent:
             case {"response": str(message)}:
                 return SUGGESTIONS.sub("", message).strip()
         raise ServiceError("OpenHands sent an unexpected last message")
+
+    def failure(self, conversation_id: str, since: datetime) -> str:
+        # The latest, because one about a plugin that didn't load can come before it
+        params: dict[str, str | int] = {
+            "kind": "ConversationErrorEvent",
+            "sort_order": "TIMESTAMP_DESC",
+            "limit": 1,
+            "timestamp__gte": since.isoformat(),
+        }
+        path = f"{CONVERSATIONS}/{conversation_id}/events/search"
+        match self._call("GET", path, params=params):
+            case {"items": []}:
+                return ""
+            case {"items": [{"code": str(code), "detail": str(detail)}]}:
+                return detail.strip() or code
+        raise ServiceError("OpenHands sent an unexpected error event")

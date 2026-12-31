@@ -165,7 +165,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
-| A Notion task is Blocked with an error straight away | Open its conversation. Usually no default model is chosen, or the Claude key reached its limit |
+| A Notion task is Blocked with an error straight away | The comment on the task gives the error. Usually the default model is missing or not in your plan, or the Claude key reached its limit. Choose another in **Session defaults**, for Global and for the task's project, then set the task to To Do. A reply would go on with the old model |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
 | The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
 | **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |

@@ -4,7 +4,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from harness_helper.domain.models import Comment, Run, Task
-from harness_helper.domain.prompts import MAX_QUOTE, agent_comment, split_comment
+from harness_helper.domain.prompts import (
+    MAX_FAILURE,
+    MAX_QUOTE,
+    agent_comment,
+    failed,
+    split_comment,
+)
 from harness_helper.domain.rules import (
     MAX_TASKS_PER_DAY,
     TIME_LIMIT,
@@ -175,3 +181,65 @@ def test_splits_long_comments_where_a_reader_would(
     text: str, parts: tuple[str, ...]
 ) -> None:
     assert split_comment(text, limit=16) == parts
+
+
+@pytest.mark.parametrize(
+    ("why", "shown"),
+    [
+        ("", "The agent stopped with an error."),
+        (" \n ", "The agent stopped with an error."),
+        ("400\n  Bad `model`", "The agent stopped with an error:\n\n`400 Bad 'model'`"),
+    ],
+    ids=["unknown", "blank", "lines and code marks"],
+)
+def test_shows_an_error_as_one_line(why: str, shown: str) -> None:
+    assert failed(why) == shown
+
+
+def test_cuts_a_long_error_short() -> None:
+    shown = failed("a" * (MAX_FAILURE + 1))
+
+    assert shown.endswith(f"\n\n`{'a' * MAX_FAILURE}…`")
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "sk-ant-api03-abc_DEF-123",
+        "sk-proj-********************wxyz",
+        "xai-abcdef123456",
+        "ghs_abcdef123456",
+        "github_pat_11ABC_def456",
+        "ntn_123456abcdef",
+        "eyJhbGciOi.eyJzdWIi.sflKxw-_",
+        "AKIAABCDEFGHIJKLMNOP",
+    ],
+)
+def test_never_shows_a_key_that_an_error_quotes(secret: str) -> None:
+    shown = failed(f"Incorrect API key provided: {secret}. Get one at https://x.ai.")
+
+    assert "`Incorrect API key provided: [hidden]" in shown
+    assert secret[-4:] not in shown
+
+
+def test_hides_what_a_header_or_address_signs_in_with() -> None:
+    shown = failed(
+        "Authorization: Bearer abc.123 at https://me:pass@h.example/x?key=q1"
+    )
+
+    assert "abc" not in shown
+    assert "pass" not in shown
+    assert "q1" not in shown
+    assert "h.example/x" in shown
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "The 'gpt-5.6-terra' model is not supported",
+        "claude-haiku-5-5-20260101 hit its limit (req_011CSHoEeqs5)",
+        "Ask-anything task-list risk-free",
+    ],
+)
+def test_keeps_what_helps_to_find_the_cause(why: str) -> None:
+    assert f"`{why}`" in failed(why)

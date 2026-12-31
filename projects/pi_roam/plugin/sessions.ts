@@ -77,6 +77,7 @@ const KINDS = new Map<unknown, Kind>([
 	["has_message", { needs: ["text", "since"], answer: hasMessage }],
 	["stop", { needs: [], answer: stop }],
 	["last_message", { needs: [], answer: lastMessage }],
+	["failure", { needs: [], answer: failure }],
 ]);
 
 /** Answers a question as it came from the rules, as the server. It never throws. */
@@ -292,6 +293,14 @@ async function lastMessage({ conversation }: Fields, ctx: ServerCtx): Promise<An
 	const control = await ctx.get(SessionControl, { session: row.session });
 	const { answers } = await control.answer({ entries: ENTRIES }, ctx);
 	return { ok: answers.findLast(({ at }) => at >= row.sentAt)?.text ?? "" };
+}
+
+/** Why the latest turn failed: the provider's words, or else Pi Roam's code. Empty if it didn't fail. */
+async function failure({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const row = await liveRow(conversation!, ctx);
+	if (row === undefined) return NOT_FOUND;
+	const { main } = await runsOf(row.session, ctx);
+	return { ok: main?.run.kind === "failed" ? main.run.detail || main.run.reason : "" };
 }
 
 function digestOf(text: string): string {

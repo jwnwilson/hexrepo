@@ -62,3 +62,10 @@ class PiRoamAgent:
         if isinstance(message, str):
             return message
         raise ServiceError("Pi Roam sent an unexpected last message")
+
+    def failure(self, conversation_id: str, since: datetime) -> str:
+        """Pi Roam only knows about the latest turn, so `since` isn't needed."""
+        why = self._ask("failure", conversation_id)
+        if isinstance(why, str):
+            return why
+        raise ServiceError("Pi Roam sent an unexpected failure")
