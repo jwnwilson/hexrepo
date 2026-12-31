@@ -1,0 +1,47 @@
+# Used for the control plane and for workers. k3s_role is server or agent.
+- name: Create the settings folder
+  ansible.builtin.file:
+    path: "{{ k3s_config | dirname }}"
+    state: directory
+    mode: "0755"
+
+# The labels and taints here only apply when a node joins for the first time
+- name: Write the settings
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ k3s_config }}"
+    mode: "0600"
+  register: settings
+  # The workers' file holds the key that lets a node join
+  no_log: true
+
+- name: Read the installed version
+  ansible.builtin.command: k3s --version
+  register: installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install this version
+  when: k3s_version not in installed.stdout | default('')
+  block:
+    - name: Download the installer
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+        checksum: "sha256:{{ k3s_installer_sha256 }}"
+        dest: /usr/local/sbin/k3s-install.sh
+        mode: "0755"
+
+    # It downloads K3s and checks its checksum
+    - name: Install K3s
+      ansible.builtin.command: "/usr/local/sbin/k3s-install.sh {{ k3s_role }}"
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+      register: install
+      changed_when: true
+
+- name: Use changed settings
+  ansible.builtin.systemd_service:
+    name: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+    state: restarted
+  when: settings is changed and install is skipped and not ansible_check_mode

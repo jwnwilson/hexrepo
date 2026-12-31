@@ -9,6 +9,7 @@ ROLLOUT_TIMEOUT ?= 300s
 	tunnel-check tunnel-server tunnel-deploy tunnel-status \
 	traefik-deploy traefik-check traefik-status \
 	agent-access-on agent-access-off agent-access-verify \
+	nodes-check nodes-apply nodes-test \
 	secret edge-plan edge-apply edge-forget dns-plan dns-apply tf-test
 
 DNS_TF := terraform -chdir=infra/tf/aws/dns
@@ -26,6 +27,8 @@ EDGE_LOGIN = DIGITALOCEAN_TOKEN=$$(ENV_FILE=../raspberry_kube/.env.edge ../openh
 	creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
 	export DIGITALOCEAN_TOKEN TF_VAR_ssh_key_fingerprint; eval "$$creds"
+ANSIBLE := 2.21.7
+ANSIBLE_PLAYBOOK := uvx --from ansible-core==$(ANSIBLE) ansible-playbook
 # The server Terraform made, unless you give another with IP=<address>
 SERVER = ip="$(IP)"; [ -n "$$ip" ] || ip=$$(./scripts/edge-address.sh) || exit 1
 
@@ -68,6 +71,23 @@ edge-apply:
 edge-forget:
 	@read -p "The next edge-apply will create a second server, which costs money. Type frp-tunnel to go on: " name; [ "$$name" = "frp-tunnel" ]
 	@$(EDGE_LOGIN); $(EDGE_TF) init -input=false > /dev/null && $(EDGE_TF) state rm digitalocean_droplet.tunnel
+
+## Show what nodes-apply would change on each node. Changes nothing
+nodes-check: infra/nodes/inventory.yaml
+	@cd infra/nodes && $(ANSIBLE_PLAYBOOK) -i inventory.yaml playbook.yaml --check --diff
+
+## Turn fresh machines into a K3s cluster. Refuses nodes it didn't set up. Asks first
+nodes-apply: infra/nodes/inventory.yaml
+	@grep -E '^ +[a-z0-9-]+:$$|ansible_host' infra/nodes/inventory.yaml
+	@read -p "This installs K3s on the machines above, and may restart them. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
+	@cd infra/nodes && $(ANSIBLE_PLAYBOOK) -i inventory.yaml playbook.yaml
+
+## Build a small cluster in Docker with the same playbook. Touches no real node
+nodes-test:
+	@ANSIBLE_PLAYBOOK="$$(uv tool run --from ansible-core==$(ANSIBLE) which ansible-playbook)" ./scripts/check-nodes.sh
+
+infra/nodes/inventory.yaml:
+	@echo "Copy infra/nodes/inventory.example.yaml to infra/nodes/inventory.yaml, and fill in your machines."; exit 1
 
 ## Install or update the tunnel on its server. Add IP=<address> for one Terraform didn't make
 tunnel-server:

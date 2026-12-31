@@ -1,0 +1,10 @@
+# Rancher only supports certain versions of Kubernetes, so choose both together
+k3s_version: v1.36.8+k3s1
+# Of install.sh at that version. Change both together
+k3s_installer_sha256: 46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad
+
+k3s_config: /etc/rancher/k3s/config.yaml
+boot_settings: /boot/firmware/cmdline.txt
+# Changes when a node restarts. Only the test in Docker needs another one
+boot_time_command: cat /proc/sys/kernel/random/boot_id
+kubeconfig: "{{ lookup('env', 'HOME') }}/.kube/new-cluster.yaml"

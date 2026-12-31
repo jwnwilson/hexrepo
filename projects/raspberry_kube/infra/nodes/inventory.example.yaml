@@ -1,0 +1,37 @@
+# Copy to inventory.yaml, which is private, and fill in your machines.
+# 192.0.2.x are example addresses. The names become the Kubernetes nodes' names.
+cluster:
+  vars:
+    ansible_user: pi
+  children:
+    control_plane:
+      hosts:
+        raspberrypimaster:
+          ansible_host: 192.0.2.10
+          node_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"]
+          cable_and_wifi: true
+          restart_every_night: true
+    workers:
+      hosts:
+        rasp-worker-01:
+          ansible_host: 192.0.2.11
+          restart_every_night: true
+        rasp-worker-02:
+          ansible_host: 192.0.2.12
+          restart_every_night: true
+        rasp-worker-03:
+          ansible_host: 192.0.2.13
+          node_labels: [node-type=llm-api]
+          restart_every_night: true
+        rasp-worker-16gb-05:
+          ansible_host: 192.0.2.15
+          node_labels: [dedicated=inference, node-type=llm-api]
+          node_taints: ["dedicated=inference:NoSchedule"]
+          # Asks for a password before admin commands. Saved in the Mac's Keychain:
+          # security add-generic-password -a <user> -s hexrepo-rasp-worker-16gb-05 -w
+          ansible_become_password: "{{ lookup('pipe', 'security find-generic-password -w -s hexrepo-rasp-worker-16gb-05') }}"
+        desktop-worker-01:
+          ansible_host: 192.0.2.16
+          ansible_user: someone-else
+          node_taints: ["arch=amd64:NoSchedule"]
+          ansible_become_password: "{{ lookup('pipe', 'security find-generic-password -w -s hexrepo-desktop-worker-01') }}"

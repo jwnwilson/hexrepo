@@ -1,5 +1,7 @@
 .env.edge*
 !.env.edge.example
 infra/**/*.tfstate*
+# Has private addresses
+infra/nodes/inventory.yaml
 # The repo ignores lock files, but a rebuild should use the same providers
 !infra/tf/**/.terraform.lock.hcl
