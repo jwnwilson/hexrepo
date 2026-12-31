@@ -40,7 +40,7 @@ it("keeps its chats in the format that the skills review reads", async (t) => {
 	]);
 	const world = await startWorld([work, "Which footer?", "Done"]);
 	t.after(() => world.close());
-	const task = { conversation: "c1", folder: join(world.folder, "c1"), title: "Footer" };
+	const task = { conversation: "c1", folder: join(world.folder, "c1"), title: "Footer", project: "Hexrepo" };
 	assert.deepEqual(await world.ask({ ask: "start", ...task, text: "Fix the footer of hexrepo" }), { ok: null });
 	assert.deepEqual(await world.ended("c1"), { ok: "finished" });
 	assert.deepEqual(await world.ask({ ask: "send", conversation: "c1", text: "The blue one" }), { ok: null });
