@@ -19,20 +19,30 @@ original = importlib.util.module_from_spec(spec)
 sys.modules[__name__] = original
 spec.loader.exec_module(original)
 
-from openhands.sdk import __version__
-from openhands.sdk.context import AgentContext
-from openhands.sdk.conversation.impl.local_conversation import (
-    LocalConversation,
-)
-from openhands.sdk.errors import Conflict
 
-from harness import claude_fork
+def refuse(*_: object, **__: object) -> None:
+    raise ValueError("Forking is off, because OpenHands has changed.")
 
-home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-separate = claude_fork.wrap(
-    LocalConversation.fork, home, claude_fork.copy_session, AgentContext
-)
-LocalConversation.fork = claude_fork.guard(
-    separate, LocalConversation.fork, __version__, Conflict
-)
-logging.getLogger(__name__).info("Forks get their own Claude session")
+
+def separate_forks() -> None:
+    from openhands.sdk.conversation.impl.local_conversation import LocalConversation
+
+    # Stays if anything below fails, so that no fork can share a session
+    original, LocalConversation.fork = LocalConversation.fork, refuse
+
+    from openhands.sdk import __version__
+    from openhands.sdk.context import AgentContext
+    from openhands.sdk.errors import Conflict
+
+    from harness.claude_fork import copy_session, guard, wrap
+
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    separate = wrap(original, home, copy_session, AgentContext)
+    LocalConversation.fork = guard(separate, original, __version__, Conflict)
+
+
+try:
+    separate_forks()
+except Exception:
+    # An error here would stop OpenHands from starting
+    logging.getLogger(__name__).exception("Forking conversations is off")

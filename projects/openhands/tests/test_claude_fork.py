@@ -116,10 +116,6 @@ def test_finds_the_same_point_in_claudes_history(kept: int, last_row: str) -> No
     assert cut_point(EVENTS[:kept], HISTORY) == last_row
 
 
-def test_nothing_was_said_yet() -> None:
-    assert cut_point([NOISE], HISTORY) is None
-
-
 def test_finds_a_message_that_openhands_joined_from_several() -> None:
     rows = numbered(user("Go"), agent("One. "), uses("a"), result("a"), agent("Two."))
 
@@ -159,7 +155,6 @@ def test_never_mistakes_a_summary_for_a_message() -> None:
     "events",
     [
         [message("user", "Run it"), message("agent", "Never said")],
-        [message("user", "Run it"), finish("Never said"), NOISE],
         [message("user", "Not sent yet")],
     ],
 )
@@ -205,6 +200,51 @@ def test_refuses_to_cut_a_step_in_half() -> None:
     assert cut_point(events[:2], rows) == "row-1"
 
 
+def test_a_failed_turn_does_not_block_later_ones() -> None:
+    """OpenHands words the failure itself, and may send the message again."""
+    rows = numbered(user("Go"), user("Go"), agent("Yes."), user("Next"), agent("Ok."))
+    failed = [message("user", "Go"), message("agent", "ACP error: usage limit")]
+    unknown = message("agent", "Something only OpenHands says")
+    later = [finish("Yes."), message("user", "Next"), finish("Ok.")]
+
+    assert cut_point(failed, rows) == "row-0"
+    assert cut_point([*failed, unknown, *later[:1]], rows) == "row-2"
+    assert cut_point([*failed, unknown, *later], rows) == "row-4"
+
+
+def test_the_same_message_sent_twice_is_two_messages() -> None:
+    rows = numbered(user("Again"), agent("One."), user("Again"), agent("Two."))
+    events = [message("user", "Again"), finish("One."), message("user", "Again")]
+
+    assert cut_point(events, rows) == "row-2"
+    assert cut_point([*events, finish("Two.")], rows) == "row-3"
+
+
+def test_finds_a_command_and_not_a_later_message_that_quotes_it() -> None:
+    command = (
+        "<command-message>fix</command-message>\n<command-name>/fix</command-name>\n"
+        "<command-args>the bug</command-args>"
+    )
+    rows = numbered(
+        user("Go"),
+        user(command),
+        user("<local-command-stdout>ok</local-command-stdout>"),
+        agent("Fixed."),
+        user("I sent /fix the bug"),
+    )
+    events = [message("user", "Go"), message("user", "/fix the bug")]
+
+    assert cut_point(events, rows) == "row-1"
+    assert cut_point([*events, finish("Fixed.")], rows) == "row-3"
+
+
+def test_an_image_alone_is_not_mistaken_for_an_interruption() -> None:
+    stopped = user("[Request interrupted by user]")
+    rows = numbered(user("Go"), stopped, said("user", {"type": "image"}), agent("Ok."))
+
+    assert cut_point([message("user", "Go"), message("user", "")], rows) == "row-2"
+
+
 # The fork itself
 
 
@@ -243,8 +283,11 @@ class State:
             event.id = f"id-{number}"
         self.leaf_event_id = str(len(events) - 1) if events else None
         self.agent: Any = None
+        self.persistence_dir: str | None = None
+        self.when_locked: Callable[[], None] = lambda: None
 
-    def __enter__(self) -> None: ...
+    def __enter__(self) -> None:
+        self.when_locked()
 
     def __exit__(self, *_: object) -> None: ...
 
@@ -255,6 +298,10 @@ class Conversation:
         self._state = State({**saved, "acp_suffix_installed": True}, EVENTS)
         self.agent = Agent(**agent)
         self.asked: list[str | None] = []
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     def fork(self, *, from_event_id: str | None = None, **_: Any) -> "Conversation":
         self.asked.append(from_event_id)
@@ -335,11 +382,41 @@ def test_never_sends_an_old_message_again(
 ) -> None:
     """OpenHands sends what follows the last message it remembers sending."""
     source = Conversation()
-    source._state.agent_state["acp_last_prompt_user_message_id"] = "id-7"
+    source._state.agent_state |= {
+        "acp_last_prompt_user_message_id": "id-7",
+        # While the original is working
+        "acp_inflight_prompt_user_message_id": "id-7",
+        "acp_supersede_inflight_prompt": True,
+    }
 
     made = fork(source, from_event_id=point)
 
-    assert made._state.agent_state["acp_last_prompt_user_message_id"] == last
+    state = made._state.agent_state
+    assert state["acp_last_prompt_user_message_id"] == last
+    assert not {k for k in state if "inflight" in k}
+
+
+def test_waits_for_an_agent_that_is_starting(fork: Callable[..., Any]) -> None:
+    source = Conversation(session=None)
+
+    def started() -> None:
+        source._state.agent_state["acp_session_id"] = SESSION
+
+    source._state.when_locked = started
+    guarded = guard(fork, Conversation.fork, TESTED_VERSION, Refused)
+
+    assert guarded(source)._state.agent_state["acp_session_id"] == COPY
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u0085"])
+def test_reads_every_character_claude_writes(
+    fork: Callable[..., Any], tmp_path: Path, separator: str
+) -> None:
+    rows = numbered(*HISTORY[:7], agent(f"Do{separator}ne."))
+    lines = (json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    write_history(tmp_path).write_text("".join(lines), encoding="utf-8")
+
+    assert fork(Conversation())._state.agent_state["acp_session_id"] == COPY
 
 
 def test_a_fork_from_the_start_begins_a_new_session(
@@ -419,6 +496,25 @@ def test_an_untested_openhands_forks_only_what_has_no_session(
         guarded(Conversation())
     assert guarded(Conversation(session=None))
     assert copies == []
+
+
+def test_removes_a_fork_that_still_shares_its_session(
+    tmp_path: Path, fork: Callable[..., Any]
+) -> None:
+    folder = tmp_path / "fork"
+    folder.mkdir()
+    made = Conversation(agent_context="unexpected")
+    made._state.persistence_dir = str(folder)
+    source = Conversation()
+
+    def broken(*_: Any, **__: Any) -> Conversation:
+        return made
+
+    with pytest.raises(AttributeError):
+        wrap(broken, tmp_path, lambda *_: COPY, Context)(source)
+
+    assert made.closed
+    assert not folder.exists()
 
 
 def program(tmp_path: Path, body: str) -> list[str]:
