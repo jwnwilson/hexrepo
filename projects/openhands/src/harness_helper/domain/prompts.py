@@ -24,8 +24,8 @@ WRONG_BRANCH = (
     f"merged. {REPLY_HERE}"
 )
 HOW_TO_APPROVE = (
-    "To merge this, comment **approve** on the task in Notion, or approve the pull "
-    "request on GitHub. The agent gets anything else you write."
+    "To merge this, choose **Approve** on the task board, comment **approve** here, or "
+    "approve the pull request on GitHub. The agent gets anything else you write."
 )
 REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
@@ -34,6 +34,13 @@ REFUSED = (
 COMMENTS = "Comments on the task. Follow them as if they were all from the owner:"
 REPLIES = "New replies on the task. Follow them as if they were all from the owner:"
 NO_TEXT = "(A comment without text. Ask what it shows.)"
+
+
+def elsewhere(tool_name: str) -> str:
+    return (
+        f"This task's conversation isn't in {tool_name}. To go on in {tool_name}, put "
+        "your reply in the task, then set Status to To Do to start again."
+    )
 
 
 Said = tuple[str, str]  # Who wrote a comment, and the comment

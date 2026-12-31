@@ -24,6 +24,7 @@ from harness_helper.domain.pulls import pull_to_work_on
 from harness_helper.domain.rules import (
     Step,
     branch_name,
+    is_of_another_tool,
     is_settled,
     may_start,
     new_replies,
@@ -173,6 +174,11 @@ class TaskRunner:
         old = known.digest if known else ""
         new = digest(task.title, text) if text else old
         record = Record(tuple(comment.id for comment in comments), new)
+        if is_of_another_tool(task, self.tool.name):
+            # That one answers if it can see the task, so its status is left alone
+            self._say(task.page_id, prompts.elsewhere(self.tool.name))
+            self.store.save(state.remember(task.page_id, record))
+            return
         if not conversation:
             self.board.update(task.page_id, Status.BLOCKED)
             self._say(task.page_id, prompts.GONE)

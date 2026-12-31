@@ -606,6 +606,29 @@ function isOutdated({ base, title, text }, task) {
   return isNew(task.title, base.title, title) || isNew(task.text, base.text, text);
 }
 
+// src/approve.js
+function approveOf({ kept, send }) {
+  let task = null;
+  const hint = element("p");
+  const post = () => {
+    const after = task.messages.at(-1)?.id ?? null;
+    send({ do: "approve", version: task.version, after }, (draft) => draft);
+  };
+  const approve = button("Approve", post, "primary");
+  const bar = element("div", { className: "bar approve" }, hint, approve);
+  return {
+    bar,
+    draw(next) {
+      task = next;
+      const { isOpen, hint: words } = task.approve ?? { isOpen: false, hint: "" };
+      bar.hidden = words === "" || changesOf(kept.draft, task) !== null;
+      hint.textContent = words;
+      approve.hidden = !isOpen;
+      approve.disabled = !isOpen || kept.isBusy;
+    }
+  };
+}
+
 // src/facts.js
 var WORDS2 = {
   explanation: "Approving this task approves this pull request, which is then merged. Agents also continue on it. It must be in the repository they work in. To remove it, clear the link.",
@@ -3428,11 +3451,11 @@ function drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, lea
   const showTrouble = drawer(trouble, drawTrouble);
   const waiting = element("p", { className: "waiting" });
   const tools = { kept, setDraft, send };
-  const [words, messages, reply] = [wordsOf(tools), messagesOf(), replyOf(tools)];
+  const [words, messages, approve, reply] = [wordsOf(tools), messagesOf(), approveOf(tools), replyOf(tools)];
   const facts = factsOf(root, (link) => saveLink(task.version, link));
   const main = element("div", { className: "main" }, ...words.nodes, ...messages.nodes);
   const body = element("div", { className: "body" }, element("div", { className: "heading-row" }, ...words.heading), facts.node, main);
-  const foot = element("footer", {}, words.bar, reply.bar);
+  const foot = element("footer", {}, words.bar, approve.bar, reply.bar);
   const size = iconButton("", "expand", () => {
     memory.isWide = !memory.isWide;
     setSize();
@@ -3470,7 +3493,7 @@ function drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, lea
     put.disabled = kept.isBusy || isUnsaved || !task.canArchive;
     rename(put, task.archiveHint || "Archive");
     status.draw(task, kept.isBusy || isUnsaved || task.isArchived);
-    for (const part of [words, messages, reply]) part.draw(task);
+    for (const part of [words, messages, approve, reply]) part.draw(task);
     facts.draw(task, kept.isBusy);
   };
   return { draw: draw2, stop: status.stop };

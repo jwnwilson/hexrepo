@@ -9,13 +9,17 @@ from uuid import UUID
 import httpx
 
 from harness_helper.adaptor.notion import NotionBoard
-from harness_helper.domain.models import Run
+from harness_helper.domain.models import OPENHANDS, Run
 from harness_helper.domain.state import State
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
 VIEW = "/v1/views/view/queries"
 VIEW_URL = "https://www.notion.so/tasks?v=view"
-PEOPLE = {"ana": ("Ana", "ana@example.com"), "ben": ("Ben", "Ben@Example.com")}
+PEOPLE = {
+    "ana": ("Ana", "ana@example.com"),
+    "ben": ("Ben", "Ben@Example.com"),
+    "sly": ("Owner", "sly@example.com"),
+}
 
 
 def id_of(number: int) -> str:
@@ -125,11 +129,9 @@ class FakeNotion:
     def status_of(self, page_id: str) -> str:
         return str(self.pages[page_id]["properties"]["Status"]["status"]["name"])
 
-    def board(self) -> NotionBoard:
-        transport = httpx.MockTransport(self)
-        return NotionBoard(
-            httpx.Client(transport=transport, base_url="http://x"), "db", "view"
-        )
+    def board(self, tool: str = OPENHANDS) -> NotionBoard:
+        client = httpx.Client(transport=httpx.MockTransport(self), base_url="http://x")
+        return NotionBoard(client, "db", "view", tool)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}
@@ -248,7 +250,7 @@ class FakeNotion:
                 return _answer(404)
             return _answer(200, {"results": said, "has_more": False})
         name = body.get("display_name", {}).get("custom", {}).get("name", "")
-        content = body["rich_text"][0]["text"]["content"]
+        content = body.get("markdown") or body["rich_text"][0]["text"]["content"]
         self.say(body["parent"]["page_id"], content, name=name)
         return _answer(200)
 

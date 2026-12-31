@@ -55,8 +55,8 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
 - OpenHands' page holds that key, so only the login may load it. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
 - Images are pinned by version and digest.
-- The agent can't approve or merge its own pull requests. The harness helper merges one only after the owner approved that exact commit, on GitHub or by commenting "approve" on the task in Notion.
-- Only the `harness-helper` container gets the key that records those comments on GitHub (`approver-key`). It trusts comments from the owner's Notion user only, never from a task board, because an agent may be able to use the owner's login there. It runs plain code: never let an agent or a model decide an approval.
+- The agent has no rights on GitHub to approve or merge its own pull requests. The harness helper merges one only after an approval of that exact commit, on GitHub, on a task board or by commenting "approve" on the task in Notion.
+- Only the `harness-helper` container gets the key that records those comments on GitHub (`approver-key`). It trusts comments from the owner's Notion user, and those that a task board signed with the owner's name. An agent can fake the second kind. The owner accepted that on 2026-12-31, so don't loosen it further, and never write such a comment yourself. It runs plain code: never let an agent or a model decide an approval.
 
 `tests/test_k3s_manifests.py` checks most of these. If one fails, fix the manifest, not the test.
 

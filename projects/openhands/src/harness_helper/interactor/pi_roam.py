@@ -16,7 +16,7 @@ from pathlib import Path
 from harness_helper.adaptor.files import FileStore
 from harness_helper.adaptor.pi_roam import PiRoamAgent
 from harness_helper.domain.errors import ServiceError, StateError
-from harness_helper.domain.models import Tool
+from harness_helper.domain.models import CONVERSATION_PATHS, PI_ROAM, Tool
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN, handle, problem
 from harness_helper.domain.task_runner import TaskRunner
 from harness_helper.interactor.connections import (
@@ -27,7 +27,6 @@ from harness_helper.interactor.connections import (
     view_choice,
 )
 
-NAME = "Pi Roam"
 TOKEN_PATH = Path("/run/harness/github-token")
 # The agent's Docker sees only the projects folder
 WORK_FOLDER = "/home/pi/projects/tasks"
@@ -38,12 +37,10 @@ logger = logging.getLogger(__name__)
 
 
 def _run(is_check: bool) -> bool:
-    with connect(TOKEN_PATH) as (board, pull_requests):
+    with connect(TOKEN_PATH, PI_ROAM) as (board, pull_requests):
         tool = Tool(
-            name=NAME,
-            conversation_url=(
-                f"https://{setting('UI_HOST')}/x/hexrepo.agent-tasks/session"
-            ),
+            name=PI_ROAM,
+            conversation_url=f"https://{setting('UI_HOST')}{CONVERSATION_PATHS[PI_ROAM]}",
             work_folder=WORK_FOLDER,
         )
         if is_check:
@@ -64,10 +61,11 @@ def _answer_board() -> int:
         request = None
     try:
         choice = view_choice(setting("NOTION_VIEW_ID"))
-        with connect(TOKEN_PATH, choice.view_id_for(request)) as (board, _):
+        view_id = choice.view_id_for(request)
+        with connect(TOKEN_PATH, PI_ROAM, view_id) as (board, _):
             store = FileStore(Path(setting("STATE_DIRECTORY")))
             now = datetime.now(UTC)
-            answer = handle(request, board, store, now, NAME, choice.save)
+            answer = handle(request, board, store, now, PI_ROAM, choice.save)
     except ServiceError as error:
         logger.error("%s", error)
         answer = problem("unavailable", NOT_SET_UP)

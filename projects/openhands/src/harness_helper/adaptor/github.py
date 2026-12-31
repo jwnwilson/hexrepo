@@ -18,7 +18,7 @@ from harness_helper.domain.models import Checks, PullRequest
 API_URL = "https://api.github.com"
 PAGE_SIZE = 100  # GitHub's maximum
 ACTIONS = "github-actions"
-# The second GitHub App, which only records what the owner approved in Notion. No
+# The second GitHub App, which only records what the owner approved on a task. No
 # agent can use it. If you give yours a different name, change it here
 APPROVER_SLUG = "noel-hexrepo-approver"
 APPROVER_LOGIN = f"{APPROVER_SLUG}[bot]"

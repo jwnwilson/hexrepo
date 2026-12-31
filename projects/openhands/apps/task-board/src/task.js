@@ -1,5 +1,6 @@
 // One task, in a window over the board.
 
+import { approveOf } from "./approve.js";
 import { openDialog } from "./dialog.js";
 import { EMPTY, changesOf, isOutdated, isSaved, withoutEdit } from "./drafts.js";
 import { button, drawIcon, drawTrouble, drawer, element, iconButton, rename, troubleNow, unlessSignedOut } from "./dom.js";
@@ -93,11 +94,11 @@ function drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, lea
   const showTrouble = drawer(trouble, drawTrouble);
   const waiting = element("p", { className: "waiting" });
   const tools = { kept, setDraft, send };
-  const [words, messages, reply] = [wordsOf(tools), messagesOf(), replyOf(tools)];
+  const [words, messages, approve, reply] = [wordsOf(tools), messagesOf(), approveOf(tools), replyOf(tools)];
   const facts = factsOf(root, (link) => saveLink(task.version, link));
   const main = element("div", { className: "main" }, ...words.nodes, ...messages.nodes);
   const body = element("div", { className: "body" }, element("div", { className: "heading-row" }, ...words.heading), facts.node, main);
-  const foot = element("footer", {}, words.bar, reply.bar);
+  const foot = element("footer", {}, words.bar, approve.bar, reply.bar);
 
   const size = iconButton("", "expand", () => {
     memory.isWide = !memory.isWide;
@@ -140,7 +141,7 @@ function drawWindow({ root, kept, memory, setDraft, send, saveLink, archive, lea
     rename(put, task.archiveHint || "Archive");
     // Moving it to To Do first would start an agent on the old text
     status.draw(task, kept.isBusy || isUnsaved || task.isArchived);
-    for (const part of [words, messages, reply]) part.draw(task);
+    for (const part of [words, messages, approve, reply]) part.draw(task);
     facts.draw(task, kept.isBusy);
   };
   return { draw, stop: status.stop };
