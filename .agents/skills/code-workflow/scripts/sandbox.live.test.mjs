@@ -68,6 +68,18 @@ child.stdout.once("data", () => {
 });
 `;
 
+// Pauses a "start" where it waits, for as long as the file "hold" exists
+const HOLD_START = `
+const { existsSync } = require("node:fs");
+const later = globalThis.setTimeout;
+if (process.argv[2] === "start") {
+  globalThis.setTimeout = (done, ms) => later(function check() {
+    if (existsSync("hold")) later(check, 20);
+    else done();
+  }, ms);
+}
+`;
+
 let login, folder, app, env;
 
 before(async () => {
@@ -102,21 +114,24 @@ const run = (...args) =>
     ),
   );
 
-const freePort = () =>
-  new Promise((done) => {
-    const server = net.createServer();
-    server.listen(0, "localhost", () => {
-      const { port } = server.address();
-      server.close(() => done(port));
-    });
-  });
-
 const answers = (port) =>
   new Promise((done) => {
     const socket = net.connect({ port, ...LOCALHOST });
     socket.once("connect", () => (socket.destroy(), done(true)));
     socket.once("error", () => done(false));
   });
+
+// At both addresses, as another program can have the same port at the other one
+async function freePort() {
+  const port = await new Promise((done) => {
+    const server = net.createServer();
+    server.listen(0, "localhost", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+  return (await answers(port)) ? freePort() : port;
+}
 
 async function waitFor(what, isDone) {
   const end = Date.now() + WAIT_SECONDS * 1000;
@@ -272,6 +287,40 @@ test("a start that was interrupted can still be stopped", async () => {
   assert.equal(await answers(FIRST_PORT), false);
 });
 
+test("a start that was replaced while it waited leaves the newer one alone", async (t) => {
+  env.SANDBOX_URLS = env.SANDBOX_URLS.split(",")[0]; // so that both need the same address
+  writeFileSync(path.join(folder, "hold.cjs"), HOLD_START);
+  const options = { env: { ...env, NODE_OPTIONS: `--require "${path.join(folder, "hold.cjs")}"` }, cwd: app };
+  const args = [SCRIPT, "start", "a", "--live", "sleep 60", "--port", String(await freePort())];
+  const older = new Promise((done) => execFile("node", args, options, (error, _, stderr) => done({ code: error?.code, stderr })));
+  await waitFor(`the sandbox on port ${FIRST_PORT}`, () => answers(FIRST_PORT));
+  writeFileSync(path.join(app, "hold"), "");
+
+  const port = String(await freePort());
+  const newer = await run("start", "b", "--live", devServer(port), "--port", port);
+  const { pid } = await (await get("/__sandbox")).json();
+  t.after(() => isRunning(pid) && process.kill(pid));
+  rmSync(path.join(app, "hold"));
+
+  const { code, stderr } = await older;
+  assert.equal(newer.code, 0, newer.stderr);
+  assert.equal(code, 1);
+  assert.match((await run("list")).stdout, /^b /);
+  assert.match(stderr, /newer start replaced/);
+  await run("stop", "b");
+  assert.equal(await answers(FIRST_PORT), false);
+});
+
+test("a start ends an older sandbox that lost its record", async (t) => {
+  const port = await startLive();
+  const { pid } = await (await get("/__sandbox")).json();
+  t.after(() => isRunning(pid) && process.kill(pid));
+  rmSync(path.join(env.SANDBOX_STATE, "0.json"));
+  const { code, stderr } = await run("start", "a", "--live", devServer(port), "--port", String(port));
+  assert.equal(code, 0, stderr);
+  assert.equal(isRunning(pid), false);
+});
+
 const isRunning = (pid) => {
   try {
     return process.kill(pid, 0);
@@ -313,6 +362,18 @@ test("restore forgets a live sandbox whose folder is gone", async () => {
   rmSync(app, { recursive: true });
   assert.match((await run("restore")).stderr, /folder of a is gone/);
   assert.equal(existsSync(path.join(env.SANDBOX_STATE, "0.json")), false);
+});
+
+// Or every visit would make the sandbox call itself, without end
+test("refuses to lead visitors to a sandbox's own port, and stops nothing", async () => {
+  const port = String(await startLive());
+  const own = String(FIRST_PORT);
+  for (const ports of [["--port", own], ["--port", port, "--api", own], ["--port", port, "--route", `/game=${own}`]]) {
+    const { code, stderr } = await run("start", "a", "--live", "true", ...ports);
+    assert.equal(code, 2, stderr);
+    assert.match(stderr, new RegExp(`${own}.* visitors .*${ports.at(-2)}`));
+  }
+  assert.equal((await get("/")).status, 200);
 });
 
 test("refuses a live preview without a port, or with --dir", async () => {

@@ -1,6 +1,7 @@
 """The real `open-pr` and the real service, with stand-ins for GitHub only."""
 
 import base64
+import errno
 import json
 import os
 import shutil
@@ -152,6 +153,9 @@ def ask(path: Path, message: object, content: bytes = b"") -> dict[str, str]:
             connection.sendall(line + b"\n" + content)
         except (BrokenPipeError, ConnectionResetError):
             pass  # It may answer before it has read everything
+        except OSError as error:
+            if error.errno != errno.ENOTCONN:  # macOS can say it this way
+                raise
         return read_answer(connection)
 
 

@@ -16,7 +16,7 @@
 import { spawn } from "node:child_process";
 import {
   appendFileSync, closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync,
-  rmSync, statSync, writeFileSync,
+  renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -70,23 +70,53 @@ function isRunning(pid) {
   }
 }
 
+// Undefined if there is none, as another command can remove it at any time
+function readRecord(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 function saved() {
   if (!existsSync(STATE)) return [];
   return readdirSync(STATE)
     .filter((name) => name.endsWith(".json"))
-    .map((name) => JSON.parse(readFileSync(path.join(STATE, name), "utf8")));
+    .map((name) => readRecord(path.join(STATE, name)))
+    .filter(Boolean);
+}
+
+// In one step, so that another command never reads half a record
+function saveRecord(record) {
+  const file = recordOf(record.slot);
+  mkdirSync(STATE, { recursive: true });
+  writeFileSync(`${file}.${process.pid}`, JSON.stringify(record));
+  renameSync(`${file}.${process.pid}`, file);
+}
+
+// A slot's record can be a newer start's by now, which "started" tells apart
+const isSaved = ({ slot, started }) => readRecord(recordOf(slot))?.started === started;
+
+function removeRecord(record) {
+  if (isSaved(record)) rmSync(recordOf(record.slot), { force: true });
 }
 
 // Asks the sandbox itself, because after a restart a saved process number can
 // belong to something else
-async function identify({ port, branch }) {
+async function askSandbox(port) {
   try {
     const answer = await fetch(`http://127.0.0.1:${port}${IDENTITY}`);
-    const found = await answer.json();
-    return found.branch === branch ? found : undefined;
+    return await answer.json();
   } catch {
     return undefined;
   }
+}
+
+async function identify({ port, branch }) {
+  const found = await askSandbox(port);
+  return found?.branch === branch ? found : undefined;
 }
 
 const findProcess = async (record) => (await identify(record))?.pid;
@@ -96,10 +126,23 @@ async function running() {
   return records.filter(({ pid }) => pid);
 }
 
-async function stop({ slot, pid }) {
+async function end(pid) {
   if (isRunning(pid)) process.kill(pid);
   while (isRunning(pid)) await sleep(20);
-  rmSync(recordOf(slot), { force: true });
+}
+
+async function stop(record) {
+  await end(record.pid);
+  removeRecord(record);
+}
+
+// Ends a sandbox at this record's port that another start left there. True if
+// there was one. Never a newer start's: the last to save its record wins.
+async function endOlder(record) {
+  const found = await askSandbox(record.port);
+  const isOlder = found?.state === STATE && found.started !== record.started && isSaved(record);
+  if (isOlder) await end(found.pid);
+  return isOlder;
 }
 
 const canConnect = (port, to = IPV4) =>
@@ -219,7 +262,7 @@ function forwardUpgrade(record, req, socket, head) {
 }
 
 function handle(record, devServer, req, res) {
-  const { branch, dir, api, live } = record;
+  const { branch, dir, api, live, started } = record;
   let pathname, wanted;
   try {
     const url = new URL(req.url, "http://sandbox");
@@ -230,7 +273,7 @@ function handle(record, devServer, req, res) {
   }
   res.setHeader("cache-control", "no-store");
   if (pathname === IDENTITY) {
-    return res.end(JSON.stringify({ branch, pid: process.pid, failed: devServer?.hasFailed() }));
+    return res.end(JSON.stringify({ branch, pid: process.pid, failed: devServer?.hasFailed(), started, state: STATE }));
   }
   if (wanted && wanted !== branch) {
     return res.writeHead(410).end("This sandbox was replaced by a newer one. Ask the agent to start it again.");
@@ -309,36 +352,62 @@ function serve(record) {
 const logEnd = (slot) =>
   existsSync(logOf(slot)) ? readFileSync(logOf(slot), "utf8").trimEnd().split("\n").slice(-LOG_LINES).join("\n") : "";
 
-async function devServerStarted({ port, branch, live }) {
+async function devServerStarted({ port, live, started }) {
   for (let attempts = LIVE_START_SECONDS * 10; attempts > 0; attempts--) {
+    const sandbox = await askSandbox(port);
+    if (sandbox?.started !== started) return false;
     if (await canConnect(live.port, LOCALHOST)) return true;
-    const sandbox = await identify({ port, branch });
-    if (!sandbox || sandbox.failed) return false;
+    if (sandbox.failed) return false;
     await sleep(100);
   }
   return false;
 }
 
-// Resolves to what the public address answered. Leaves nothing running if it fails.
-async function launch({ slot, branch, port, dir, api, live }) {
-  // Or a server that was already there would be taken for the dev server
-  if (live && (await canConnect(live.port, LOCALHOST))) throw new Error(`Something else is using port ${live.port}`);
-  const settings = JSON.stringify({ slot, branch, port, dir, api, live });
-  const child = spawn(process.execPath, [import.meta.filename, "serve", settings], { detached: true, stdio: "ignore" });
+function spawnSandbox(record) {
+  const args = [import.meta.filename, "serve", JSON.stringify(record)];
+  const child = spawn(process.execPath, args, { detached: true, stdio: "ignore" });
   child.on("error", () => {});
   child.unref();
-  const { pid } = child;
+  return child.pid;
+}
+
+// Why a start can't go on, if another command took its record away
+function whyGone(record) {
+  if (isSaved(record)) return undefined;
+  return existsSync(recordOf(record.slot))
+    ? `A newer start replaced this one of ${record.branch}`
+    : `${record.branch} was stopped while it started`;
+}
+
+// Resolves to what the public address answered. Leaves nothing running if it fails.
+async function launch(record) {
+  const { slot, port, live } = record;
+  let pid;
   const giveUp = async (reason) => {
-    if (pid) await stop({ slot, pid });
-    throw new Error(reason);
+    const why = whyGone(record) ?? reason; // before the rest changes the answer
+    if (pid) await stop({ ...record, pid });
+    throw new Error(why);
   };
+  const isTaken = async (number, to) =>
+    (await canConnect(number, to)) && ((await endOlder(record)), canConnect(number, to));
+
+  if (await isTaken(port)) await giveUp(`Something else is using port ${port}`);
+  // Or a server that was already there would be taken for the dev server
+  if (live && (await isTaken(live.port, LOCALHOST))) await giveUp(`Something else is using port ${live.port}`);
+  if (!isSaved(record)) await giveUp();
+  pid = spawnSandbox(record);
 
   let attempts = START_ATTEMPTS;
-  while (!(await findProcess({ port, branch }))) {
-    if (!attempts--) await giveUp("The sandbox didn't start");
+  while ((await askSandbox(port))?.started !== record.started) {
+    if (!isSaved(record) || !attempts--) await giveUp("The sandbox didn't start");
+    // An older start was slower to take the port, so ours couldn't
+    if (await endOlder(record)) {
+      await end(pid);
+      pid = spawnSandbox(record);
+    }
     await sleep(100);
   }
-  if (live && !(await devServerStarted({ port, branch, live }))) {
+  if (live && !(await devServerStarted(record))) {
     await giveUp(`The dev server didn't start. The end of ${logOf(slot)}:\n${logEnd(slot)}`);
   }
 
@@ -350,6 +419,7 @@ async function launch({ slot, branch, port, dir, api, live }) {
   if (answer && ![302, 401, 403].includes(answer.status)) {
     await giveUp(`${base} doesn't lead to the login (${answer.status}). Say so under **Not checked**.`);
   }
+  if (!isSaved(record)) await giveUp();
   return answer;
 }
 
@@ -361,14 +431,14 @@ async function restore() {
   await Promise.all(
     stopped.map(async (record) => {
       if (record.dir && !existsSync(path.join(record.dir, "index.html"))) {
-        rmSync(recordOf(record.slot));
+        removeRecord(record);
         return console.error(`The build of ${record.branch} is gone`);
       }
       if (record.live && !existsSync(record.live.cwd)) {
-        rmSync(recordOf(record.slot));
+        removeRecord(record);
         return console.error(`The folder of ${record.branch} is gone`);
       }
-      if (await canConnect(record.port)) return console.error(`Something else is using port ${record.port}`);
+      if ((await canConnect(record.port)) && isSaved(record)) return console.error(`Something else is using port ${record.port}`);
       return launch(record).then(
         () => console.error(`Restored ${record.branch}`),
         (error) => console.error(`${record.branch}: ${error.message}`),
@@ -394,6 +464,16 @@ function liveOf({ live: command, port, route = [], dir }) {
   return { command, cwd: process.cwd(), port: Number(port), routes };
 }
 
+// Or every visit would make the sandbox call itself, without end
+function refuseOwnPorts({ port, routes }, api) {
+  const last = FIRST_PORT + URLS.length - 1;
+  const uses = [["--port", port], ["--api", Number(api)], ...routes.map((route) => ["--route", route.port])];
+  const [flag, own] = uses.find(([, number]) => number >= FIRST_PORT && number <= last) ?? [];
+  if (!flag) return;
+  fail(`Port ${own} is where visitors reach a sandbox (${FIRST_PORT} to ${last}), so ${flag} can't lead there. ` +
+    "Run the server behind the sandbox on another port, and give that one.", 2);
+}
+
 async function start(branch, values) {
   const { dir, api } = values;
   if (!URLS.length) {
@@ -403,6 +483,7 @@ async function start(branch, values) {
   if (!branch || (!dir && !api && !live)) {
     fail("Usage: sandbox.mjs start <branch> [--dir <folder> | --live <command> --port <port>] [--api <port>]", 2);
   }
+  if (live) refuseOwnPorts(live, api);
   const folder = dir && path.resolve(dir);
   if (folder && !existsSync(path.join(folder, "index.html"))) fail(`No index.html in ${folder}. Build the app first.`);
   if (api && !(await canConnect(Number(api), live && LOCALHOST))) {
@@ -415,17 +496,15 @@ async function start(branch, values) {
   const oldest = others.toSorted((a, b) => a.started - b.started)[0];
   const slot = others.find((other) => other.branch === branch)?.slot ?? free ?? oldest.slot;
   const previous = others.find((other) => other.slot === slot);
+  const port = FIRST_PORT + slot;
+  const record = { slot, branch, port, dir: folder, api: api && Number(api), live, started: Date.now() };
+  // Saved first, so that "stop" can find it if this command is interrupted, and
+  // so that a start which still waits for the previous one sees it was replaced
+  saveRecord(record);
   if (previous) await stop(previous);
   if (previous && previous.branch !== branch) console.error(`Replaced the sandbox of ${previous.branch}`);
-
-  const port = FIRST_PORT + slot;
-  if (await canConnect(port)) fail(`Something else is using port ${port}`);
-  const record = { slot, branch, port, dir: folder, api: api && Number(api), live, started: Date.now() };
-  // Saved first, so that "stop" can find it if this command is interrupted
-  mkdirSync(STATE, { recursive: true });
-  writeFileSync(recordOf(slot), JSON.stringify(record));
   const answer = await launch(record).catch((error) => {
-    rmSync(recordOf(slot), { force: true });
+    removeRecord(record);
     fail(error.message);
   });
   // The clone this script is in may be gone by the next restart
