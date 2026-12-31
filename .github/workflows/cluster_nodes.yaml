@@ -21,10 +21,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [old, new]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
     - uses: astral-sh/setup-uv@v5
     - name: Test
-      run: make -C projects/raspberry_kube nodes-test
+      run: |
+        if [ ${{ matrix.version }} = old ]; then sed -i '/^ssh_args/d' projects/raspberry_kube/infra/nodes/ansible.cfg; sed -i 's/ANSIBLE_SSH_COMMON_ARGS/ANSIBLE_SSH_ARGS/' projects/raspberry_kube/scripts/check-nodes.sh; fi
+        make -C projects/raspberry_kube nodes-test

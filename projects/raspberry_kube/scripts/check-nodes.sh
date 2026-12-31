@@ -7,7 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../infra/nodes"
 name=nodes-check-$$
 work=$(mktemp -d)
-export ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_SSH_ARGS="-o UserKnownHostsFile=/dev/null"
+STEP_LIMIT=600 # Seconds
+export ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_SSH_COMMON_ARGS="-o UserKnownHostsFile=/dev/null"
 
 cleanup() {
   docker ps -aq --filter "name=^$name-" | xargs -r docker rm -fv > /dev/null
@@ -17,7 +18,12 @@ cleanup() {
 trap cleanup EXIT
 
 report() { # description, command...
-  if "${@:2}" > "$work/log" 2>&1; then echo "ok    $1"; else
+  "${@:2}" > "$work/log" 2>&1 &
+  local step=$! end=$((SECONDS + STEP_LIMIT))
+  while kill -0 "$step" 2> /dev/null && ((SECONDS < end)); do sleep 1; done
+  # Without this, a stuck step ends with no log
+  if kill "$step" 2> /dev/null; then echo "Stopped after $STEP_LIMIT seconds" >> "$work/log"; fi
+  if wait "$step"; then echo "ok    $1"; else
     echo "FAIL  $1" >&2
     tail -40 "$work/log" >&2
     exit 1
