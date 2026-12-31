@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,7 @@ import roam_chats
 CHATS = Path.home() / ".claude" / "projects"
 MAX_TEXT = 700
 MAX_BEFORE = 300  # The end of an answer or error says the most
+MAX_PART = 20_000  # Bytes. Agents' tools cut longer output, some without an error
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 SECRET_NAME = r"[\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*"
@@ -269,6 +271,28 @@ def review_comments(since: datetime) -> list[dict]:
     return trusted_comments([json.loads(line) for line in lines])
 
 
+def parts(text: str, limit: int) -> list[tuple[int, int]]:
+    """The first and last line of each part. Only a line that is too long itself goes over"""
+    found: list[tuple[int, int]] = []
+    size = 0
+    for number, line in enumerate(text.split("\n"), start=1):
+        length = len(line.encode()) + 1  # With its line end
+        if found and size + length <= limit:
+            found = [*found[:-1], (found[-1][0], number)]
+            size += length
+        else:
+            found = [*found, (number, number)]
+            size = length
+    return found
+
+
+def reading_commands(path: Path) -> list[str]:
+    return [
+        f"sed -n '{first},{last}p' {shlex.quote(str(path))}"
+        for first, last in parts(path.read_text(), MAX_PART)
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
@@ -307,6 +331,8 @@ def main() -> int:
         f"{len(chats)} chats, {messages} messages from the owner, {failures} failed commands"
         f" and {len(comments)} review comments since {since:%d %B}"
     )
+    commands = reading_commands(args.output)
+    print(f"Read all {len(commands)} parts, one command at a time:", *commands, sep="\n")
     return 0
 
 
