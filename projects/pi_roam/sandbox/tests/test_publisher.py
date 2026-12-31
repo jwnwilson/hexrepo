@@ -191,7 +191,7 @@ def test_says_the_commits_arrived_when_the_pull_request_fails(
 
     assert str(refused.value) == (
         "Your commits are published, but the pull request isn't finished. "
-        "Running this again is safe. GitHub said no."
+        "GitHub said no."
     )
 
 
@@ -203,7 +203,10 @@ def test_hides_an_unexpected_failure_after_the_push(
     with pytest.raises(Refused) as refused:
         stand_ins.publisher().publish(REQUEST, BUNDLE)
 
-    assert str(refused.value).startswith("Your commits are published, but")
+    assert str(refused.value) == (
+        "Your commits are published, but the pull request isn't finished. "
+        "Try again, which is safe, and tell the owner if it keeps happening."
+    )
     assert "made-up-secret" not in str(refused.value) + caplog.text
     assert "RuntimeError" in caplog.text
 

@@ -70,8 +70,11 @@ def test_refuses_a_name_that_is_more_than_a_name(requested_by: str) -> None:
         check_publish(replace(REQUEST, requested_by=requested_by))
 
 
-def test_description_ends_with_who_asked() -> None:
-    request = replace(REQUEST, body="Text\n", requested_by="@Sam\n")
+@pytest.mark.parametrize("requested_by", ["Sam", "@Sam\n", "@ @Sam"])
+def test_description_ends_with_who_asked_without_notifying_them(
+    requested_by: str,
+) -> None:
+    request = check_publish(replace(REQUEST, body="Text\n", requested_by=requested_by))
 
     assert description(request) == "Text\n\nRequested by Sam"
 
@@ -118,11 +121,6 @@ BROKEN = "a \ud800 b"
 def test_refuses_text_that_cannot_be_sent(request_: PublishRequest) -> None:
     with pytest.raises(Refused, match="can't be sent"):
         check_publish(request_)
-
-
-def test_description_checks_the_request() -> None:
-    with pytest.raises(Refused):
-        description(replace(REQUEST, branch="main"))
 
 
 @pytest.mark.parametrize(

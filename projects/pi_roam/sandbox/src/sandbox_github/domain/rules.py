@@ -9,6 +9,7 @@ FRIENDS = "friends/"
 FRIENDS_BRANCH = re.compile(r"friends/[A-Za-z0-9_][A-Za-z0-9._-]{0,79}")
 NOTION_BRANCH = re.compile(r"agent/notion-[0-9a-f]{32}")
 MEDIA_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}\.(png|jpg|jpeg|gif|webp)")
+LEADING_AT = re.compile(r"^[@\s]+")
 MAX_TITLE = 200
 MAX_BODY = 60_000  # GitHub cuts at 65536, and the name is added after it
 MAX_NAME = 100
@@ -37,7 +38,7 @@ def _check_title(title: str) -> str:
 
 def _check_name(requested_by: str) -> str:
     """Without the @, so that the name doesn't notify anybody."""
-    name = requested_by.strip().lstrip("@").strip()
+    name = LEADING_AT.sub("", requested_by).rstrip()
     if len(name.splitlines()) > 1 or len(name) > MAX_NAME:
         raise Refused(f"Give the name on one line, at most {MAX_NAME} characters.")
     return name
@@ -79,9 +80,8 @@ def check_media(request: MediaRequest) -> MediaRequest:
 
 
 def description(request: PublishRequest) -> str:
-    """The pull request's text."""
-    checked = check_publish(request)
-    if not checked.requested_by:
-        return checked.body.rstrip()
-    footer = f"Requested by {checked.requested_by}"
-    return f"{checked.body.rstrip()}\n\n{footer}".lstrip()
+    """The pull request's text, for a request that check_publish returned."""
+    if not request.requested_by:
+        return request.body.rstrip()
+    footer = f"Requested by {request.requested_by}"
+    return f"{request.body.rstrip()}\n\n{footer}".lstrip()

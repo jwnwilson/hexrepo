@@ -1,4 +1,8 @@
-"""The publisher's calls to GitHub's API. GitHub's own words stay in the log."""
+"""The publisher's calls to GitHub's API.
+
+What GitHub answers never reaches the agent or the log. The log has the status,
+and the number that GitHub gives each request.
+"""
 
 import base64
 import logging
@@ -17,7 +21,8 @@ from sandbox_github.domain.rules import check_branch
 MAIN = "main"
 MEDIA_BRANCH = "pr-media"
 MEDIA_ATTEMPTS = 3
-MAX_LOGGED = 1000
+# A new token, a pause or a newer state can change these, as for any 5xx
+CAN_PASS = frozenset({401, 403, 409, 429})
 JSON_TYPE = "application/vnd.github+json"
 # The only type that gives the sha of a file over 1 MB
 OBJECT_TYPE = "application/vnd.github.object+json"
@@ -28,11 +33,14 @@ MARK_READY = """mutation($id: ID!) {
 logger = logging.getLogger(__name__)
 
 
-def _failed(what: str, why: str) -> Refused:
-    return Refused(
-        f"GitHub couldn't {what}: {why}. "
+def _failed(what: str, why: str, can_pass: bool = False) -> Refused:
+    """Only says to try again if that can help."""
+    advice = (
         "Try again, and tell the owner if it keeps happening."
+        if can_pass
+        else "Tell the owner."
     )
+    return Refused(f"GitHub couldn't {what}: {why}. {advice}")
 
 
 @contextmanager
@@ -92,11 +100,9 @@ class GitHub:
         """From this branch of this repository, not a fork, and to main."""
         head = pull["head"]
         home = head["repo"] or {}  # None once a fork is deleted
-        return (
-            head["ref"] == branch
-            and home.get("full_name") == self.full_name
-            and pull["base"]["ref"] == MAIN
-        )
+        # GitHub ignores case in this name, but not in a branch's
+        is_home = str(home.get("full_name")).lower() == self.full_name.lower()
+        return head["ref"] == branch and is_home and pull["base"]["ref"] == MAIN
 
     def create(self, branch: str, title: str, body: str, is_draft: bool) -> PullRequest:
         what = "open the pull request"
@@ -125,7 +131,7 @@ class GitHub:
             answer = response.json()
             # A failure is a 200 too
             if answer.get("errors"):
-                self._log(what, response)
+                logger.warning("Could not %s: it reported an error", what)
                 raise _failed(what, "it reported an error")
             if not answer["data"]["markPullRequestReadyForReview"]:
                 raise ValueError("nothing was marked")
@@ -149,7 +155,8 @@ class GitHub:
                 with _reading(what):
                     return _text(response.json()["commit"]["sha"])
             self._log(what, response)
-        raise _failed(what, "other changes to the images kept getting there first")
+        why = "other changes to the images kept getting there first"
+        raise _failed(what, why, can_pass=True)
 
     def _sha(self, url: str, what: str) -> str:
         """The file's on pr-media, which replacing it needs, or "" if it is new."""
@@ -192,13 +199,19 @@ class GitHub:
         except httpx.HTTPError as error:
             # Only the type, because the text can quote the request's headers
             logger.warning("Could not %s: %s", what, type(error).__name__)
-            raise _failed(what, "it didn't answer") from None
-        if not response.is_success and response.status_code != allowed:
+            raise _failed(what, "it didn't answer", can_pass=True) from None
+        status = response.status_code
+        if not response.is_success and status != allowed:
             self._log(what, response)
-            raise _failed(what, f"it answered {response.status_code}")
+            can_pass = response.is_server_error or status in CAN_PASS
+            raise _failed(what, f"it answered {status}", can_pass)
         return response
 
     def _log(self, what: str, response: httpx.Response) -> None:
-        sent = response.request.headers["authorization"].removeprefix("Bearer ")
-        said = response.text.replace(sent, "***")[:MAX_LOGGED]
-        logger.warning("Could not %s: %s %r", what, response.status_code, said)
+        """Never the body, which can quote what was sent."""
+        logger.warning(
+            "Could not %s: status %s, request %r",
+            what,
+            response.status_code,
+            response.headers.get("x-github-request-id"),
+        )

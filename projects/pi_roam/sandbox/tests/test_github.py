@@ -34,6 +34,7 @@ OTHERS: dict[str, dict[str, object]] = {
     "fork": {"head": {"ref": BRANCH, "repo": {"full_name": "other/hexrepo"}}},
     "deleted fork": {"head": {"ref": BRANCH, "repo": None}},
     "wrong base": {"base": {"ref": "release"}},
+    "other case": {"head": {"ref": BRANCH.upper(), "repo": {"full_name": FULL_NAME}}},
 }
 ADDED = {"commit": {"sha": "c" * 40}}
 
@@ -101,6 +102,13 @@ def test_picks_ours_out_of_the_answer() -> None:
     assert Api(answer(body=[other, ANSWERED_PULL])).github().find_open(BRANCH) == PULL
 
 
+def test_the_case_of_the_repositorys_name_does_not_matter() -> None:
+    """GitHub ignores it, and answers with its own."""
+    home = {"head": {"ref": BRANCH, "repo": {"full_name": "SomeOne/HexRepo"}}}
+
+    assert Api(answer(body=[ANSWERED_PULL | home])).github().find_open(BRANCH) == PULL
+
+
 def test_creates_a_pull_request_to_main() -> None:
     api = Api(answer(201, ANSWERED_PULL))
 
@@ -165,7 +173,8 @@ def test_a_graphql_error_with_status_200_is_a_failure(
     with pytest.raises(Refused, match="mark the pull request ready") as refused:
         Api(answer(body=body)).github().mark_ready(PULL)
 
-    assert GITHUBS_WORDS not in str(refused.value)
+    assert GITHUBS_WORDS not in str(refused.value) + caplog.text
+    assert str(refused.value).endswith("Tell the owner.")
     assert "mark the pull request ready" in caplog.text
 
 
@@ -225,13 +234,14 @@ def test_tries_again_when_another_image_got_there_first() -> None:
     assert shas == [None, "newer", "newest"]
 
 
-def test_gives_up_after_the_third_conflict() -> None:
-    api = Api(*[answer(404), answer(409)] * 3)
+def test_gives_up_after_the_third_conflict(caplog: pytest.LogCaptureFixture) -> None:
+    api = Api(*[answer(404), answer(409, GITHUBS_WORDS)] * 3)
 
     with pytest.raises(Refused, match="Try again"):
         api.github().add("friends/x/a.png", b"picture")
 
     assert [r.method for r in api.requests] == ["GET", "PUT"] * 3
+    assert "409" in caplog.text and GITHUBS_WORDS not in caplog.text
 
 
 FAILURES = [
@@ -266,9 +276,44 @@ def test_an_error_says_what_failed_without_githubs_words_or_the_token(
     assert what in said
     if isinstance(failure, httpx.Response):
         assert str(failure.status_code) in said
-    assert GITHUBS_WORDS not in said and TOKEN not in said
-    assert what in caplog.text and TOKEN not in caplog.text
+        assert str(failure.status_code) in caplog.text
+    assert what in caplog.text
+    for text in (said, caplog.text):
+        assert GITHUBS_WORDS not in text and TOKEN not in text
     assert refused.value.__suppress_context__ or refused.value.__context__ is None
+
+
+def test_logs_githubs_number_for_a_failed_request(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    headers = {"x-github-request-id": "ABCD:1234", "x-other": GITHUBS_WORDS}
+
+    with pytest.raises(Refused):
+        Api(httpx.Response(422, headers=headers)).github().update(PULL, "T", "B")
+
+    assert "422" in caplog.text and "ABCD:1234" in caplog.text
+    assert GITHUBS_WORDS not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "can_help"),
+    [
+        *((status, True) for status in (401, 403, 409, 429, 500, 503)),
+        *((status, False) for status in (301, 400, 404, 410, 422)),
+        (None, True),
+    ],
+)
+def test_only_says_to_try_again_when_that_can_help(
+    status: int | None, can_help: bool
+) -> None:
+    failure = answer(status) if status else httpx.ConnectError("no answer")
+
+    with pytest.raises(Refused) as refused:
+        Api(failure).github().update(PULL, "T", "B")
+
+    said = str(refused.value)
+    assert ("Try again" in said) == can_help
+    assert said.endswith("Tell the owner.") != can_help
 
 
 @pytest.mark.parametrize(
@@ -279,11 +324,14 @@ def test_an_error_says_what_failed_without_githubs_words_or_the_token(
         answer(body=[{}]),
     ],
 )
-def test_an_answer_that_makes_no_sense_is_a_failure(response: httpx.Response) -> None:
+def test_an_answer_that_makes_no_sense_is_a_failure(
+    response: httpx.Response, caplog: pytest.LogCaptureFixture
+) -> None:
     with pytest.raises(Refused, match="look for the pull request") as refused:
         Api(response).github().find_open(BRANCH)
 
-    assert GITHUBS_WORDS not in str(refused.value)
+    assert GITHUBS_WORDS not in str(refused.value) + caplog.text
+    assert str(refused.value).endswith("Tell the owner.")
 
 
 def test_a_redirect_is_not_an_answer() -> None:

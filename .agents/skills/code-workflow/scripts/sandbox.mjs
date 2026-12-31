@@ -22,6 +22,7 @@ import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import { parseArgs } from "node:util";
 
 const STATE = process.env.SANDBOX_STATE ?? path.join(tmpdir(), "hexrepo-sandboxes");
@@ -175,8 +176,11 @@ const stoppedMessage = (port) =>
 function forward(options, req, res, message, replaced) {
   const call = http.request(options, (answer) => {
     res.writeHead(answer.statusCode, { ...answer.headers, ...replaced });
-    answer.pipe(res);
+    // If either side goes halfway, so does the other. There is nobody left to tell
+    pipeline(answer, res, () => {});
   });
+  // The visitor left, perhaps before there was an answer
+  res.on("close", () => res.writableFinished || call.destroy());
   call.on("error", () => (res.headersSent ? res.destroy() : res.writeHead(502).end(message)));
   req.pipe(call);
 }

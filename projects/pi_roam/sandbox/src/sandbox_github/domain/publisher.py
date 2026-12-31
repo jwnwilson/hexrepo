@@ -14,10 +14,8 @@ from sandbox_github.domain.models import (
 from sandbox_github.domain.rules import check_media, check_publish, description
 
 # A push can't be taken back, so a later failure mustn't read as "not published"
-UNFINISHED = (
-    "Your commits are published, but the pull request isn't finished. "
-    "Running this again is safe."
-)
+UNFINISHED = "Your commits are published, but the pull request isn't finished."
+TRY_AGAIN = "Try again, which is safe, and tell the owner if it keeps happening."
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +44,7 @@ class Publisher:
         except Exception as error:  # noqa: BLE001
             # Only the type, because the text could hold a secret
             logger.error("The pull request failed: %s", type(error).__name__)
-            raise Refused(UNFINISHED) from None
+            raise Refused(f"{UNFINISHED} {TRY_AGAIN}") from None
 
     def add_media(self, request: MediaRequest, content: bytes) -> str:
         """Add the image to the branch's folder, and return Markdown that shows it."""

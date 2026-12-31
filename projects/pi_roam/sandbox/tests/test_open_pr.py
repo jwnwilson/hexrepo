@@ -584,3 +584,24 @@ def test_does_not_start_without_a_repository(
 
     assert server.main() == 1
     assert "GITHUB_REPOSITORY is not set" in caplog.text
+
+
+@pytest.mark.parametrize("value", ["", "data"])
+def test_does_not_start_without_a_full_path_for_its_data(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    value: str,
+) -> None:
+    """Or it would delete a folder called `repository` wherever it was started."""
+    kept = tmp_path / value / "repository"
+    kept.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_REPOSITORY", FULL_NAME)
+    monkeypatch.setenv("OPEN_PR_DATA", value)
+    monkeypatch.setenv("OPEN_PR_SOCKET", str(tmp_path / "missing/socket"))
+
+    assert server.main() == 1
+
+    assert kept.exists()
+    assert "OPEN_PR_DATA must be a full path, such as /data" in caplog.text

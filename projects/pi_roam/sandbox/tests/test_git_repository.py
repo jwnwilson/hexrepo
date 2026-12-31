@@ -164,6 +164,24 @@ def test_never_forces_when_the_branch_moves_during_the_push(
     assert world.head(BRANCH) == theirs
 
 
+def test_refuses_work_that_is_already_in_main(world: World) -> None:
+    """Merged and its branch deleted, which a clone doesn't know until it fetches."""
+    world.work()
+    world.publish()
+    owner = world.folder / "owner"
+    git(world.folder, "clone", "-q", str(world.github), str(owner))
+    git(owner, "merge", "-q", "--no-ff", "-m", "merge", f"origin/{BRANCH}")
+    git(owner, "push", "-q", "origin", "main", f":{BRANCH}")
+    before = world.refs()
+    assert "friends" not in before
+
+    with pytest.raises(Refused) as refused:
+        world.publish()
+
+    assert str(refused.value) == "This is already in main. Run git fetch origin."
+    assert world.refs() == before
+
+
 def test_refuses_history_that_isnt_hexrepos(world: World) -> None:
     git(world.agent, "checkout", "-q", "--orphan", BRANCH)
     commit(world.agent, "unrelated")
@@ -543,6 +561,19 @@ def test_recovers_from_a_lock_a_killed_git_left(world: World, lock: str) -> None
     left.parent.mkdir(parents=True, exist_ok=True)
     left.touch()
     world.someone_else("main", "newer")  # So that main's ref has to be written
+    sha = world.work("second")
+
+    assert world.publish() == sha
+    assert world.head(BRANCH) == sha
+
+
+@pytest.mark.parametrize("gone", ["objects", "refs"])
+def test_recovers_from_a_copy_that_was_only_half_deleted(
+    world: World, gone: str
+) -> None:
+    world.work("first")
+    world.publish()
+    shutil.rmtree(world.folder / "publisher" / gone)
     sha = world.work("second")
 
     assert world.publish() == sha

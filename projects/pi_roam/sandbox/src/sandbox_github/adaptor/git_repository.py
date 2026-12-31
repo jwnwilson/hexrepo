@@ -192,8 +192,7 @@ class GitRepository:
             lock.unlink(missing_ok=True)
 
     def _create(self) -> None:
-        if (self.folder / "HEAD").exists():
-            return
+        """Every time, because it also mends a copy that was half deleted."""
         self.folder.mkdir(parents=True, exist_ok=True)
         self._run("init", "--quiet", "--bare", failure="Publishing couldn't start.")
 
@@ -259,6 +258,9 @@ class GitRepository:
             raise Refused(f"{branch} in the bundle isn't a commit.")
         if not self._merge_base(MAIN, incoming):
             raise Refused(f"{branch} doesn't build on the repository's main branch.")
+        # Or it would bring back a branch that was merged and deleted
+        if self._merge_base("--is-ancestor", incoming, MAIN):
+            raise Refused("This is already in main. Run git fetch origin.")
         if exists and not self._merge_base("--is-ancestor", THEIRS, incoming):
             raise _behind(branch)
         return self._run("rev-parse", incoming, failure=failure)

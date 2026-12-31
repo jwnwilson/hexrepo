@@ -35,10 +35,18 @@ dns.lookup = (host, options, done) => {
 // Listens on "localhost", as Vite does, which may be IPv6 only
 const DEV_SERVER = `
 import http from "node:http";
+import { writeFileSync } from "node:fs";
 const seen = (req) => ["url: " + req.url, "host: " + req.headers.host, "origin: " + req.headers.origin,
   "cookie: " + req.headers.cookie, "browser: " + process.env.BROWSER].join("\\n");
 const server = http.createServer((req, res) => {
   if (req.url === "/crash") process.exit(1);
+  if (req.url === "/half") return res.write("half", () => process.exit(1));
+  if (req.url === "/silent" || req.url === "/endless") {
+    writeFileSync("asked", "");
+    res.on("close", () => writeFileSync("left", ""));
+    if (req.url === "/endless") res.write("start");
+    return;
+  }
   res.setHeader("cache-control", "public, max-age=31536000, immutable"); // as Vite does for its dependencies
   res.end(seen(req));
 });
@@ -232,6 +240,26 @@ test("says so when the dev server has stopped", async () => {
   assert.equal(answer.status, 502);
   assert.match(await answer.text(), /Nothing is running/);
 });
+
+test("ends a page whose dev server died halfway through it", async () => {
+  await startLive();
+  const answer = await get("/half", { signal: AbortSignal.timeout(5000) });
+  await assert.rejects(answer.text(), TypeError); // and not a TimeoutError
+  assert.equal((await get("/")).status, 502);
+});
+
+for (const url of ["/silent", "/endless"]) {
+  test(`stops asking the dev server for ${url} when the visitor leaves`, async () => {
+    await startLive();
+    const visitor = http.get({ port: FIRST_PORT, host: "127.0.0.1", path: url });
+    visitor.on("error", () => {}); // it left
+    if (url === "/endless") await new Promise((done) => visitor.once("response", done));
+    await waitFor("the dev server to be asked", () => existsSync(path.join(app, "asked")));
+    visitor.destroy();
+    await waitFor("the dev server to be left", () => existsSync(path.join(app, "left")));
+    assert.equal((await get("/")).status, 200);
+  });
+}
 
 test("fails and leaves nothing running when the dev server never starts", async () => {
   const port = await freePort();

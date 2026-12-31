@@ -245,6 +245,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _stop)
     path = Path(os.environ.get("OPEN_PR_SOCKET", "/run/open-pr/socket"))
     data = Path(os.environ.get("OPEN_PR_DATA", "/data"))
+    # Or it would delete a "repository" folder wherever it was started
+    if not data.is_absolute():
+        logger.error("Couldn't start: OPEN_PR_DATA must be a full path, such as /data")
+        return 1
     with httpx.Client(timeout=GITHUB_SECONDS, follow_redirects=False) as client:
         try:
             full_name = repository()
