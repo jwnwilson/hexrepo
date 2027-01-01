@@ -174,7 +174,16 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
 
-The optional **Sandbox** checkbox [asks for a sandbox](../openhands/README.md#8-start-tasks-from-notion-optional), but those only work in OpenHands for now. In Pi Roam, the pull request says why there is none.
+### Tasks that need a sandbox
+
+Tick the optional **Sandbox** checkbox before you set a task to To Do, and it runs in one of the [sandboxes](#work-with-friends-in-sandboxes) instead of on the server. Its preview's address goes in the pull request. This needs the sandboxes set up, with a default model that works in **Shared**.
+
+- **If none is free, the task waits** in To Do, and a comment says so. It starts by itself once one is. Tasks without the tick go ahead of it.
+- **It keeps its sandbox** while it is Blocked or In Review, so you can try the preview. It gives it back when it is merged, or when you move it to Done, Backlog or To Do. Cleaning starts about ten minutes later.
+- **With two sandboxes, two such tasks in review use both.** Friends then have none, until you finish one.
+- **Starting again** with To Do begins a new session in a clean sandbox, on the same branch. Anything that wasn't published is [set aside](#when-a-sandbox-is-cleaned).
+- **Its session is in Shared**, in a project named like the task's, and not with the sessions of other tasks. Friends who are only invited to **Friends** don't see it, but can open its preview.
+- The agent there holds none of the server's secrets, and publishes with `open-pr`.
 
 Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of OpenHands' 10.
 

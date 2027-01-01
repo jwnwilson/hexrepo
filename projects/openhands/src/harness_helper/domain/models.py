@@ -76,6 +76,7 @@ class Run:
     message: str = ""
     is_reply: bool = False
     project: str = ""  # As in Notion
+    needs_sandbox: bool = False
 
 
 @dataclass(frozen=True)

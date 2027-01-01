@@ -1,7 +1,7 @@
 // The sandboxes against a real Pi Roam, with several people. `machines/` stands in for SSH. The clock is `at`, and the
 // plugin's own timer only looks once, at the start.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it, mock } from "node:test";
@@ -47,6 +47,7 @@ import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { SandboxesKind } from "../contract.ts";
 import { QUIET_MS } from "../occupancy.ts";
 import { Sandboxes } from "../sandboxes.ts";
+import { sessionFor } from "../sessions.ts";
 import { SandboxStore } from "../store.ts";
 import { RUN, type RunCommand } from "./machines/server.ts";
 import { chooseModel, eventually, installed, piOf, type World, worldOn } from "./world.ts";
@@ -677,6 +678,78 @@ it("stops an agent in a sandbox that another session uses, until it moves to a f
 	// Worked out by the shell, so only a command that ran says it
 	assert.match(results[2]!, /ran-42/);
 	assert.deepEqual(await claim(other, await session(other, "Third")), { ...TAKEN, sandbox: "sandbox-1", free: [] });
+});
+
+const start = (conversation: string) => {
+	const folder = join(world.folder, conversation);
+	return { ask: "start", conversation, folder, text: "Go", title: conversation, project: "aipet", sandbox: "yes" };
+};
+const hasFree = () => world.ask({ ask: "free_sandbox", conversation: "" });
+const sessionOfTask = (conversation: string) =>
+	world.root(async (ctx) => (await sessionFor(conversation, ctx)) as string as WorkspaceId);
+
+it("runs a task in a free sandbox of its own, and gives it back", async () => {
+	const [used, on] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	assert.deepEqual(await hasFree(), { ok: false });
+	await look(0);
+	// Came since the look, and never asked
+	await session(used, "A friend's");
+	const made: string[] = [];
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = async (machine, command, signal) => {
+		if (command[0] === "/bin/mkdir") {
+			made.push(`${machine} ${command.at(-1)}`);
+			await mkdir(command.at(-1)!, { recursive: true });
+		}
+		return run(machine, command, signal);
+	};
+	await chooseModel(world, [callAnswer("bash", { command: "echo ran-$((40 + 2))" }), "Done."]);
+	assert.deepEqual(await hasFree(), { ok: true });
+
+	assert.deepEqual(await world.ask(start("c1")), { ok: null });
+
+	assert.deepEqual(made, [`${on} ${join(world.folder, "c1")}`]);
+	assert.deepEqual(await world.ended("c1"), { ok: "finished" });
+	assert.deepEqual(await world.ask({ ask: "last_message", conversation: "c1" }), { ok: "Done." });
+	const id = await sessionOfTask("c1");
+	assert.deepEqual(await claim(on, id), { granted: true });
+	const places = await world.root(async (ctx) => {
+		const { parent } = await until((await ctx.get(Workspace, { workspace: id })).info, () => true, ctx);
+		const { info } = await ctx.get(Workspace, { workspace: parent! });
+		return until(info, () => true, ctx);
+	});
+	// Beside Friends, so that nobody invited there sees it
+	assert.deepEqual([places.name, places.parent], ["aipet", shared]);
+	assert.deepEqual(await hasFree(), { ok: false });
+	assert.deepEqual(await world.ask(start("c2")), { error: "failed" });
+
+	await look(SECOND);
+	assert.deepEqual(await world.ask({ ask: "release", conversation: "c1" }), { ok: null });
+	assert.deepEqual(await world.ask({ ask: "release", conversation: "c1" }), { error: "not_found" });
+	await look(LOOK);
+	await look(DUE);
+	await eventually(async () => assert.deepEqual(cleans, [{ machine: on, name: "c1" }]));
+});
+
+it("keeps no sandbox for a task that couldn't start", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	await look(0);
+	let friend: WorkspaceId | undefined;
+	// A friend's agent asks for it while the task starts
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = async (machine, command, signal) => {
+		if (command[0] !== "/bin/mkdir") return run(machine, command, signal);
+		await mkdir(command.at(-1)!, { recursive: true });
+		friend = await session(on);
+		await claim(on, friend);
+		return 0;
+	};
+
+	assert.deepEqual(await world.ask(start("c1")), { error: "failed" });
+
+	assert.equal(await sessionOfTask("c1"), undefined);
+	await archive(friend!);
+	await look(LOOK);
+	// The task's own session is gone too, or this would be in use
+	await looksUntil(DUE, { "sandbox-0": "free" });
 });
 
 /** What its tools answered, once the model in `session` was sent a message and said "Done.". */

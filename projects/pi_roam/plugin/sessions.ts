@@ -37,6 +37,7 @@ import {
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
 import { tasksPlugin } from "./plugin.ts";
+import { Sandboxes } from "./sandboxes.ts";
 import { ConversationStore, type Row } from "./store.ts";
 
 export type Answer = { readonly ok: string | boolean | null } | { readonly error: "not_found" | "failed" };
@@ -55,6 +56,8 @@ const ANSWER_LIMIT_MS = 60_000;
 const QUIET_CHECKS = 3;
 const QUIET_CHECK_MS = 300;
 export const NAME_MAX = 200;
+const ARCHIVE_TRIES = 20;
+const ARCHIVE_PAUSE_MS = 500;
 const UNTITLED = "Untitled task";
 /** How far back the last answer may be: Pi Roam's own limit. */
 const ENTRIES = 100;
@@ -75,6 +78,8 @@ const WORDLESS: ReadonlySet<string> = new Set(["orphaned", "turn_limit"]);
 const KINDS = new Map<unknown, Kind>([
 	["status", { needs: [], answer: async ({ conversation }, ctx) => ({ ok: await status(conversation!, ctx) }) }],
 	["start", { needs: ["folder", "text", "title", "project"], answer: start }],
+	["free_sandbox", { needs: [], answer: hasFreeSandbox }],
+	["release", { needs: [], answer: release }],
 	["rename", { needs: ["title"], answer: rename }],
 	["send", { needs: ["text"], answer: send }],
 	["has_message", { needs: ["text", "since"], answer: hasMessage }],
@@ -151,13 +156,13 @@ async function runsOf(session: SessionId, ctx: ServerCtx) {
 	return { main: all.find(({ conversation }) => conversation === main), all };
 }
 
-async function start({ conversation, folder, text, title, project }: Fields, ctx: ServerCtx): Promise<Answer> {
+async function start({ conversation, folder, text, title, project, sandbox }: Fields, ctx: ServerCtx): Promise<Answer> {
 	const row =
 		(await liveRow(conversation!, ctx)) ??
 		(await save(
 			{
 				conversation: conversation!,
-				session: await makeSession(folder!, title!, project!, ctx),
+				session: await (sandbox ? makeInSandbox : makeHere)(folder!, title!, project!, ctx),
 				request: "",
 				digest: "",
 				sentAt: epochNow(),
@@ -170,20 +175,81 @@ async function start({ conversation, folder, text, title, project }: Fields, ctx
 	return DONE;
 }
 
-async function makeSession(folder: string, title: string, project: string, ctx: ServerCtx): Promise<SessionId> {
+async function makeHere(folder: string, title: string, project: string, ctx: ServerCtx): Promise<SessionId> {
 	await mkdir(folder, { recursive: true });
-	const things = await ctx.get(Things, {});
 	const device = await ctx.get(OneThing, { kind: ThisDevice.name });
 	const machine = (await until(device.thing, (id) => id !== "", ctx)) as string as MachineId;
-	const place = await projectCalled(project, dirname(dirname(folder)), ctx);
+	const pi = await (await ctx.get(Things, {})).pi({}, ctx);
+	// Sessions that the owner starts there begin in this folder. Tasks have folders of their own
+	const place = await projectCalled(project, pi, { folder: dirname(dirname(folder)) }, ctx);
+	return makeSession(place, { machine, folder }, title, ctx);
+}
+
+async function hasFreeSandbox(_fields: Fields, ctx: ServerCtx): Promise<Answer> {
+	return { ok: (await (await ctx.get(Sandboxes, {})).free({}, ctx)) !== null };
+}
+
+/** In a free sandbox, which is this session's from then on, and in a project beside the friends' one. */
+async function makeInSandbox(folder: string, title: string, project: string, ctx: ServerCtx): Promise<SessionId> {
+	const sandboxes = await ctx.get(Sandboxes, {});
+	const free = await sandboxes.free({}, ctx);
+	if (free === null) throw new Error("No sandbox is free");
+	const { place: shared, machine } = free;
+	// First, because Pi Roam only takes a folder that is there
+	const home = await sandboxes.makeFolder({ machine, folder }, ctx);
+	// The project starts in the home folder, because cleaning moves every folder inside it away
+	const place = await projectCalled(project, shared, { folder: home, machine }, ctx);
+	const session = await makeSession(place, { machine, folder }, title, ctx);
+	try {
+		const answer = await sandboxes.claim({ machine, session: session as string as WorkspaceId }, ctx);
+		if (!answer.granted) throw new Error("Another session took the sandbox");
+		return session;
+	} catch (error) {
+		// Or it would keep the sandbox, and nobody would know of it
+		await archive(session, place, ctx);
+		throw error;
+	}
+}
+
+/** Archives a session, which frees its sandbox. */
+async function release({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const row = await liveRow(conversation!, ctx);
+	if (row === undefined) return NOT_FOUND;
+	const { parent } = await until((await ctx.get(Workspace, { workspace: row.session })).info, () => true, ctx);
+	if (parent === null) return NOT_FOUND;
+	await archive(row.session, parent, ctx);
+	return DONE;
+}
+
+export async function archive(session: SessionId, parent: WorkspaceId, ctx: ServerCtx): Promise<void> {
+	const place = withTicks(await ctx.get(Workspace, { workspace: parent }), "move");
+	if (place === undefined) throw new Error("The server may not archive a session here");
+	for (let left = ARCHIVE_TRIES; ; left--) {
+		try {
+			await place.archiveWorkspace({ workspace: session, archived: true }, ctx);
+			return;
+		} catch (error) {
+			// Refused while Pi Roam is still making the session, and nothing tells when it's done
+			if (left <= 1) throw error;
+			await pause(ARCHIVE_PAUSE_MS, undefined, { signal: ctx.abortSignal });
+		}
+	}
+}
+
+async function makeSession(
+	place: WorkspaceId,
+	location: { readonly machine: MachineId; readonly folder: string },
+	title: string,
+	ctx: ServerCtx,
+): Promise<SessionId> {
 	const { workspace } = await makeWorkspace(
-		things,
+		await ctx.get(Things, {}),
 		SessionWorkspace,
 		{
 			workspace: place,
 			name: nameOf(title),
 			by: BY,
-			input: { location: { kind: "folder", location: { machine, folder } }, model: await modelIn(place, ctx) },
+			input: { location: { kind: "folder", location }, model: await modelIn(place, ctx) },
 		},
 		ctx,
 	);
@@ -209,24 +275,22 @@ function keyOf(name: string): string {
 	return name.trim().replace(/\s+/g, " ").toUpperCase().toLowerCase(); // Upper case first, so that ß is ss
 }
 
-/** The oldest one with this name right below Pi, not a nested one, which may be shared. Made if there is none. */
-async function projectCalled(name: string, folder: string, ctx: ServerCtx): Promise<WorkspaceId> {
+/** The oldest one with this name right below `above`, not a nested one, which may be shared. Made if there is none. */
+async function projectCalled(
+	name: string,
+	above: WorkspaceId,
+	input: { readonly folder: string; readonly machine?: MachineId },
+	ctx: ServerCtx,
+): Promise<WorkspaceId> {
 	const things = await ctx.get(Things, {});
-	const pi = await things.pi({}, ctx);
-	const { rows } = await until((await ctx.get(Workspace, { workspace: pi })).children, () => true, ctx);
+	const { rows } = await until((await ctx.get(Workspace, { workspace: above })).children, () => true, ctx);
 	const wanted = keyOf(nameOf(name));
 	const [found] = rows
 		.filter((row) => row.kind === Project.name && keyOf(row.name) === wanted)
 		.map(({ workspace }) => workspace)
 		.sort(); // By age, because IDs start with the time
 	if (found !== undefined) return found;
-	// Sessions that the owner starts there begin in `folder`. Tasks have folders of their own
-	const made = await makeWorkspace(
-		things,
-		Project,
-		{ workspace: pi, name: nameOf(name), by: BY, input: { folder } },
-		ctx,
-	);
+	const made = await makeWorkspace(things, Project, { workspace: above, name: nameOf(name), by: BY, input }, ctx);
 	return made.workspace;
 }
 

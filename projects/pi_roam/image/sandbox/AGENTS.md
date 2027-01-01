@@ -22,10 +22,15 @@ open-pr --title "<title>" --body-file <file> --for "<who asked>"
 It prints the pull request's address. Run it again after more commits or a new
 description. Add `--ready` when it is ready for review.
 
+If the task names a branch, such as `agent/notion-...`, work on that one instead of
+`friends/...`, and leave out `--for`.
+
 Instead of `publish-media.sh`, run `open-pr media <file>...`. It prints the
 Markdown for each image. They are public at once.
 
 ## Show your work from the start
+
+If a task asks you to start a sandbox, this live preview is what it means.
 
 Start a live preview at the beginning of a job, before you change anything, and
 post its address in the session. Hexrepo's `code-workflow` skill has the command,

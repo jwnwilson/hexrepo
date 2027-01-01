@@ -1,7 +1,7 @@
 """One pass over the board. Nothing is kept in memory between passes."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
@@ -55,7 +55,7 @@ class TaskRunner:
             self._name_conversations(tasks)
 
     def _work(self, tasks: Sequence[Task], is_on: bool) -> None:
-        state = self.store.load()
+        state = self._release_sandboxes(self.store.load(), tasks)
         waiting = tuple(task for task in tasks if task.status in WAITING)
         # A paused server leaves merging to the one that is on
         if is_on:
@@ -88,6 +88,58 @@ class TaskRunner:
         if names != state.names:
             kept = dict(list(names.items())[-KEEP_NAMES:])
             self.store.save(replace(state, names=kept))
+
+    # Sandboxes
+
+    def _release_sandboxes(self, state: State, tasks: Sequence[Task]) -> State:
+        """Ends the conversations whose tasks are done with their sandbox."""
+        known = {task.page_id: task for task in tasks}
+        current = state.current.conversation_id if state.current else None
+        for conversation, page_id in state.sandboxes.items():
+            if conversation == current:
+                continue
+            try:
+                if self._still_needs(conversation, page_id, known):
+                    continue
+                self.agent.release(conversation)
+            except NotFound:
+                logger.info("Session %s is gone already", conversation)
+            except ServiceError as error:
+                logger.warning("Could not give a sandbox back. %s", error)
+                continue  # The next pass tries again
+            state = state.release(conversation)
+            self.store.save(state)
+        return state
+
+    def _still_needs(
+        self, conversation: str, page_id: str, known: Mapping[str, Task]
+    ) -> bool:
+        try:
+            # Those that are done aren't among the known ones
+            task = known.get(page_id) or self.board.task(page_id)
+        except PageGone:
+            return False
+        is_open = task.status not in (*CLOSED, Status.TO_DO)
+        return is_open and task.conversation_id == conversation
+
+    def _has_free_sandbox(self) -> bool | None:
+        """None if nobody can tell, which must not hold up other tasks."""
+        try:
+            return self.agent.has_free_sandbox()
+        except ServiceError as error:
+            logger.warning("Could not check the sandboxes. %s", error)
+            return None
+
+    def _say_no_room(self, task: Task) -> None:
+        """Once, for as long as it waits."""
+        try:
+            comments = self.board.comments(task.page_id)
+        except ServiceError as error:
+            logger.warning("Could not read a task's comments. %s", error)
+            return
+        ours = [comment.text for comment in comments if comment.is_ours]
+        if ours[-1:] != [prompts.NO_ROOM]:
+            self._say(task.page_id, prompts.NO_ROOM)
 
     # Tasks waiting for the owner
 
@@ -213,8 +265,7 @@ class TaskRunner:
     # New tasks
 
     def _take_next(self, state: State, tasks: Sequence[Task]) -> None:
-        ready = (task for task in tasks if task.status == Status.TO_DO)
-        task = next((task for task in ready if is_settled(task, self.now)), None)
+        task = self._next_ready(tasks)
         if task is None:
             return
         text = self.board.read(task.page_id)
@@ -241,11 +292,28 @@ class TaskRunner:
             is_launched=False,
             message=message,
             project=task.project,
+            needs_sandbox=task.needs_sandbox,
         )
         seen = tuple(comment.id for comment in comments)
         started = state.start(run, Record(seen, digest(task.title, text)))
         self.store.save(started)
         self._launch(started, run)
+
+    def _next_ready(self, tasks: Sequence[Task]) -> Task | None:
+        ready = tuple(
+            task
+            for task in tasks
+            if task.status == Status.TO_DO and is_settled(task, self.now)
+        )
+        for task in ready:
+            if not task.needs_sandbox:
+                return task
+            has_room = self._has_free_sandbox()
+            if has_room:
+                return task
+            if has_room is False:
+                self._say_no_room(task)
+        return None
 
     def _branch(self, task: Task) -> str:
         pull = self._other_pull(task)
@@ -273,7 +341,12 @@ class TaskRunner:
             default = self.tool.default_project
             project = "" if default is None else run.project or default
             self.agent.start(
-                run.conversation_id, folder, run.message, run.title, project
+                run.conversation_id,
+                folder,
+                run.message,
+                run.title,
+                project,
+                needs_sandbox=run.needs_sandbox,
             )
         self.store.save(state.mark_launched(self.now))
         logger.info("Started a turn in session %s", run.conversation_id)

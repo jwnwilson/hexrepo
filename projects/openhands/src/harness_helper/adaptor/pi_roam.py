@@ -36,10 +36,29 @@ class PiRoamAgent:
             return status
         raise ServiceError("Pi Roam sent an unexpected status")
 
+    def has_free_sandbox(self) -> bool:
+        return self._ask("free_sandbox", "") is True
+
+    def release(self, conversation_id: str) -> None:
+        self._ask("release", conversation_id)
+
     def start(
-        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+        self,
+        conversation_id: str,
+        folder: str,
+        prompt: str,
+        title: str,
+        project: str,
+        *,
+        needs_sandbox: bool = False,
     ) -> None:
-        values = {"folder": folder, "text": prompt, "title": title, "project": project}
+        values = {
+            "folder": folder,
+            "text": prompt,
+            "title": title,
+            "project": project,
+            "sandbox": "yes" if needs_sandbox else "",
+        }
         self._ask("start", conversation_id, **values)
 
     def send(self, conversation_id: str, text: str) -> None:

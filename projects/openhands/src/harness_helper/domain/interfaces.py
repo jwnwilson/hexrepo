@@ -25,10 +25,23 @@ class Agent(Protocol):
     def status(self, conversation_id: str) -> str | None:
         """In OpenHands' words, or None if there is no such session."""
 
+    def has_free_sandbox(self) -> bool:
+        """Whether a task that needs a sandbox can start now."""
+
     def start(
-        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+        self,
+        conversation_id: str,
+        folder: str,
+        prompt: str,
+        title: str,
+        project: str,
+        *,
+        needs_sandbox: bool = False,
     ) -> None:
         """`project` is empty if the tool has none."""
+
+    def release(self, conversation_id: str) -> None:
+        """Ends a conversation that is done with its sandbox."""
 
     def send(self, conversation_id: str, text: str) -> None: ...
 
