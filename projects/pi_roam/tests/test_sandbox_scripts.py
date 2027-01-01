@@ -161,9 +161,9 @@ def test_waits_for_everything_that_it_deploys(cluster: Path) -> None:
     assert {"statefulset/sandbox", *previews, *others} == set(waited)
 
 
-@pytest.mark.parametrize(("number", "warns"), [(3, False), (4, True)])
+@pytest.mark.parametrize(("number", "warns"), [(2, False), (3, True)])
 def test_warns_when_memory_may_run_out(cluster: Path, number: int, warns: bool) -> None:
-    """The node has 15.6 GB. Each sandbox may use 4 GB, and the rest needs 3.5 GB."""
+    """The node has 15.6 GB. Each sandbox may use 6 GB, and the rest needs 3.5 GB."""
     ask_for(cluster, number)
 
     code, output = github_deploys(cluster)
