@@ -1,4 +1,5 @@
-"""The agent must stay contained, and only the login may reach Pi Roam."""
+"""The agent must stay contained, and only the login and the webhooks' filter may
+reach Pi Roam."""
 
 import re
 from pathlib import Path
@@ -178,13 +179,18 @@ def test_everything_is_blocked_unless_allowed(manifests: list[Manifest]) -> None
     assert policy == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
 
 
-def test_only_the_login_can_reach_pi_roam(manifests: list[Manifest]) -> None:
+def test_only_the_login_and_the_webhooks_filter_can_reach_pi_roam(
+    manifests: list[Manifest],
+) -> None:
     policy = find(manifests, "NetworkPolicy", "roam")["spec"]
 
     assert policy["podSelector"] == {"matchLabels": {"app": "roam"}}
     assert policy["ingress"] == [
         {
-            "from": [{"podSelector": {"matchLabels": {"app": "login"}}}],
+            "from": [
+                {"podSelector": {"matchLabels": {"app": "login"}}},
+                {"podSelector": {"matchLabels": {"app": "hooks"}}},
+            ],
             "ports": [{"port": 8799, "protocol": "TCP"}],
         }
     ]
@@ -223,7 +229,9 @@ def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:
     assert policy["ingress"][0]["ports"] == [{"port": 8089, "protocol": "TCP"}]
 
 
-def test_visitors_only_reach_the_login(manifests: list[Manifest]) -> None:
+def test_visitors_only_reach_the_login_and_the_webhooks_filter(
+    manifests: list[Manifest],
+) -> None:
     services = {
         path["backend"]["service"]["name"]
         for ingress in manifests
@@ -232,8 +240,9 @@ def test_visitors_only_reach_the_login(manifests: list[Manifest]) -> None:
         for path in rule["http"]["paths"]
     }
 
-    # test_previews.py checks that a preview's service is its login
-    assert services == {"login", "preview-1", "preview-2"}
+    # test_previews.py checks that a preview's service is its login, and test_hooks.py
+    # what the filter lets through
+    assert services == {"login", "hooks", "preview-1", "preview-2"}
     assert not [
         m
         for m in manifests

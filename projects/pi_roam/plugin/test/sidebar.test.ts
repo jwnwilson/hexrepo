@@ -11,10 +11,11 @@ import { DESKTOP, openPage, owner, type TestServer, thingsStore } from "@earendi
 import { tasksPlugin } from "../plugin.ts";
 import { sessionFor } from "../sessions.ts";
 import { LIST, TASK } from "./stand-in.ts";
-import { automations, boardIn, eventually, installed, worldOn } from "./world.ts";
+import { automations, boardIn, eventually, installed, webhooks, worldOn } from "./world.ts";
 
-const ENTRY = '[data-coding-rail] a[href*="/t/"]';
+const ENTRY = '[data-coding-rail] a[href*="/t/"]:not([data-automations-rail])';
 const AUTOMATIONS = "[data-automation-section]";
+const WEBHOOKS = "[data-automations-rail]";
 /** The project that holds the session. */
 const PROJECT = '[data-coding-item-of="place"]';
 
@@ -75,7 +76,7 @@ async function schedule(server: TestServer): Promise<void> {
 
 it("lists the plugins together above the projects, with a line between them", async () => {
 	await answerWithStandIn();
-	const plugins = [await installed(), await automations()];
+	const plugins = [await installed(), await automations(), await webhooks()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
 	/** The top of each one on the screen, so that a hidden one doesn't count. */
@@ -91,12 +92,13 @@ it("lists the plugins together above the projects, with a line between them", as
 			const found = [
 				await tops(ENTRY),
 				await tops(AUTOMATIONS),
+				await tops(WEBHOOKS),
 				await tops("[data-plugins-end]"),
 				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),
-				[1, 1, 1, 1],
+				[1, 1, 1, 1, 1],
 			);
 			const inOrder = found.flat();
 			assert.deepEqual(

@@ -1,5 +1,5 @@
-// Runs on every session's worker: reads and writes its history for the server, and keeps its agents out of a sandbox
-// that another session uses.
+// Runs on every session's worker: reads and writes its history for the server, and limits its agents: which tools they
+// have, and that they stay out of a sandbox that another session uses.
 import {
 	allow,
 	type Context,
@@ -14,13 +14,23 @@ import {
 import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { chord, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
-import { SessionHarness, SessionSettings, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import {
+	HarnessPlugins,
+	SessionHarness,
+	SessionSettings,
+	thingHarness,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { AUTOMATION_GATE } from "./automation-gate.ts";
 import { SandboxesKind, SessionHistory } from "./contract.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { NOT_KNOWN, refusal, usesMachine } from "./sandbox-gate.ts";
 
 export default defineFacet((host) => {
+	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
+		self.contribute(HarnessPlugins, [AUTOMATION_GATE]);
+		return {};
+	});
 	// Only for sessions in a project with the sandboxes, because only their agents hold the item
 	contribute(host, tasksPlugin.id("sandbox-gate"), (self) => {
 		const harness = self.registry(SessionHarness);

@@ -25,3 +25,10 @@ spec:
               service:
                 name: login
                 port: {number: 4180}
+          # Only these go round the login
+          - path: /x/superdao.automations/hook
+            pathType: Prefix
+            backend:
+              service:
+                name: hooks
+                port: {number: 8080}
