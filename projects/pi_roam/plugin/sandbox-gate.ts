@@ -18,10 +18,16 @@ export const NOT_KNOWN =
 
 /** Why this agent can't use the sandbox, and what to do instead. */
 export function refusal({ sandbox, reason, free }: Extract<Claimed, { granted: false }>): string {
-	const why =
-		reason === "cleaning"
-			? `${sandbox} is being cleaned, which takes a few minutes`
-			: `Another session is using ${sandbox}, and only one may at a time`;
+	const why = {
+		in_use: `Another session is using ${sandbox}, and only one may at a time`,
+		cleaning: `${sandbox} is being cleaned, which takes a few minutes`,
+		taken:
+			`The owner took ${sandbox} from this session, so that others can use it. Programs and Docker data there are ` +
+			"gone, and the files are kept for 7 days in ~/.set-aside on it",
+	}[reason];
+	if (free.some(({ name }) => name === sandbox)) {
+		return `${why}. Nothing was run. It is clean and free again: tell the people in this session, then start again there.`;
+	}
 	const [other] = free;
 	if (other === undefined) {
 		return (

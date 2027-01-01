@@ -1,10 +1,12 @@
 """Asks the Pi Roam plugin about its sessions."""
 
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TextIO
 
 from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
+from harness_helper.domain.models import Task
 
 
 class PiRoamAgent:
@@ -46,6 +48,18 @@ class PiRoamAgent:
 
     def has_free_sandbox(self) -> bool:
         return self._ask("free_sandbox", "") is True
+
+    def show_waiting(self, tasks: Sequence[Task]) -> None:
+        waiting = [
+            {
+                "id": task.page_id,
+                "name": task.name,
+                # Nothing says when it was set to To Do, but that was an edit
+                "since": int(task.edited_at.timestamp() * 1000),
+            }
+            for task in tasks
+        ]
+        self._ask("waiting", "", tasks=json.dumps(waiting))
 
     def release(self, conversation_id: str) -> None:
         self._ask("release", conversation_id)

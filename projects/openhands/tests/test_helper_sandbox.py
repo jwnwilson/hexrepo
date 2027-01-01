@@ -70,6 +70,37 @@ def test_other_tasks_go_ahead(world: World, service: Service, can_tell: bool) ->
     assert (NO_ROOM in world.our_comments) is can_tell
 
 
+def test_shows_which_tasks_wait(world: World, service: Service) -> None:
+    service.tool = replace(service.tool, default_project="Hexrepo")
+    world.sandbox_only = {"Friends"}
+    world.add("p3", needs_sandbox=True)
+    world.add("p4", project="Friends")
+    world.add("p5", Status.BLOCKED, needs_sandbox=True)
+    world.has_room = False
+
+    # Also while p1 is worked on
+    for _ in range(2):
+        service.run()
+        assert world.status_of("p1") == Status.IN_PROGRESS
+        assert world.shown_waiting == ["p3", "p4"]
+
+    world.has_room = True
+    for question in ("has_free_sandbox", "is_sandbox_only", "show_waiting"):
+        world.fail = {question: ServiceError("no answer")}
+        service.run()
+        assert world.shown_waiting == ["p3", "p4"]
+
+    world.fail = {}
+    service.run()
+    assert world.shown_waiting == []
+
+    world.has_room = False
+    service.run()
+    service.switch(is_on=False)
+    service.run()
+    assert world.shown_waiting == []
+
+
 def test_always_uses_one_in_a_project_that_allows_nothing_else(
     world: World, service: Service
 ) -> None:
