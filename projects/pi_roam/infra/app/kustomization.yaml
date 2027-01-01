@@ -1,5 +1,5 @@
-# Render with scripts/render.sh, which fills in the number of sandboxes and
-# repeats preview.yaml for each. It needs
+# Render with scripts/render.sh, which fills in the sandboxes' number and
+# size, and repeats preview.yaml for each address. It needs
 # --load-restrictor LoadRestrictionsNone, because the GitHub token job and Docker's
 # user list are shared with projects/openhands.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -11,6 +11,7 @@ resources:
   - network.yaml
   - roam.yaml
   - sandbox.yaml
+  - manager.yaml
   - preview.yaml
   - login.yaml
   - hooks.yaml

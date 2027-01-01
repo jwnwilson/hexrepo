@@ -9,7 +9,7 @@ Services -> the same way -> hooks (only webhooks) ------------> Pi Roam
 
 It has its own namespace, `pi-roam`, so you can delete it without touching OpenHands. They share the Auth0 application, the GitHub App and `desktop-worker-01`.
 
-Friends can work with you, in [sandboxes](#work-with-friends-in-sandboxes) that hold none of the server's secrets. The [sandbox](sandbox) folder holds `open-pr`, which publishes their agents' work, because those can't push.
+Friends can work with you, in [sandboxes](#work-with-friends-in-sandboxes) that hold none of the server's secrets. The [sandbox](sandbox) folder holds `open-pr`, which publishes their agents' work, because those can't push. The [manager](manager) folder holds the service that restarts and resizes them.
 
 ## Set up
 
@@ -143,7 +143,7 @@ About ten minutes after its last session is archived, or at once if you press **
 
 **To bring files back**, restore the session with **Restore session…**, and ask its agent to fetch them from `~/.set-aside`. Do it within 7 days. After that, only what was pushed is left.
 
-Cleaning protects the next job from leftovers and mistakes, not from someone who sets out to tamper with a sandbox. A later job can also read the files that were set aside. To be sure that nothing still runs, restart the pod, for example `kubectl delete pod -n pi-roam sandbox-0`. Its files, caches and Docker images stay even then.
+Cleaning protects the next job from leftovers and mistakes, not from someone who sets out to tamper with a sandbox. A later job can also read the files that were set aside. To be sure that nothing still runs, press **Restart** in **Sandboxes**. Its files, caches and Docker images stay even then.
 
 ### Disk space
 
@@ -155,18 +155,22 @@ kubectl exec -n pi-roam sandbox-0 -c sandbox -- docker --host=unix:///run/docker
 kubectl exec -n pi-roam sandbox-0 -c sandbox -- df -h /home/pi   # what is left on the node
 ```
 
-### Change the number of sandboxes
+### Change the sandboxes
 
-The number is in [infra/app/sandbox-count](infra/app/sandbox-count), from 1 to 5. Change it with a pull request, because merging deploys it. DNS already has all five addresses.
+Only you can, in **Sandboxes** in the sidebar. None of this needs a deploy, and later deploys keep what you chose.
 
-**More:**
+- **Restart one** with its **Restart** button. Files stay. Programs and Docker containers stop, and previews come back. A session that uses it keeps it.
+- **Change the memory or CPUs** with **Change**. All sandboxes get the same. Free ones restart with the new size at once, and the others once they are free, or when you restart them. Docker has its own 1.5 GB in each, which this doesn't change.
+- **Change the number** with **Change**, from 1 to 5. The highest go first, and not while one of those is in use: archive its session or press **Free it**. Keep their machines in Pi Roam, which shows them as **Off**. Their files stay.
+- **It warns** when the sandboxes together may use more memory than the computer has. You can still save that, because they rarely use it all at once. If the memory does run out, Linux stops a program.
 
-1. On the pull request's branch, run `make sandbox-setup`, and add any new callback address in Auth0.
-2. Merge.
-3. Add the new SSH machine in Global, as in [Set up the sandboxes](#set-up-the-sandboxes).
-4. Run `make sandbox-key` from an updated `main`, then **Test connection**.
+The first time that you use a higher number, for each new sandbox:
 
-**Fewer:** the highest numbers go. Archive their sessions first, and keep their machines in Pi Roam until the deploy is done. The deploy stops if a sandbox that it would remove is in use. A removed sandbox's files stay on the node.
+1. Check that Auth0 has its callback address: `make sandbox-setup` prints all five.
+2. Add its SSH machine in Global, as in [Set up the sandboxes](#set-up-the-sandboxes).
+3. Wait a minute, run `make sandbox-key` from an updated `main`, then **Test connection**.
+
+The page shows the memory that each uses, about every 30 seconds. [infra/app/sandbox-defaults](infra/app/sandbox-defaults) has the number, memory and CPUs for a first install only. On the cluster they are in the ConfigMap `sandbox-settings`. The [manager](manager) service makes the changes, because Pi Roam itself may not.
 
 ### What a preview can't do
 
@@ -400,7 +404,7 @@ Our plugin adds this. Remove it once Pi Roam can fork sessions by itself. After 
 | `make deploy` | Install, or apply changed settings. Only restarts Pi Roam if something changed |
 | `make verify` | Check the login and the agent's limits |
 | `make sandbox-setup` | Save the settings of the previews' login, and print their Auth0 callback addresses |
-| `make sandbox-key` | Let Pi Roam sign in to its [sandboxes](#work-with-friends-in-sandboxes) |
+| `make sandbox-key` | Let Pi Roam sign in to its [sandboxes](#work-with-friends-in-sandboxes). Run it again after you add one |
 | `make login-link` | Print a one-time link that signs a browser in as the owner, if Auth0 alone doesn't |
 | `make status`, `make logs`, `make shell` | Look at the running pods |
 | `make notion-check` | Test the connections and list waiting tasks. Changes nothing |
@@ -420,6 +424,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **If you lose a device**, ending its sign-in in Pi Roam isn't enough, because its Auth0 login gets a new one. First sign that device out of your Google account and end its session in Auth0 (**User Management > Users**). Then put a new `OAUTH2_PROXY_COOKIE_SECRET` in `.env.roam` (`openssl rand -hex 16`) and run `make deploy`, which logs everyone out of this address. Then end its sign-in under **Your settings > Sign-ins and security**.
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
+- **The agent can restart and resize the sandboxes** too, because it runs beside Pi Roam, whose page does that through a small service. That service can do nothing else, and never deletes files. It keeps to the page's highest and lowest numbers, but it doesn't know who uses a sandbox, so an agent could switch off one in use. This is about sessions on **This device** again: a sandbox can't reach it.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard) and [Usage](#see-what-the-agents-use) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
 - **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage: change both of its lines in `image/Dockerfile`, and `plugin/package.json`.
@@ -436,6 +441,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | The page keeps trying to reconnect | The Auth0 login lasts a week. Reload the page to log in again |
 | Pi Roam says that you're signed out, or not its owner | Reload the page. If that doesn't help, check that your address is first in `ALLOWED_EMAIL`, and run `make deploy`. Until it's fixed, `make login-link` prints a link that signs in one browser, once, within 10 minutes |
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |
+| **Sandboxes** says that the service for restarts doesn't answer | Run `kubectl get pods -n pi-roam` and `kubectl logs -n pi-roam deployment/sandbox-manager`. The sandboxes work without it |
+| A new sandbox can't be reached | It has no key yet: run `make sandbox-key`, then **Test connection** on its machine |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
 | A Notion task is Blocked with an error straight away | The comment on the task gives the error. Usually the default model is missing or not in your plan, or the Claude key reached its limit. Choose another in **Session defaults**, for Global and for the task's project, then set the task to To Do. A reply would go on with the old model |

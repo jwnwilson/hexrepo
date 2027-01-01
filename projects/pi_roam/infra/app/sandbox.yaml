@@ -1,6 +1,7 @@
 # Where friends' agents work. Pi Roam uses each pod as a machine, over SSH, so
 # nothing here may hold a secret that a friend shouldn't have.
-# scripts/render.sh fills in how many there are.
+# scripts/render.sh fills in how many there are, and the size of each. The owner
+# changes those in Pi Roam: see manager.yaml.
 apiVersion: v1
 kind: Service
 metadata:
@@ -22,6 +23,9 @@ spec:
   serviceName: sandbox
   replicas: SANDBOX_COUNT
   podManagementPolicy: Parallel
+  # Or a new size would restart every sandbox at once, also those in use. Pi Roam
+  # restarts the free ones, and scripts/deploy.sh all that are out of date
+  updateStrategy: {type: OnDelete}
   selector:
     matchLabels: {app: sandbox}
   template:
@@ -88,7 +92,7 @@ spec:
           securityContext: *locked
           resources:
             requests: {cpu: 100m, memory: 256Mi}
-            limits: {cpu: "4", memory: 4Gi} # A game's dev server and tests need over 2
+            limits: {cpu: SANDBOX_CPUS, memory: SANDBOX_MEMORYGi}
           volumeMounts:
             - {name: state, mountPath: /home/pi, subPath: home}
             # Outside the home folder, which is emptied after each job

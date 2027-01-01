@@ -17,6 +17,7 @@
 !pi_roam/plugin/forks.ts
 !pi_roam/plugin/history.ts
 !pi_roam/plugin/inbox.ts
+!pi_roam/plugin/manager.ts
 !pi_roam/plugin/messages.ts
 !pi_roam/plugin/names.ts
 !pi_roam/plugin/notice.tsx
@@ -31,6 +32,7 @@
 !pi_roam/plugin/sandbox-keeper.ts
 !pi_roam/plugin/sandbox-list.module.css
 !pi_roam/plugin/sandbox-list.tsx
+!pi_roam/plugin/sandbox-pool.tsx
 !pi_roam/plugin/sandbox-sight.ts
 !pi_roam/plugin/sandboxes.ts
 !pi_roam/plugin/server.ts
@@ -53,5 +55,6 @@
 !pi_roam/sandbox/pyproject.toml
 !pi_roam/sandbox/uv.lock
 !pi_roam/sandbox/src/sandbox_github
+!pi_roam/manager/src/sandbox_manager
 !openhands/src/harness/__init__.py
 !openhands/src/harness/github_token.py

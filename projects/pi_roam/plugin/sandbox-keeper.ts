@@ -10,18 +10,29 @@ import {
 	bool,
 	type Context,
 	int,
+	nul,
 	obj,
 	type Static,
 	str,
+	union,
 	WorkspaceId,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { type MachineHost, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { type Claimed, SandboxState, type WaitingTask, WaitingTasks } from "./contract.ts";
+import {
+	type Claimed,
+	type Managed,
+	Pool,
+	type PoolSettings,
+	SandboxState,
+	type WaitingTask,
+	WaitingTasks,
+} from "./contract.ts";
+import type { Manager } from "./manager.ts";
 import { claimed, cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
-import { readSight, type SeenSandbox, type Sight, starterOf, type UsedBy } from "./sandbox-sight.ts";
+import { readSight, type SeenSandbox, type Sight, sandboxName, starterOf, type UsedBy } from "./sandbox-sight.ts";
 import type { ServerCtx, ServerHost } from "./sessions.ts";
 import { type ClaimRow, type Released, type SandboxRow, SandboxStore } from "./store.ts";
 
@@ -57,13 +68,15 @@ export const Shown = obj({
 	sandboxes: arr(ShownSandbox),
 	waiting: arr(ShownSession),
 	tasks: WaitingTasks,
+	pool: union([Pool, nul()]),
 });
 export type Shown = Static<typeof Shown>;
-export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [] };
+export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [], pool: null };
 
 export type KeeperOptions = {
 	readonly host: () => ServerHost;
 	readonly machines: () => MachineKeep;
+	readonly manager: Manager;
 	/** What the deploy reads. */
 	readonly statusFile: () => string;
 	readonly show: (shown: Shown) => void;
@@ -90,6 +103,8 @@ export class SandboxKeeper {
 	#looking: Promise<void> = Promise.resolve();
 	#places: Places = new Map();
 	#tasks: readonly WaitingTask[] = [];
+	/** How many run, or soon will. Kept for when the manager doesn't answer. */
+	#number: number | undefined;
 
 	constructor(options: KeeperOptions) {
 		this.#options = options;
@@ -139,21 +154,74 @@ export class SandboxKeeper {
 
 	/** Takes a sandbox from this session, and starts to clean it. */
 	async takeBack(name: string, session: WorkspaceId, context: Context): Promise<Released> {
-		// After any look under way, which would save what it read before
-		const released = this.#looking.then(() =>
+		const released = this.#inTurn(() =>
 			this.#host.root(
 				async (ctx) => (await ctx.get(SandboxStore, {})).takeBack({ name, session }, ctx),
 				this.#within(READ_LIMIT_MS),
 			),
 		);
-		this.#looking = released.then(
-			() => {},
-			() => {},
-		);
 		const answer = await awaitWithContext(released, context);
 		// Not waited for, because it can take seconds
 		if (answer === "released") void this.look(Date.now());
 		return answer;
+	}
+
+	/** Restarts a sandbox, also one in use: its session keeps it. Files stay, and programs stop. */
+	restart(name: string, context: Context): Promise<Managed> {
+		return this.#manage(context, async () => {
+			// Nobody else may have it meanwhile. One in use isn't held, and needs no hold
+			await this.#hold([name]);
+			await this.#options.manager.restart(name, this.#options.signal);
+			return { ok: true };
+		});
+	}
+
+	/**
+	 * Changes the number of sandboxes and the size of each. Free ones get the size now, and others once they are free.
+	 * The highest numbers go first, but never one that is in use.
+	 */
+	configure(settings: PoolSettings, context: Context): Promise<Managed> {
+		return this.#manage(context, async () => {
+			const { manager, signal } = this.#options;
+			// A session that came since the last look has one now
+			await this.#see(this.#within(READ_LIMIT_MS));
+			const current = (await manager.look(signal)).settings.number;
+			const going = Array.from({ length: Math.max(0, current - settings.number) }, (_none, index) =>
+				sandboxName(settings.number + index),
+			);
+			if (!(await this.#hold(going))) return { error: "in_use" };
+			// Before the answer, because the service can save it and then fail. The next look that works corrects it
+			this.#number = settings.number;
+			await manager.configure(settings, signal);
+			return { ok: true };
+		});
+	}
+
+	async #manage(context: Context, act: () => Promise<Managed>): Promise<Managed> {
+		const done = this.#inTurn(act).catch((error: unknown): Managed => {
+			this.#options.log(`Could not change the sandboxes: ${error instanceof Error ? error.message : typeOf(error)}`);
+			return { error: "unavailable" };
+		});
+		// Also after a problem, because the service may have done a part
+		void done.then(() => this.look(Date.now()));
+		return awaitWithContext(done, context);
+	}
+
+	#hold(names: readonly string[]): Promise<boolean> {
+		return this.#host.root(
+			async (ctx) => (await ctx.get(SandboxStore, {})).hold({ names: [...names], now: Date.now() }, ctx),
+			this.#within(READ_LIMIT_MS),
+		);
+	}
+
+	/** After any look under way, which would save what it read before, and before the next. */
+	#inTurn<T>(act: () => Promise<T>): Promise<T> {
+		const done = this.#looking.then(act);
+		this.#looking = done.then(
+			() => {},
+			() => {},
+		);
+		return done;
 	}
 
 	/** A sandbox that nobody uses, and the project with its machine. It throws if it can't tell. */
@@ -176,11 +244,14 @@ export class SandboxKeeper {
 		}, context);
 	}
 
-	/** Those that were free at the last look, and that nobody claimed since. */
+	/** Those that were free at the last look, and that nobody claimed or held for a restart since. */
 	async #free(ctx: ServerCtx) {
 		const free = this.#last.shown.sandboxes.filter(({ state }) => state === "free");
 		const found = await Promise.all(
-			free.map(async ({ name }) => ((await claimOf(name, ctx)) === undefined ? this.#named(name) : [])),
+			free.map(async ({ name }) => {
+				const isGone = (await claimOf(name, ctx)) !== undefined || (await isHeld(name, ctx));
+				return isGone ? [] : this.#named(name);
+			}),
 		);
 		return found.flat();
 	}
@@ -216,15 +287,46 @@ export class SandboxKeeper {
 	}
 
 	async #lookOnce(now: number): Promise<void> {
+		const asked = this.#pool();
 		const sight = await this.#see(this.#within(READ_LIMIT_MS));
 		if (sight === undefined) return this.#tell({ ...NOTHING, at: now }, new Map());
 		// First, because the rest can take seconds
 		for (const { name, sessions } of sight.sandboxes) if (sessions.length > 0) this.#runs.get(name)?.stop.abort();
-		const decided = await Promise.all(sight.sandboxes.map((sandbox) => this.#decide(sight.place, sandbox, now)));
+		const pool = await asked;
+		this.#number = pool?.settings.number ?? this.#number;
+		const decided = await Promise.all(
+			sight.sandboxes.map(async (sandbox) => {
+				const isOff = this.#number !== undefined && sandbox.number >= this.#number;
+				return this.#renew(await this.#decide(sight.place, sandbox, now, isOff), pool);
+			}),
+		);
 		const keys = new Map(sight.sandboxes.map(({ name, publicKey }) => [name, publicKey]));
 		const sessions = await this.#describe(decided, sight, now);
-		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks] }, keys);
+		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool }, keys);
 		for (const one of decided) if (one.next.shouldClean) this.#startCleaning(sight, one);
+	}
+
+	async #pool(): Promise<Pool | null> {
+		try {
+			return await this.#options.manager.look(this.#options.signal);
+		} catch (error) {
+			this.#options.log(`Could not ask the sandbox manager: ${typeOf(error)}`);
+			return null;
+		}
+	}
+
+	/** Restarts a free sandbox that doesn't have the size that the owner chose. */
+	async #renew(decided: Decided, pool: Pool | null): Promise<Decided> {
+		const { name } = decided.sandbox;
+		const isOld = pool?.sandboxes.some((one) => one.name === name && !one.isUpToDate) ?? false;
+		if (!isOld || decided.next.state !== "free" || !(await this.#hold([name]))) return decided;
+		try {
+			await this.#options.manager.restart(name, this.#options.signal);
+		} catch (error) {
+			// It is free again at a later look, which tries once more
+			this.#options.log(`Could not restart ${name}: ${typeOf(error)}`);
+		}
+		return { ...decided, next: { ...decided.next, state: "cleaning" } };
 	}
 
 	/** Who uses the sandboxes and who waits for one, for people to read. */
@@ -268,7 +370,7 @@ export class SandboxKeeper {
 		}
 	}
 
-	async #decide(place: WorkspaceId, sandbox: SeenSandbox, now: number): Promise<Decided> {
+	async #decide(place: WorkspaceId, sandbox: SeenSandbox, now: number, isOff: boolean): Promise<Decided> {
 		const { name, sessions } = sandbox;
 		const run = this.#runs.get(name);
 		const { row: found, isClaimed } = await this.#host.root(async (ctx) => {
@@ -278,7 +380,12 @@ export class SandboxKeeper {
 		}, this.#within(READ_LIMIT_MS));
 		const remembered = learned(found ?? NEW, run, now);
 		const before = isClaimed ? claimed(remembered) : remembered;
-		const decided = next(await this.#ask(place, sandbox, before, now), before, now);
+		const sessionsThere = sessions.map(({ id }) => id);
+		// One that is switched off may still answer for a moment
+		const seen = isOff
+			? { sessions: sessionsThere, isReachable: false }
+			: await this.#ask(place, sandbox, before, now);
+		const decided = next(seen, before, now);
 		const row = { name, ...decided.remember, job: sessions.at(-1)?.name ?? found?.job ?? "" };
 		// Before anybody hears of it, so that a restart never forgets that it is dirty
 		if (!isDeepStrictEqual(row, found)) {
@@ -383,6 +490,12 @@ async function hasWorked({ env }: MachineHost, command: readonly string[], ctx: 
 async function claimOf(name: string, ctx: ServerCtx): Promise<ClaimRow | undefined> {
 	const store = await ctx.get(SandboxStore, {});
 	return (await store.claims.one.page({ name }, 1, ctx)).items[0];
+}
+
+/** Whether it is kept from everybody until it has restarted. */
+async function isHeld(name: string, ctx: ServerCtx): Promise<boolean> {
+	const store = await ctx.get(SandboxStore, {});
+	return (await store.sandboxes.one.page({ name }, 1, ctx)).items[0]?.isCleaning ?? false;
 }
 
 async function claimForOldest({ name, sessions }: SeenSandbox, ctx: ServerCtx): Promise<ClaimRow | undefined> {

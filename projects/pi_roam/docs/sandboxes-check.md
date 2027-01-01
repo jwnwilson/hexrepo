@@ -25,6 +25,12 @@ Do these after [preparing a project](../README.md#share-a-project), and before y
 - [ ] **Sign in again.** Sign out as the friend, then follow a new invite. The page doesn't send you round in circles. Note whether the friend still sees the project.
 - [ ] **Remove the friend**, as [the README says](../README.md#let-someone-in-or-remove-them). They can't open Pi Roam or a preview.
 
+## As the owner
+
+- [ ] **Restart a sandbox** that a session uses, in **Sandboxes**. The session's agent carries on there, and its files are still there.
+- [ ] **Change the memory.** A free sandbox restarts and shows the new limit. One in use keeps the old one until it is free.
+- [ ] **Look as the friend.** They see the memory, but no buttons.
+
 ## OpenHands still works
 
 - [ ] Ask an OpenHands agent to change `aipet_fe` and open a pull request. The preview link in it works, as before.

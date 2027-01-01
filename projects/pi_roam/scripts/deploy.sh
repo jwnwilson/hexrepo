@@ -9,6 +9,7 @@ shopt -s extglob
 NODE=desktop-worker-01
 NAMESPACE=pi-roam
 ROLLOUT_TIMEOUT=10m # The first download is over 1 GB
+SANDBOX_TRIES=120 # The same, with 5 seconds between them
 
 case "${1:-}" in
   "") keeps_secrets=false ;;
@@ -65,17 +66,14 @@ if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   echo "Which image? Set IMAGE_DIGEST to the digest that the Pi Roam workflow published." >&2
   exit 1
 fi
-./scripts/render.sh |
+settings=$(./scripts/sandbox-settings.sh)
+read -r sandboxes memory cpus <<< "$settings"
+./scripts/render.sh "$sandboxes" "$memory" "$cpus" |
   sed "s/SET_BY_DEPLOY/$version/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
-# Any preview that the number doesn't ask for, also after a deploy that stopped halfway
-previews=$(seq -s , "$(< infra/app/sandbox-count)")
-previews=${previews%,} # macOS ends with one
-leftover=$(kubectl get deployment,service,ingress,networkpolicy -n "$NAMESPACE" \
-  -l "pi-roam/preview,pi-roam/preview notin ($previews)" --ignore-not-found -o name)
-./scripts/check-sandboxes.sh "$staging/app.yaml"
+./scripts/check-sandboxes.sh "$staging/app.yaml" "$sandboxes"
 
 save_secret() { # name, source...
   kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
@@ -95,20 +93,86 @@ save_secrets() {
   ./scripts/sandbox-setup.sh
 }
 
+# Only once. From then on, they are what the owner chose in Pi Roam
+save_settings() {
+  local found
+  found=$(kubectl get configmap sandbox-settings -n "$NAMESPACE" --ignore-not-found -o name)
+  [[ -z "$found" ]] || return 0
+  kubectl create configmap sandbox-settings -n "$NAMESPACE" \
+    --from-literal="number=$sandboxes" --from-literal="memoryGb=$memory" \
+    --from-literal="cpus=$cpus"
+}
+
+# Kubernetes refuses the strategy in sandbox.yaml beside the settings that it gave the
+# earlier one by itself, and `kubectl apply` doesn't remove those
+prepare_sandboxes() {
+  local found
+  found=$(kubectl get statefulset sandbox -n "$NAMESPACE" --ignore-not-found -o name)
+  [[ -n "$found" ]] || return 0
+  kubectl patch statefulset sandbox -n "$NAMESPACE" --type merge \
+    -p '{"spec": {"updateStrategy": {"type": "OnDelete", "rollingUpdate": null}}}'
+}
+
+# Kubernetes leaves the sandboxes to us, see sandbox.yaml, and `rollout status` too
+sandbox_version() { # Prints the one they should have, once Kubernetes has seen the change
+  local seen
+  for _ in {1..30}; do
+    seen=$(kubectl get statefulset sandbox -n "$NAMESPACE" -o \
+      jsonpath='{.metadata.generation} {.status.observedGeneration} {.status.updateRevision}')
+    if [[ "$seen" =~ ^([0-9]+)\ ([0-9]+)\ ([a-z0-9-]+)$ && ${BASH_REMATCH[1]} == "${BASH_REMATCH[2]}" ]]; then
+      echo "${BASH_REMATCH[3]}"
+      return
+    fi
+    sleep 1
+  done
+  echo "Kubernetes didn't say which version the sandboxes should have." >&2
+  return 1
+}
+# Prints the version that a sandbox has, and whether it is ready: "sandbox-5d8f True"
+state_of() { # sandbox
+  kubectl get pod "$1" -n "$NAMESPACE" --ignore-not-found -o \
+    jsonpath='{.metadata.labels.controller-revision-hash} {.status.conditions[?(@.type=="Ready")].status}'
+}
+restart_sandboxes() {
+  local version state index
+  version=$(sandbox_version)
+  for ((index = 0; index < sandboxes; index++)); do
+    state=$(state_of "sandbox-$index")
+    # One that isn't there yet starts with the right version
+    [[ -z "$state" || "${state%% *}" == "$version" ]] ||
+      kubectl delete pod "sandbox-$index" -n "$NAMESPACE" --ignore-not-found --wait=false
+  done
+}
+wait_for_sandboxes() {
+  local settings version state index tries
+  for ((index = 0; index < sandboxes; index++)); do
+    for ((tries = 0; tries < SANDBOX_TRIES; tries++)); do
+      # Each time, because the owner can change them meanwhile
+      settings=$(./scripts/sandbox-settings.sh)
+      ((index < ${settings%% *})) || return 0
+      version=$(sandbox_version)
+      state=$(state_of "sandbox-$index")
+      [[ "$state" != "$version True" ]] || continue 2
+      sleep 5
+    done
+    echo "sandbox-$index didn't start." >&2
+    return 1
+  done
+}
+
 kubectl apply -f infra/app/namespace.yaml
 if ! "$keeps_secrets"; then save_secrets; fi
+save_settings
+prepare_sandboxes
 sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
-# Their certificates stay, and so do the files of a removed sandbox
-if [[ -n "$leftover" ]]; then
-  # shellcheck disable=SC2086 # One argument for each name
-  kubectl delete -n "$NAMESPACE" --ignore-not-found $leftover
-fi
+restart_sandboxes
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/hooks --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
-kubectl rollout status -n "$NAMESPACE" statefulset/sandbox --timeout="$ROLLOUT_TIMEOUT"
-for number in ${previews//,/ }; do
+kubectl rollout status -n "$NAMESPACE" deployment/sandbox-manager --timeout="$ROLLOUT_TIMEOUT"
+wait_for_sandboxes
+for number in {1..5}; do
   kubectl rollout status -n "$NAMESPACE" "deployment/preview-$number" --timeout="$ROLLOUT_TIMEOUT"
 done
 echo "Deployed. Run 'make verify', then sign in at https://$ui_host"

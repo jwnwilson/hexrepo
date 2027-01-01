@@ -34,14 +34,14 @@ COPY --chmod=644 \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
   pi_roam/plugin/forks.ts pi_roam/plugin/history.ts \
-  pi_roam/plugin/inbox.ts pi_roam/plugin/messages.ts pi_roam/plugin/names.ts \
-  pi_roam/plugin/notice.tsx pi_roam/plugin/occupancy.ts \
+  pi_roam/plugin/inbox.ts pi_roam/plugin/manager.ts pi_roam/plugin/messages.ts \
+  pi_roam/plugin/names.ts pi_roam/plugin/notice.tsx pi_roam/plugin/occupancy.ts \
   pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
   pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
   pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
   pi_roam/plugin/sandbox-gate.ts pi_roam/plugin/sandbox-keeper.ts \
   pi_roam/plugin/sandbox-list.module.css \
-  pi_roam/plugin/sandbox-list.tsx pi_roam/plugin/sandbox-sight.ts \
+  pi_roam/plugin/sandbox-list.tsx pi_roam/plugin/sandbox-pool.tsx pi_roam/plugin/sandbox-sight.ts \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/session-runs.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
@@ -91,6 +91,9 @@ RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
 COPY pi_roam/sandbox/src/sandbox_github /opt/sandbox-github/src/sandbox_github
 COPY openhands/src/harness/__init__.py openhands/src/harness/github_token.py \
   /opt/sandbox-github/src/harness/
+
+# What restarts the sandboxes. It runs in a pod of its own, and needs no packages.
+COPY pi_roam/manager/src/sandbox_manager /opt/sandbox-manager/src/sandbox_manager
 
 # Pi Roam doesn't start for a user without a name
 RUN groupadd -g 10001 pi && useradd -u 10001 -g 10001 -m -s /bin/bash pi

@@ -246,7 +246,7 @@ def test_gives_sessions_this_sandboxs_address_only(sandbox: Sandbox) -> None:
 
 
 def test_the_address_is_the_one_that_leads_here(sandbox: Sandbox) -> None:
-    manifests = render("5")
+    manifests = render()
     for index in range(5):
         code, output = sandbox.start(f"sandbox-{index}")
         assert code == 0, output

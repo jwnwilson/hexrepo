@@ -1,23 +1,22 @@
 #!/bin/bash
-# Stops a deploy that the sandboxes aren't ready for, or that would remove one in
-# use. Changes nothing. Usage: check-sandboxes.sh <file with the manifests>
+# Stops a deploy that the sandboxes aren't ready for. Changes nothing.
+# Usage: check-sandboxes.sh <file with the manifests> <number of sandboxes>
 set -euo pipefail
 
 NODE=desktop-worker-01
-NAMESPACE=pi-roam
+PREVIEWS=5
 OTHER_MEMORY=3670016 # KiB, 3.5 GB: what the node used when idle, without sandboxes
 KIB_PER_GB=1048576
 
 manifests=${1:?Name the file with the manifests}
-cd "$(dirname "$0")/.."
-wanted=$(< infra/app/sandbox-count)
+wanted=${2:?Give the number of sandboxes}
 
 # Asks outside the home network, where Let's Encrypt looks too
 check_dns() {
   local host hosts answer missing=""
   hosts=$(sed -n 's/^  - host: \(sandbox-pi-.*\)$/\1/p' "$manifests")
-  if [[ $(grep -c . <<< "$hosts") -ne $wanted ]]; then
-    echo "The manifests don't have one address for each of the $wanted sandboxes." >&2
+  if [[ $(grep -c . <<< "$hosts") -ne $PREVIEWS ]]; then
+    echo "The manifests don't have an address for each of the $PREVIEWS previews." >&2
     exit 1
   fi
   for host in $hosts; do
@@ -68,26 +67,5 @@ check_memory() {
     "and it has $((${has%Ki} / KIB_PER_GB)) GB." >&2
 }
 
-check_removed_ones() {
-  local running number state
-  running=$(kubectl get statefulset sandbox -n "$NAMESPACE" --ignore-not-found \
-    -o jsonpath='{.spec.replicas}')
-  [[ -n "$running" ]] || return 0 # The first install
-  if [[ ! "$running" =~ ^[0-9]+$ ]]; then
-    echo "Can't tell how many sandboxes there are now. Nothing was changed." >&2
-    exit 1
-  fi
-  for ((number = wanted; number < running; number++)); do
-    state=$(./scripts/sandbox-status.sh "sandbox-$number" state) || state=""
-    [[ "$state" == free ]] && continue
-    echo "This would remove sandbox-$number, which isn't free (${state:-unknown})." \
-      "Nothing was changed." >&2
-    echo "Archive its sessions in Pi Roam, keep its machine there, and wait until it is" \
-      "free. That takes 10 minutes or more." >&2
-    exit 1
-  done
-}
-
 check_dns
 check_memory
-check_removed_ones # Last, so that as little time as possible passes after it

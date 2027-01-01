@@ -64,7 +64,9 @@ def test_every_file_in_the_image_starts_a_deploy() -> None:
     copies = re.findall(
         r"^COPY (?!--from)(?:--\S+ )*(?!<<|--)(.+) \S+$", dockerfile, re.MULTILINE
     )
-    files = [PROJECTS / one for copy in copies for one in copy.split()]
+    # "<<EOF" is text inside the Dockerfile, not a file
+    sources = [one for copy in copies for one in copy.split() if one[:2] != "<<"]
+    files = [PROJECTS / one for one in sources]
 
     assert len(files) > 10
     assert [str(file) for file in files if not is_covered(file, "pi_roam")] == []
