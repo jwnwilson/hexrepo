@@ -90,6 +90,9 @@ export class SandboxKeeper {
 		if (!this.#places.has(machine)) await this.#see(this.#within(READ_LIMIT_MS));
 		const name = this.#places.get(machine);
 		if (name === undefined) return { granted: true };
+		// A session that was there first goes first, though it never asked
+		const holder = await this.#host.root((ctx) => claimOf(name, ctx), context);
+		if (holder === undefined) await this.#see(this.#within(READ_LIMIT_MS));
 		return this.#host.root(async (ctx) => {
 			const store = await ctx.get(SandboxStore, {});
 			const answer = await store.claim({ name, session }, ctx);
@@ -111,14 +114,17 @@ export class SandboxKeeper {
 			.map(([machine]) => ({ name, machine }));
 	}
 
-	/** What there is now. Only the session that claimed a sandbox uses it: others there wait until it is cleaned. */
+	/**
+	 * What there is now. Only the session that claimed a sandbox uses it: others there wait until it is cleaned. One
+	 * that nobody claimed goes to the session that is there longest.
+	 */
 	async #see(context: Context): Promise<Sight | undefined> {
 		const sight = await this.#host.root(async (ctx) => {
 			const found = await readSight(ctx);
 			if (found === undefined) return undefined;
 			const sandboxes = await Promise.all(
 				found.sandboxes.map(async (sandbox) => {
-					const holder = await claimOf(sandbox.name, ctx);
+					const holder = (await claimOf(sandbox.name, ctx)) ?? (await claimForOldest(sandbox, ctx));
 					const sessions = sandbox.sessions.filter(({ id }) => holder === undefined || id === holder);
 					return { ...sandbox, sessions };
 				}),
@@ -159,7 +165,7 @@ export class SandboxKeeper {
 			await this.#host.root(async (ctx) => {
 				const store = await ctx.get(SandboxStore, {});
 				// First, while nobody can claim it: after the save, this could be the next session's claim
-				if (decided.state === "free") await store.unclaim({ name }, ctx);
+				if (decided.state === "free" && found?.isCleaning) await store.unclaim({ name }, ctx);
 				return store.save(row, ctx);
 			}, limited);
 		}
@@ -249,6 +255,14 @@ export class SandboxKeeper {
 async function claimOf(name: string, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
 	const store = await ctx.get(SandboxStore, {});
 	return (await store.claims.one.page({ name }, 1, ctx)).items[0]?.session;
+}
+
+async function claimForOldest({ name, sessions }: SeenSandbox, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
+	// By age, because IDs start with the time
+	const [oldest] = sessions.map(({ id }) => id).sort();
+	if (oldest === undefined) return undefined;
+	await (await ctx.get(SandboxStore, {})).claim({ name, session: oldest }, ctx);
+	return claimOf(name, ctx);
 }
 
 /** What is remembered, with what a `clean` that ended since then changes about it. */

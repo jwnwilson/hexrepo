@@ -567,6 +567,28 @@ it("lets one session at a time use a sandbox, and tells the others which are fre
 	assert.equal((await claim(on, third)).granted, false);
 });
 
+it("leaves a sandbox to the session that was there first, even if it never asked", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const [there, newcomer] = [await session(on, "First"), await session(on, "Second")];
+	assert.equal((await claim(on, newcomer)).granted, false);
+	assert.deepEqual(await claim(on, there), { granted: true });
+});
+
+it("keeps a claim that is made during the first look at a sandbox", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	let first: WorkspaceId | undefined;
+	// The look asks whether it can be reached after it read the sessions
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = async (...asked) => {
+		if (first === undefined) {
+			first = await session(on);
+			await claim(on, first);
+		}
+		return run(...asked);
+	};
+	await look(0);
+	assert.equal((await claim(on, await session(on))).granted, false);
+});
+
 it("gives a sandbox to a waiting session only once it is cleaned", async () => {
 	const on = await machine("sandbox-0.sandbox");
 	const [holder, waiting] = [await session(on, "First"), await session(on, "Second")];
