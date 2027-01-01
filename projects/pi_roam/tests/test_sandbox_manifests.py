@@ -18,7 +18,7 @@ from rendered import (
     render,
 )
 
-COUNT_FILE = RENDER.parents[1] / "infra/app/sandbox-count"
+DEFAULTS = RENDER.parents[1] / "infra/app/sandbox-defaults"
 
 
 @pytest.fixture(scope="session")
@@ -40,26 +40,32 @@ def volume(pod: Manifest, name: str) -> Manifest:
     return found
 
 
-@pytest.mark.parametrize("number", ["1", "3", "5", None])
-def test_the_number_decides_how_many_pods(number: str | None) -> None:
-    expected = int(number or COUNT_FILE.read_text())
+@pytest.mark.parametrize("settings", ["1 2 1", "5 8 6", None])
+def test_the_settings_decide_number_and_size(settings: str | None) -> None:
+    number, memory, cpus = (settings or DEFAULTS.read_text()).split()
 
-    rendered = render(number) if number else render()
+    rendered = render(*settings.split()) if settings else render()
 
-    assert find(rendered, "StatefulSet", "sandbox")["spec"]["replicas"] == expected
+    spec = find(rendered, "StatefulSet", "sandbox")["spec"]
+    agents = container(spec["template"]["spec"], "sandbox")
+    assert spec["replicas"] == int(number)
+    assert agents["resources"]["limits"] == {"memory": f"{memory}Gi", "cpu": cpus}
 
 
-@pytest.mark.parametrize("number", ["0", "6", "two", "", None])
-def test_refuses_other_numbers(tmp_path: Path, number: str | None) -> None:
+@pytest.mark.parametrize(
+    "settings", ["0 4 4", "6 4 4", "2 1 4", "2 4 7", "2", "", None]
+)
+def test_refuses_other_settings(tmp_path: Path, settings: str | None) -> None:
     script = tmp_path / "scripts/render.sh"
     script.parent.mkdir()
     shutil.copy(RENDER, script)
     (tmp_path / "infra/app").mkdir(parents=True)
-    # A number that is given wins, so only None reads the empty file
-    (tmp_path / "infra/app/sandbox-count").write_text("" if number is None else "2")
+    # What is given wins, so only None reads the empty file
+    defaults = "" if settings is None else "2 4 4"
+    (tmp_path / "infra/app/sandbox-defaults").write_text(defaults)
 
     done = subprocess.run(
-        [script, *([] if number is None else [number])],
+        [script, *([] if settings is None else [settings])],
         capture_output=True,
         text=True,
         check=False,
@@ -67,7 +73,7 @@ def test_refuses_other_numbers(tmp_path: Path, number: str | None) -> None:
 
     assert done.returncode == 1
     assert done.stdout == ""
-    assert done.stderr == "The number of sandboxes must be 1 to 5.\n"
+    assert done.stderr == "Give 1 to 5 sandboxes, 2 to 8 GB and 1 to 6 CPUs.\n"
 
 
 def test_a_sandbox_holds_no_server_secret(sandbox: Manifest) -> None:
@@ -187,8 +193,15 @@ def test_sandboxes_reach_only_dns_and_the_internet(manifests: list[Manifest]) ->
     assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
 
 
-def test_pi_roam_gets_one_new_exit(manifests: list[Manifest]) -> None:
-    # test_manifests.py checks the other four
+def test_a_new_size_restarts_no_sandbox_by_itself(manifests: list[Manifest]) -> None:
+    """Or changing it would interrupt every friend at once."""
+    spec = find(manifests, "StatefulSet", "sandbox")["spec"]
+
+    assert spec["updateStrategy"] == {"type": "OnDelete"}
+
+
+def test_pi_roams_way_to_the_sandboxes(manifests: list[Manifest]) -> None:
+    # test_manifests.py checks the others
     *_, sandboxes, _ = find(manifests, "NetworkPolicy", "roam")["spec"]["egress"]
 
     assert sandboxes == {

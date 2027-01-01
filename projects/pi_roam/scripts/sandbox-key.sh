@@ -4,23 +4,22 @@
 set -euo pipefail
 
 NAMESPACE=pi-roam
+MOST=5
 # One whole ed25519 key, and perhaps a comment. Options before it could run a command
 PUBLIC_KEY='^(ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43})( [A-Za-z0-9@._-]+)?$'
 
 cd "$(dirname "$0")/.."
-number=$(< infra/app/sandbox-count)
-if [[ ! "$number" =~ ^[1-5]$ ]]; then
-  echo "The number of sandboxes must be 1 to 5." >&2
-  exit 1
-fi
+settings=$(./scripts/sandbox-settings.sh)
+number=${settings%% *}
 
 entries=()
 missing=""
-for ((index = 0; index < number; index++)); do
+# Also of those that are off, which keep theirs for when they are back
+for ((index = 0; index < MOST; index++)); do
   sandbox=sandbox-$index
   key=$(./scripts/sandbox-status.sh "$sandbox" publicKey)
   if [[ -z "$key" ]]; then
-    missing+=" $sandbox"
+    ((index >= number)) || missing+=" $sandbox"
   elif [[ "$key" =~ $PUBLIC_KEY ]]; then
     entries+=("--from-literal=$sandbox=${BASH_REMATCH[1]}")
   else
@@ -39,4 +38,4 @@ fi
 
 kubectl create configmap sandbox-keys -n "$NAMESPACE" "${entries[@]}" --dry-run=client -o yaml |
   kubectl apply -f -
-echo "Saved ${#entries[@]} of $number keys. In a minute, use 'Test connection' in Pi Roam."
+echo "Saved the keys of ${#entries[@]} sandboxes. In a minute, use 'Test connection' in Pi Roam."

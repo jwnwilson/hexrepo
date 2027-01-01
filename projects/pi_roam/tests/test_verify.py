@@ -13,6 +13,10 @@ if [[ -n "${BROKEN:-}" && "$*" == *"$BROKEN"* ]]; then exit 1; fi
 case "$*" in
   "get node "*|"get endpointslices"*) echo 203.0.113.7 ;;
   "get pod roam-0 "*) echo 203.0.113.20 ;;
+  "get pod -n pi-roam -l app=sandbox-manager "*) echo sandbox-manager-1 ;;
+  "get pod sandbox-manager-1 "*) echo 203.0.113.25 ;;
+  # What the manager may do
+  "create -f -"*) echo "${ALLOWED-false}" ;;
   "get pod sandbox-"*) index=${3#sandbox-}; echo "203.0.113.3$index" ;;
   "get deployment "*) echo deployment.apps/one ;;
 esac
@@ -34,13 +38,13 @@ def checked(project: Path) -> Path:
     stand_in(project, "sleep", "")
     shared = project.parent / "raspberry_kube"
     shared.symlink_to(PROJECT.parent / "raspberry_kube")
-    (project / "infra/app/sandbox-count").write_text("3")
+    (project / "infra/app/sandbox-defaults").write_text("3 4 4")
     return project
 
 
 @pytest.mark.parametrize("number", [1, 3])
 def test_checks_each_sandbox(checked: Path, number: int) -> None:
-    (checked / "infra/app/sandbox-count").write_text(str(number))
+    (checked / "infra/app/sandbox-defaults").write_text(f"{number} 4 4")
 
     code, output = run(checked, "verify.sh")
 
@@ -53,6 +57,7 @@ def test_checks_each_sandbox(checked: Path, number: int) -> None:
         "cannot reach the node's kubelet",
         "cannot reach the Kubernetes API",
         "cannot reach Pi Roam",
+        "cannot reach the sandbox manager",
         "holds none of the server's secrets",
         "accepts SSH from Pi Roam",
         "has a preview with a valid certificate",
@@ -80,6 +85,10 @@ def test_checks_each_sandbox(checked: Path, number: int) -> None:
         ({"BROKEN": "/dev/tcp/whisper/10300"}, "Pi Roam reaches Whisper"),
         ({"BROKEN": "whisper.pi-roam:10300"}, "OpenHands cannot reach Whisper"),
         ({"BROKEN": "deployment/whisper"}, "Whisper cannot reach the internet"),
+        ({"ALLOWED": "true"}, "the sandbox manager cannot read secrets"),
+        # No answer isn't "no"
+        ({"ALLOWED": ""}, "the sandbox manager cannot change Pi Roam"),
+        ({"BROKEN": "-l app=sandbox-manager"}, "Can't look up"),
         # As if the filter were missing, and the login answered
         ({"BROKEN": "-X POST", "STATUS": "403"}, "webhooks need their secret"),
         # Without its address, a check that expects no answer would always pass

@@ -1,0 +1,33 @@
+[project]
+name = "pi-roam-manager"
+version = "0.1.0"
+description = "Changes the size and number of Pi Roam's sandboxes"
+requires-python = ">=3.12"
+# None, because it holds a login to the cluster
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--cov=sandbox_manager --cov-report=term-missing"
+
+[tool.coverage.report]
+fail_under = 80
+
+[tool.ruff]
+src = ["src"]
+
+[tool.mypy]
+strict = true
+mypy_path = "src"

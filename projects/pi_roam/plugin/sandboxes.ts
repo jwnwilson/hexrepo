@@ -34,12 +34,16 @@ import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environmen
 import {
 	Claimed,
 	type Freed,
+	Managed,
+	type Pool,
+	PoolSettings,
 	type Sandbox,
 	SandboxesKind,
 	type SandboxSession,
 	type Waiting,
 	WaitingTasks,
 } from "./contract.ts";
+import { sandboxManager } from "./manager.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { NOTHING, SandboxKeeper, type Shown, type ShownSession } from "./sandbox-keeper.ts";
 import { Items, isOwner, Sessions } from "./sandbox-sight.ts";
@@ -67,6 +71,8 @@ export const Sandboxes = tasksPlugin.local("sandboxes-keeper", {
 		showTasks: method(obj({ tasks: WaitingTasks })),
 		/** Takes a sandbox from this session and starts to clean it, if the session has it. */
 		takeBack: method(obj({ name: str(), session: WorkspaceId }), Released),
+		restart: method(obj({ name: str() }), Managed),
+		configure: method(PoolSettings, Managed),
 		/** A sandbox that nobody uses, and the project with its machine. For a task, which then claims it. */
 		free: method(obj({}), union([obj({ place: WorkspaceId, machine: MachineId }), nul()])),
 		/** Answers with the sandbox's home folder. */
@@ -90,6 +96,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 		const keeper = new SandboxKeeper({
 			host: () => runtime.value.host,
 			machines: () => machines.value,
+			manager: sandboxManager(),
 			statusFile: () => join(runtime.value.home, STATUS_FILE),
 			show: (value) => shown.set(value),
 			log,
@@ -106,6 +113,8 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 				return null;
 			},
 			takeBack: ({ name, session }, ctx) => keeper.takeBack(name, session, ctx),
+			restart: ({ name }, ctx) => keeper.restart(name, ctx),
+			configure: (settings, ctx) => keeper.configure(settings, ctx),
 			free: async (_none, ctx) => (await keeper.free(ctx)) ?? null,
 			makeFolder: ({ machine, folder }, ctx) => keeper.makeFolder(machine, folder, ctx),
 		};
@@ -113,17 +122,26 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 	thingServer(host, SandboxesKind, {
 		implement: ({ thing, caller, self }) => {
 			const runtime = self.registry(ServerRuntime);
+			/** An administrator here isn't always the owner. */
+			const isAllowed = async (ctx: Context) =>
+				caller.kind === "person" &&
+				(await runtime.value.host.root((server) => isOwner(caller.person, server), ctx));
 			return {
 				sandboxes: () => readLook<Sandbox[]>([], sandboxesFor, { thing, caller, self }),
 				waiting: () => readLook(NOBODY, waitingFor, { thing, caller, self }),
+				pool: () => readLook<Pool | null>(null, ({ pool }) => pool, { thing, caller, self }),
 				free: async ({ name, session }, ctx) => {
-					const { host } = runtime.value;
-					// An administrator here isn't always the owner
-					const isAllowed =
-						caller.kind === "person" && (await host.root((server) => isOwner(caller.person, server), ctx));
-					if (!isAllowed) return { error: "not_allowed" };
+					if (!(await isAllowed(ctx))) return { error: "not_allowed" };
 					// Goes on if the page is closed, so that a stopped session doesn't keep the sandbox
-					return awaitWithContext(freeSandbox(name, session, host), ctx);
+					return awaitWithContext(freeSandbox(name, session, runtime.value.host), ctx);
+				},
+				restart: async ({ name }, ctx) => {
+					if (!(await isAllowed(ctx))) return { error: "not_allowed" };
+					return (await ctx.get(Sandboxes, {})).restart({ name }, ctx);
+				},
+				configure: async (settings, ctx) => {
+					if (!(await isAllowed(ctx))) return { error: "not_allowed" };
+					return (await ctx.get(Sandboxes, {})).configure(settings, ctx);
 				},
 				claim: async ({ machine }, ctx) => {
 					// Never happens: only agents get it
@@ -134,6 +152,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 			};
 		},
 		accepts: {
+			3: {},
 			2: {
 				state: {
 					sandboxes: (sandboxes) =>
@@ -179,7 +198,7 @@ export async function keepLooking(
 type Reader = { readonly names: ReadonlyMap<string, string>; readonly isOwner: boolean };
 
 /** What this caller may read of the last look, and `nothing` for an agent or another item. */
-function readLook<T extends Sandbox[] | Waiting>(
+function readLook<T extends Sandbox[] | Waiting | Pool | null>(
 	nothing: T,
 	read: (shown: Shown, reader: Reader) => T,
 	{ thing, caller, self }: { thing: ThingId; caller: Caller; self: Self<PiRoamPrincipal> },

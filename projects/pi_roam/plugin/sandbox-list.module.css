@@ -55,3 +55,55 @@
 .problem:empty {
 	margin-block-start: -8px;
 }
+
+.header {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.restart {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: end;
+	gap: 4px 12px;
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-block-start: 16px;
+}
+
+.choice {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.select {
+	min-inline-size: 72px;
+	padding: 6px 8px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.warning {
+	color: var(--semantic-color-text-secondary);
+}
+
+.warning:empty {
+	margin-block-start: -12px;
+}
+
+.actions {
+	display: flex;
+	justify-content: end;
+	gap: 8px;
+}

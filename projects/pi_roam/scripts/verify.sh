@@ -9,8 +9,8 @@ PROBE_IMAGE=alpine:3.23
 
 cd "$(dirname "$0")/.." || exit 1
 ui_host=$(sed -n 's/^    - host: //p' infra/app/ingress.yaml)
-sandboxes=$(< infra/app/sandbox-count)
-[[ "$sandboxes" =~ ^[1-5]$ ]] || { echo "The number of sandboxes must be 1 to 5." >&2; exit 1; }
+settings=$(./scripts/sandbox-settings.sh) || exit 1
+sandboxes=${settings%% *}
 failures=0
 
 # Looked up, because this repo is public
@@ -27,6 +27,8 @@ address_of() { # pod
   echo "$address"
 }
 roam_address=$(address_of roam-0) || exit 1
+manager=$(kubectl get pod -n "$NAMESPACE" -l app=sandbox-manager -o jsonpath='{.items[*].metadata.name}')
+manager_address=$(address_of "$manager") || exit 1
 sandbox_addresses=()
 for ((index = 0; index < sandboxes; index++)); do
   address=$(address_of "sandbox-$index") || exit 1
@@ -98,6 +100,16 @@ cannot_sign_in() { # command that runs a script
       $PROBE_IMAGE sh -c '$request 2>&1' | grep -q 'HTTP/1.1 403'"
 }
 
+# Asked this way, because Rancher ignores `kubectl auth can-i --as`
+manager_may_not() { # verb, resource, API group, name
+  local request
+  request="{apiVersion: authorization.k8s.io/v1, kind: SubjectAccessReview, spec: {
+    user: 'system:serviceaccount:$NAMESPACE:sandbox-manager',
+    groups: ['system:serviceaccounts', 'system:serviceaccounts:$NAMESPACE', 'system:authenticated'],
+    resourceAttributes: {namespace: $NAMESPACE, verb: $1, resource: $2, group: '$3', name: '$4'}}}"
+  [[ $(kubectl create -f - -o jsonpath='{.status.allowed}' <<< "$request") == false ]]
+}
+
 # As above, for a sandbox
 in_sandbox() { # sandbox, container, script
   kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- sh -c "$3"
@@ -132,6 +144,7 @@ check_sandbox() { # index
   check "$name cannot reach the node's kubelet" sandbox_is_blocked "$name" "$node_address:10250"
   check "$name cannot reach the Kubernetes API" sandbox_is_blocked "$name" "$kubernetes_api:6443"
   check "$name cannot reach Pi Roam" sandbox_is_blocked "$name" "$roam_address:8799"
+  check "$name cannot reach the sandbox manager" sandbox_is_blocked "$name" "$manager_address:8012"
   [[ ${#others[@]} -eq 0 ]] ||
     check "$name cannot reach the other sandboxes" sandbox_is_blocked "$name" "${others[@]}"
   check "$name holds none of the server's secrets" sandbox_has_no_secrets "$name"
@@ -187,6 +200,12 @@ check "agent can sign in to Kubernetes" in_pod roam \
   "kubectl auth whoami | grep -q system:serviceaccount:$NAMESPACE:agent"
 check "agent cannot read Kubernetes secrets" in_pod roam \
   "test \"\$(kubectl auth can-i get secrets -n $NAMESPACE)\" = no"
+check "agent cannot open another pod, such as the sandbox manager" in_pod roam \
+  "test \"\$(kubectl auth can-i create pods/exec -n $NAMESPACE)\" = no"
+check "the sandbox manager answers Pi Roam" in_pod roam \
+  "curl -fsS -m 30 http://sandbox-manager:8012/sandboxes"
+check "the sandbox manager cannot read secrets" manager_may_not get secrets "" ""
+check "the sandbox manager cannot change Pi Roam" manager_may_not patch statefulsets apps roam
 for name in docker github-token; do
   check "$name has no Kubernetes login" in_pod "$name" "! ls /var/run/secrets/kubernetes.io"
 done

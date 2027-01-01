@@ -22,5 +22,7 @@
 - **One session uses a sandbox at a time.** `plugin/worker.ts` asks before each tool of an agent, and `plugin/store.ts` decides. If it can't tell, nothing runs.
 - **Only the owner can free a sandbox** (`free` in `plugin/sandboxes.ts`). It stops the session's agents first. If it can't, it frees nothing.
 - **Cleaning never deletes a job's files at once.** It sets them aside for 7 days.
+- **The owner sets the number and size in Pi Roam**, not in the repo. `manager` applies them, with a login that only reaches the sandboxes. Never give Pi Roam's pod that login. A deploy reads them from the ConfigMap `sandbox-settings`, and stops if it can't.
+- Kubernetes doesn't restart the sandboxes after a change (`updateStrategy: OnDelete`), so `kubectl rollout status` doesn't work for them. `scripts/deploy.sh` restarts them itself.
 - What a sandbox's agent is told is in `image/sandbox/AGENTS.md`.
 - The owner runs `make sandbox-setup` and `make sandbox-key`.

@@ -1,0 +1,139 @@
+# Restarts the sandboxes and changes their number and size, when the owner asks for
+# it in Pi Roam. A service of its own, because agents can use whatever login is in
+# Pi Roam's pod. The code is in the manager folder.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sandbox-manager
+automountServiceAccountToken: false
+---
+# Everything by name, so that it can't touch Pi Roam, the logins or any secret
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sandbox-manager
+rules:
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [sandbox]
+    verbs: [get, patch]
+  # Not in the manifests: scripts/deploy.sh makes it once, and then keeps it
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [sandbox-settings]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: &sandboxes [sandbox-0, sandbox-1, sandbox-2, sandbox-3, sandbox-4]
+    verbs: [get, delete]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    resourceNames: *sandboxes
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sandbox-manager
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: sandbox-manager}
+subjects:
+  - {kind: ServiceAccount, name: sandbox-manager, namespace: pi-roam}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-manager
+spec:
+  selector: {app: sandbox-manager}
+  ports:
+    - {port: 8012, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-manager
+spec:
+  # Never two, which could change the sandboxes at the same time
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: sandbox-manager}
+  template:
+    metadata:
+      labels: {app: sandbox-manager}
+    spec:
+      serviceAccountName: sandbox-manager
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Pi Roam's image is only for this node
+      nodeSelector:
+        kubernetes.io/hostname: desktop-worker-01
+      tolerations:
+        - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      containers:
+        - name: manager
+          image: pi-roam
+          args: [/usr/bin/python3, -m, sandbox_manager.interactor.server]
+          env:
+            - {name: PYTHONPATH, value: /opt/sandbox-manager/src}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            # For the warning that the sandboxes may use more than there is.
+            # scripts/check-sandboxes.sh says the same with the node's own number
+            - {name: NODE_MEMORY_GB, value: "15.6"}
+            - {name: OTHER_MEMORY_GB, value: "3.5"}
+          ports:
+            - {name: http, containerPort: 8012}
+          readinessProbe: &healthy
+            httpGet: {path: /health, port: http}
+          livenessProbe: *healthy
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          volumeMounts:
+            - name: kubernetes-login
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+      securityContext:
+        fsGroup: 10001
+      volumes:
+        - name: kubernetes-login
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-manager
+spec:
+  podSelector:
+    matchLabels: {app: sandbox-manager}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: roam}
+      ports:
+        - {port: 8012, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - ipBlock: {cidr: KUBERNETES_API/32}
+      ports:
+        - {port: 6443, protocol: TCP}

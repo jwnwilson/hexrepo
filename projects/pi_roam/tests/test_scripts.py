@@ -10,7 +10,6 @@ from stand_ins import (
     DIGEST,
     HOST_ENV,
     OTHER_DIGEST,
-    PROJECT,
     ROAM_ENV,
     SHARED,
     UI_HOST,
@@ -112,8 +111,8 @@ def test_deploy_changes_nothing_if_the_agent_would_be_an_admin(cluster: Path) ->
     assert "apply" not in recorded(cluster, "calls")
 
 
-# Pi Roam, its login and the sandboxes, then a preview for each sandbox
-RESTARTED = 3 + int((PROJECT / "infra/app/sandbox-count").read_text())
+# Pi Roam, its login and the sandboxes, then the previews
+RESTARTED = 3 + 5
 
 
 def secrets_versions(project: Path) -> list[str]:
@@ -191,8 +190,8 @@ def test_deploy_keeps_the_running_image_unless_given_another(
     code, output = run(cluster, "deploy.sh", **env)
 
     assert code == 0, output
-    # Pi Roam's, and two containers in each sandbox
-    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"] * 4
+    # Pi Roam's, two containers in each sandbox, what manages those, and Whisper's model
+    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"] * 5
 
 
 @pytest.mark.parametrize(

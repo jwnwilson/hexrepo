@@ -13,6 +13,9 @@ import { type ReactNode, useState } from "react";
 import {
 	BoardKind,
 	type Freed,
+	type Managed,
+	type Pool,
+	type PoolSettings,
 	type Sandbox,
 	type SandboxesKind,
 	type SandboxSession,
@@ -21,37 +24,44 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./sandbox-list.module.css";
+import { isOff, MemoryUsed, PoolHeader, RestartButton } from "./sandbox-pool.tsx";
 
-export const SANDBOXES_READ = ["sandboxes", "waiting"] as const;
+export const SANDBOXES_READ = ["sandboxes", "waiting", "pool"] as const;
 const INFO = ["info"] as const;
 const WORDS = { free: "free", in_use: "inUse", cleaning: "cleaning", unreachable: "unreachable" } as const;
 const PROBLEMS = { not_allowed: "freeNotAllowed", not_held: "freeNotHeld", not_stopped: "freeNotStopped" } as const;
 
+/** What only the owner may do. The server checks it again. */
+export type Manage = {
+	readonly free: Free;
+	readonly restart: (args: { readonly name: string }, ctx: Context) => Promise<Managed>;
+	readonly configure: (settings: PoolSettings, ctx: Context) => Promise<Managed>;
+};
 type Free = (args: { readonly name: string; readonly session: WorkspaceId }, ctx: Context) => Promise<Freed>;
 
 export function SandboxesPage({ held }: ThingViewProps<typeof SandboxesKind, typeof SANDBOXES_READ>) {
-	const { sandboxes, waiting } = held.data;
+	const { sandboxes, waiting, pool } = held.data;
 	const { manage } = held.can;
-	return (
-		<SandboxList free={manage && ((args, ctx) => manage.free(args, ctx))} sandboxes={sandboxes} waiting={waiting} />
-	);
+	return <SandboxList manage={manage} pool={pool} sandboxes={sandboxes} waiting={waiting} />;
 }
 
 type SandboxListProps = {
 	readonly sandboxes: readonly Sandbox[];
 	readonly waiting: Waiting;
-	/** Only for those who may. The server checks it again. */
-	readonly free?: Free | undefined;
+	/** Nothing while the sandbox manager doesn't answer. */
+	readonly pool: Pool | null;
+	readonly manage?: Manage | undefined;
 };
 
-export function SandboxList({ sandboxes, waiting, free }: SandboxListProps) {
+export function SandboxList({ sandboxes, waiting, pool, manage }: SandboxListProps) {
 	const { t } = useMessages(messages);
 	return (
 		<div className={styles.page}>
+			<PoolHeader configure={manage?.configure} pool={pool} sandboxes={sandboxes} />
 			{sandboxes.length === 0 ? <p>{t("noSandboxes")}</p> : null}
 			<ul aria-label={t("sandboxes")} className={styles.list}>
 				{sandboxes.map((sandbox) => (
-					<SandboxRow free={free} key={sandbox.name} sandbox={sandbox} />
+					<SandboxRow key={sandbox.name} manage={manage} pool={pool} sandbox={sandbox} />
 				))}
 			</ul>
 			<WaitingList {...waiting} />
@@ -59,10 +69,18 @@ export function SandboxList({ sandboxes, waiting, free }: SandboxListProps) {
 	);
 }
 
-function SandboxRow({ sandbox, free }: { readonly sandbox: Sandbox; readonly free: Free | undefined }) {
+type SandboxRowProps = {
+	readonly sandbox: Sandbox;
+	readonly pool: Pool | null;
+	readonly manage: Manage | undefined;
+};
+
+function SandboxRow({ sandbox, pool, manage }: SandboxRowProps) {
 	const { t } = useMessages(messages);
 	const [problem, setProblem] = useState<(typeof PROBLEMS)[keyof typeof PROBLEMS]>();
 	const { name, state, address, sessions } = sandbox;
+	const free = manage?.free;
+	const running = pool?.sandboxes.find((one) => one.name === name);
 	const askToFree = async (session: WorkspaceId, ctx: Context) => {
 		setProblem(undefined);
 		const answer = await free?.({ name, session }, ctx);
@@ -72,11 +90,13 @@ function SandboxRow({ sandbox, free }: { readonly sandbox: Sandbox; readonly fre
 		<li className={styles.sandbox}>
 			<div className={styles.row}>
 				<strong>{name}</strong>
-				<span>{t(WORDS[state])}</span>
+				<span>{t(isOff(name, pool) ? "off" : WORDS[state])}</span>
 				<a href={address} rel="noreferrer" target="_blank">
 					{t("previewOf", name)}
 				</a>
+				{manage && running ? <RestartButton name={name} restart={manage.restart} /> : null}
 			</div>
+			{running ? <MemoryUsed canManage={manage !== undefined} sandbox={running} /> : null}
 			{sessions.map((session) => (
 				<div className={styles.row} key={session.id}>
 					<SessionLine session={session} />
