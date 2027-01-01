@@ -98,32 +98,7 @@ async function record(browser: OpenedPage["browser"], start: string): Promise<vo
 	await browser.click(STOP);
 }
 
-it("puts what was said after what was typed, also once the microphone was refused", async () => {
-	const browser = await openDraft();
-	await browser.evaluate(REFUSED);
-	await browser.click(DICTATE);
-	await browser.wait(exists(RETRY));
-	assert.match(await browser.evaluate<string>(problem), /Permission denied/);
-
-	await record(browser, RETRY);
-
-	await browser.wait(`${draft} === "Hello open a pull request"`);
-	assert.ok(whisper.received() > 0);
-	assert.deepEqual(browser.errors, []);
-});
-
-it("keeps the draft and says so when Whisper doesn't answer", async () => {
-	const browser = await openDraft();
-	await whisper.close();
-
-	await record(browser, DICTATE);
-
-	await browser.wait(exists(RETRY));
-	// Not a problem with the recording, which comes first
-	assert.match(await browser.evaluate<string>(problem), /ECONNREFUSED|failed|refused/i);
-	assert.equal(await browser.evaluate(draft), "Hello");
-});
-
+// First, because the first test also waits for Pi Roam to warm up, and a browser takes longer
 it("lets a friend with one project dictate, but not see where the sound goes", async () => {
 	const world = await startWorld(undefined, [await dictation()]);
 	try {
@@ -163,4 +138,30 @@ it("lets a friend with one project dictate, but not see where the sound goes", a
 	} finally {
 		await world.close();
 	}
+});
+
+it("puts what was said after what was typed, also once the microphone was refused", async () => {
+	const browser = await openDraft();
+	await browser.evaluate(REFUSED);
+	await browser.click(DICTATE);
+	await browser.wait(exists(RETRY));
+	assert.match(await browser.evaluate<string>(problem), /Permission denied/);
+
+	await record(browser, RETRY);
+
+	await browser.wait(`${draft} === "Hello open a pull request"`);
+	assert.ok(whisper.received() > 0);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("keeps the draft and says so when Whisper doesn't answer", async () => {
+	const browser = await openDraft();
+	await whisper.close();
+
+	await record(browser, DICTATE);
+
+	await browser.wait(exists(RETRY));
+	// Not a problem with the recording, which comes first
+	assert.match(await browser.evaluate<string>(problem), /ECONNREFUSED|failed|refused/i);
+	assert.equal(await browser.evaluate(draft), "Hello");
 });
