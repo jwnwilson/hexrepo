@@ -6,6 +6,7 @@ import {
 	BuildIcon,
 	ComputerIcon,
 	type Held,
+	MonitoringIcon,
 	NotAvailable,
 	type RouteShape,
 	type ThingViewProps,
@@ -22,13 +23,14 @@ import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/p
 import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
 import { type Address, type Ask, newMemory } from "./board-page.js";
-import { BoardKind, BoardView, SandboxesKind, SandboxesView, TaskBoard } from "./contract.ts";
+import { BoardKind, BoardView, SandboxesKind, SandboxesView, TaskBoard, UsageKind, UsageView } from "./contract.ts";
 import { forks } from "./fork.tsx";
 import { messages } from "./messages.ts";
 import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
 import { PLUGINS_SECTION } from "./rail-plugins.tsx";
 import { SANDBOXES_READ, SandboxesPage } from "./sandbox-list.tsx";
+import { UsagePage } from "./usage.tsx";
 
 type Place = { readonly task: string | null };
 const NOTHING = [] as const;
@@ -60,6 +62,11 @@ export default defineFacet((_host, self) => {
 		title: messages.message("app"),
 		icon: BuildIcon,
 		views: [{ id: BoardView, title: messages.message("app"), area: "main", component: Board, route: boardRoute }],
+	});
+	thingPage(self, UsageKind, {
+		title: messages.message("usage"),
+		icon: MonitoringIcon,
+		views: [{ id: UsageView, title: messages.message("usage"), area: "main", component: UsagePage }],
 	});
 	thingPage(self, SandboxesKind, {
 		title: messages.message("sandboxes"),

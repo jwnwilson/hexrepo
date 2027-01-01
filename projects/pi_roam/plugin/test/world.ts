@@ -1,6 +1,6 @@
 // A real Pi Roam server with this plugin and a stand-in for Claude, which gives the answers in `script` in turn.
 import assert from "node:assert/strict";
-import { cp, mkdtemp } from "node:fs/promises";
+import { cp, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +49,17 @@ export async function automations(): Promise<string> {
 	for (const name of ["rrule", "tslib"]) {
 		await cp(join(packages, name), join(target, "node_modules", name), { recursive: true });
 	}
+	return target;
+}
+
+/** The Usage plugin, at the commit the image has and laid out as there: it imports from a folder beside it. */
+export async function usage(): Promise<string> {
+	const target = join(await newFolder(), "rcarmo");
+	for (const folder of ["plugins/usage", "shared"]) {
+		await cp(join(SOURCE, "node_modules/rcarmo-plugins", folder), join(target, folder), { recursive: true });
+	}
+	const manifest = { name: "pi-roam-plugins", type: "module", chord: { plugins: ["plugins/usage"] } };
+	await writeFile(join(target, "package.json"), JSON.stringify(manifest));
 	return target;
 }
 
