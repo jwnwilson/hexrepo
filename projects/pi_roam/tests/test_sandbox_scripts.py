@@ -257,7 +257,9 @@ def test_saves_each_sandboxs_own_key(cluster: Path) -> None:
 def test_keeps_the_key_of_a_sandbox_that_is_off(cluster: Path) -> None:
     ask_for(cluster, 1)
     first, second = states("free", "unreachable")
-    write_status(cluster, first | {"publicKey": KEYS[0]}, second | {"publicKey": KEYS[1]})
+    write_status(
+        cluster, first | {"publicKey": KEYS[0]}, second | {"publicKey": KEYS[1]}
+    )
 
     code, output = run(cluster, "sandbox-key.sh")
 
