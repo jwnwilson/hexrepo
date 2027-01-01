@@ -61,7 +61,7 @@ def test_every_file_in_the_image_starts_a_deploy() -> None:
     dockerfile = (PROJECTS / "pi_roam/image/Dockerfile").read_text()
     dockerfile = dockerfile.replace("\\\n", " ")
     copies = re.findall(
-        r"^COPY (?!--from)(?:--\S+ )*(?!<<)(.+) \S+$", dockerfile, re.MULTILINE
+        r"^COPY (?!--from|.*<<)(?:--\S+ )*(.+) \S+$", dockerfile, re.MULTILINE
     )
     files = [PROJECTS / one for copy in copies for one in copy.split()]
 
