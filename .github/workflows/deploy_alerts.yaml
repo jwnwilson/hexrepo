@@ -18,13 +18,14 @@ on:
 
 permissions:
   actions: read
+  checks: read # Says whether a cancelled job ran out of time
 
 jobs:
   alert:
     # A pull request's branch can be called main too
     if: >-
       github.event.workflow_run.event != 'pull_request' &&
-      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+      contains(fromJSON('["failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion)
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -37,6 +38,7 @@ jobs:
         RUN_ID: ${{ github.event.workflow_run.id }}
         RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         WORKFLOW: ${{ github.event.workflow_run.name }}
+        CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         COMMIT: ${{ github.event.workflow_run.head_sha }}
         RUN_URL: ${{ github.event.workflow_run.html_url }}
       shell: bash
@@ -46,20 +48,30 @@ jobs:
           exit 0
         fi
         jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
+        # GitHub also calls a job that ran out of time cancelled. Only its note says which
+        slow="[]"
+        for id in $(jq '.jobs[] | select(.conclusion == "cancelled").id' <<< "$jobs"); do
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations")
+          slow=$(jq -c --argjson slow "$slow" --argjson id "$id" \
+            'if any(.[]; .message | contains("exceeded the maximum execution time")) then $slow + [$id] else $slow end' <<< "$notes")
+        done
         # A deploy that makes way for a newer one also counts as failed
-        failed=$(jq -c '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
-          | {job: .name, steps: [.steps[] | select(.conclusion == "failure") | .name]}
+        failed=$(jq -c --argjson slow "$slow" '[.jobs[]
+          | select(.conclusion == "failure" or .conclusion == "timed_out" or (.id | IN($slow[])))
+          | {job: .name, steps: [.steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name]}
           | select(.steps != ["Stop if main has a newer version"])]' <<< "$jobs")
-        aside=$(jq '[.jobs[].steps[] | select(.conclusion == "failure" and .name == "Stop if main has a newer version")] | length' <<< "$jobs")
-        if [ "$failed" = "[]" ] && [ "$aside" -gt 0 ]; then
-          echo "It only made way for a newer version."
+        # A workflow that couldn't start has no jobs
+        if [ "$failed" = "[]" ] && [ "$CONCLUSION" != startup_failure ]; then
+          echo "Nothing failed: it was cancelled, or made way for a newer version."
           exit 0
         fi
         body=$(jq -nc --argjson failed "$failed" '{type: "deploy_failed", workflow: env.WORKFLOW,
           commit: env.COMMIT, run: env.RUN_ID, attempt: env.RUN_ATTEMPT, url: env.RUN_URL, $failed}')
         # Pi Roam may be restarting. Trying again starts no second agent, because of the key
-        curl -sS --fail -o /dev/null --max-time 20 --retry 20 --retry-delay 30 --retry-max-time 600 --retry-all-errors \
+        answer=$(curl -sS --fail --max-time 20 --retry 20 --retry-delay 30 --retry-max-time 600 --retry-all-errors \
           -H @<(echo "Authorization: Bearer $ALERTS_SECRET") \
           -H "Content-Type: application/json" -H "Idempotency-Key: $RUN_ID-$RUN_ATTEMPT" \
-          --data-binary "$body" "$ALERTS_URL"
+          --data-binary "$body" "$ALERTS_URL")
+        jq -e '.accepted or .duplicate' <<< "$answer" > /dev/null ||
+          { echo "::error::No agent started. Check the automation's address, and that it acts on deploy_failed."; exit 1; }
         echo "An agent is looking into it."

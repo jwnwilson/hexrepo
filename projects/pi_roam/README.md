@@ -333,7 +333,7 @@ An agent can look into each failed run on `main` of a workflow that deploys. [de
    gh secret set ALERTS_SECRET --env production
    ```
 
-Until both are set, nothing is sent. A run that was cancelled, or that made way for a newer version, isn't reported. If Pi Roam can't be reached for about ten minutes, such as when its own deploy broke it, the **Deploy Alerts** run fails instead.
+Until both are set, nothing is sent. A run that was cancelled, or that made way for a newer version, isn't reported. One that ran out of time is. If Pi Roam can't be reached for about ten minutes, such as when its own deploy broke it, the **Deploy Alerts** run fails instead. It also fails if the automation doesn't start an agent.
 
 ## Fork a session
 

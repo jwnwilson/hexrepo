@@ -12,12 +12,15 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github/workflows"
 ALERT = yaml.safe_load((WORKFLOWS / "deploy_alerts.yaml").read_text())
 JOB = ALERT["jobs"]["alert"]
+TIME_LIMIT = "The job has exceeded the maximum execution time of 2h0m0s"
+TOO_SLOW = 2
 STEPS_ASIDE = "Stop if main has a newer version"
 RUN = {
     "RUN_ID": "7",
     "RUN_ATTEMPT": "2",
     "WORKFLOW": "Pi Roam",
     "COMMIT": "abc",
+    "CONCLUSION": "failure",
     "RUN_URL": "https://github.com/o/r/actions/runs/7",
     "GITHUB_REPOSITORY": "o/r",
 }
@@ -26,7 +29,12 @@ RUN = {
 def failed(job: str, *steps: str) -> dict[str, Any]:
     done = {"name": "Set up job", "conclusion": "success"}
     failures = [{"name": step, "conclusion": "failure"} for step in steps]
-    return {"name": job, "conclusion": "failure", "steps": [done, *failures]}
+    return {"id": 1, "name": job, "conclusion": "failure", "steps": [done, *failures]}
+
+
+def cancelled(number: int) -> dict[str, Any]:
+    step = {"name": "Deploy", "conclusion": "cancelled"}
+    return {"id": number, "name": "deploy", "conclusion": "cancelled", "steps": [step]}
 
 
 class Runner:
@@ -34,14 +42,22 @@ class Runner:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
-        self.stand_in("gh", 'cat "$FOLDER/jobs.json"')
+        self.stand_in(
+            "gh",
+            'case "$2" in\n'
+            f'  */check-runs/{TOO_SLOW}/*) echo \'[{{"message": "{TIME_LIMIT}"}}]\';;\n'
+            '  */check-runs/*) echo \'[{"message": "The run was canceled by @x."}]\';;\n'
+            '  *) cat "$FOLDER/jobs.json";;\n'
+            "esac",
+        )
         self.stand_in(
             "curl",
             'echo "$*" > "$FOLDER/args"\n'
             'while [ $# -gt 0 ]; do case "$1" in\n'
             '  --data-binary) printf %s "$2" > "$FOLDER/body"; shift;;\n'
             '  -H) case "$2" in @*) cat "${2#@}" > "$FOLDER/login";; esac; shift;;\n'
-            "esac; shift; done",
+            "esac; shift; done\n"
+            'echo "$ANSWER"',
         )
 
     def stand_in(self, name: str, script: str) -> None:
@@ -52,7 +68,11 @@ class Runner:
     def run(self, *jobs: dict[str, Any], **env: str) -> int:
         (self.folder / "jobs.json").write_text(json.dumps({"jobs": jobs}))
         (step,) = JOB["steps"]
-        settings = {"ALERTS_URL": "https://roam.test/hook", "ALERTS_SECRET": "made-up"}
+        settings = {
+            "ALERTS_URL": "https://roam.test/hook",
+            "ALERTS_SECRET": "made-up",
+            "ANSWER": '{"accepted": true}',
+        }
         path = {
             "PATH": f"{self.folder}:{os.environ['PATH']}",
             "FOLDER": str(self.folder),
@@ -107,6 +127,35 @@ def test_a_deploy_that_made_way_for_a_newer_one_is_no_failure(
 ) -> None:
     assert runner.run(*jobs) == 0
     assert (runner.read("body") is not None) is is_sent
+
+
+@pytest.mark.parametrize(("job", "is_sent"), [(TOO_SLOW, True), (3, False)])
+def test_a_deploy_that_took_too_long_is_told_from_a_cancelled_one(
+    runner: Runner, job: int, is_sent: bool
+) -> None:
+    """GitHub calls both cancelled."""
+    assert runner.run(cancelled(job), CONCLUSION="cancelled") == 0
+    assert (runner.read("body") is not None) is is_sent
+
+
+def test_a_workflow_that_could_not_start_is_sent(runner: Runner) -> None:
+    assert runner.run(CONCLUSION="startup_failure") == 0
+    assert runner.read("body") is not None
+
+
+@pytest.mark.parametrize(
+    ("answer", "is_fine"),
+    [
+        ('{"accepted": false, "duplicate": true}', True),
+        # The name isn't in the automation's list, so no agent starts
+        ('{"accepted": false, "filtered": true}', False),
+        ("<html>Found</html>", False),
+    ],
+)
+def test_an_alert_that_starts_no_agent_fails_the_run(
+    runner: Runner, answer: str, is_fine: bool
+) -> None:
+    assert (runner.run(failed("deploy", "Deploy"), ANSWER=answer) == 0) is is_fine
 
 
 def test_does_nothing_until_it_is_set_up(runner: Runner) -> None:
