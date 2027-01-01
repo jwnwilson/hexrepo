@@ -51,7 +51,7 @@ GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/
 
 ## Work with friends in sandboxes
 
-Friends can join your sessions and start their own, with their own login. Their sessions run in a **sandbox**: a separate pod without the server's secrets. Each sandbox has a preview address, where everyone allowed into Pi Roam sees the app change while the agent edits it.
+Sandboxes work in every project. You can invite friends to the projects you choose, and they join your sessions there with their own login. Every session in such a project runs in a **sandbox**: a separate pod without the server's secrets. Each sandbox has a preview address, where everyone allowed into Pi Roam sees the app change while the agent edits it.
 
 | Pod | Preview address |
 |---|---|
@@ -73,21 +73,30 @@ Check out the pull request's branch, then run these from this folder.
 
 Then merge. GitHub deploys it and restarts Pi Roam once. The sandboxes let nobody in until you run `make sandbox-key`, below.
 
-### Set up Pi Roam
+### Set up the sandboxes
 
-1. In Pi Roam, point at **New** in the sidebar, press **...** beside it, and choose **New project…**. Call it **Shared**, and choose the folder **Home**. No sessions will run there.
-2. Press **...** beside **Shared**, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**. Do it here, not in Friends, where a friend could undo it.
-   - **This device**, which is the server itself.
-   - **Agent to agent**, under **Agent tools**. With it on, friends' agents could give orders to the sessions that run on the server.
-3. Add each sandbox as a machine, once, and only in Shared. Press **...** beside **Shared**, then **New… > SSH host**:
+1. In Pi Roam, press **+** (**More to make**) beside **New** in the sidebar, then **New thing… > SSH host**. This puts the machine in Global, where every project can use it. Add each sandbox once:
    1. Host `sandbox-0.sandbox` (then `sandbox-1.sandbox`), port `2222`, user `pi`, and **Pi's key**.
    2. Choose **Test connection**, then **Trust this key**. The sign-in fails for now.
    3. Tick **Save anyway**, and choose **Make**.
-4. Press **...** beside **Shared**, then **New…**, and under **Things** choose **Sandboxes**. Make it yourself, because one that somebody else made does nothing. It tracks and cleans the sandboxes, and its page lists them after about 30 seconds.
-5. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Shared's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
-6. Run `make verify`. Every line must say `ok`.
-7. Press **...** beside **Shared**, then **New… > Project**. Call it **Friends**. Choose a model, and as its folder **Home** on a sandbox. New sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
-8. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
+2. Press **+** again, then **New thing… > Sandboxes**. Make it yourself, because one that somebody else made does nothing. It tracks and cleans the sandboxes, and its page lists them after about 30 seconds.
+3. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Global's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
+4. Run `make verify`. Every line must say `ok`.
+
+**If you set them up in a project called Shared before**, move them instead of making new ones. Archive every session that uses a sandbox first, and wait until **Sandboxes** says that each is free. Then press **...** beside each machine, and beside **Sandboxes**, choose **Move…**, and pick **Global**. Do step 4, and check after a minute that **Sandboxes** lists them all. Move the sessions you want to keep into your projects in Global, and move a whole project only if Global has none with its name. With two of the same name, tasks go to the older one, which may not be the one you share. Then archive Shared and Friends, and prepare each project that you share as below.
+
+### Share a project
+
+Do this for each project that you want friends in, **before you invite the first one**.
+
+1. Press **...** beside the project, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**:
+   - **This device**, which is the server itself. Every session here then has to run in a sandbox, [Notion tasks](#tasks-that-need-a-sandbox) included.
+   - **Agent to agent**, under **Agent tools**. With it on, friends could give orders to the sessions that run on the server, through the agents here.
+2. Under **Session defaults**, choose a model, and as the folder **Home** on a sandbox. Your new sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
+3. Look through the sessions that are already there. Friends can read all of them, so move or archive any they shouldn't see. Those that ran on the server can't go on here.
+4. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
+
+Anything that needs the server, such as the [weekly skills review](#weekly-skills-review), belongs in a project that you don't share.
 
 ### Let someone in, or remove them
 
@@ -95,26 +104,28 @@ To let someone in:
 
 1. Put their email address in `ALLOWED_EMAIL`, after yours, separated by a comma. `make secret NAME=ALLOWED_EMAIL` replaces the whole list, so copy all of it.
 2. Run `make deploy`.
-3. Press **...** beside **Friends**, choose **Settings**, then **Create link**. Choose the role **Editor**, and under **Options** set **Uses** to **One use**.
-4. Send them the link. To start a session, they click **Friends** in the sidebar.
+3. Press **...** beside [a project that is ready to share](#share-a-project), choose **Settings**, then **Create link**. Keep the role **Participant**, and under **Options** set **Uses** to **One use**.
+4. Send them the link. For another project, add them under **Add access** there, as a **Participant** too.
 
-**Never invite a friend to Global, Shared, or a project outside Shared.** Nothing stops you, and they could reach the server's secrets or change the machines.
+A Participant can read every session in the project that isn't private, and give its agent work. They can't start or archive sessions, so start one for them.
+
+**Never make a friend an Editor or Admin, and never invite one to Global.** Nothing stops you, but an Editor can turn **This device** back on, and then reach the server's secrets. For the same reason, refuse an agent in a shared project that asks you for the Admin role.
 
 To remove them:
 
-1. Use **Remove from this Pi**, not **Remove from here**, which leaves them the sessions that they created.
+1. Use **Remove from this Pi**, not **Remove from here**, which only takes them out of one project.
 2. Take their address out of `ALLOWED_EMAIL`.
 3. Run `make deploy`. This also closes the previews to them.
 
-A friend who signs out, or clears their browser, needs a new invite. Pi Roam may then treat them as a new person, without their earlier sessions.
+A friend who signs out, or clears their browser, needs a new invite. Pi Roam may then treat them as a new person.
 
 ### Day to day
 
 - **One session in each sandbox.** The first session in a sandbox keeps it until it is archived, or moves away, and the sandbox is cleaned. Any other agent there can't run anything. It is told to move to a free sandbox, or, if there is none, to stop and tell you. That holds for agents only: a terminal or file that a person opens isn't stopped.
-- **Which are free?** Open **Sandboxes** in the sidebar, under Shared. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under Friends.
+- **Which are free?** Open **Sandboxes** in the sidebar. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under the project.
 - **Choose a free one.** A new session starts in the default sandbox, even if that is in use, and then its agent moves. To choose one yourself, press **Change folder** above the message box, then choose the sandbox and **Home**.
-- **You pay.** Friends' sessions are billed to your Claude key. When it reaches its spending limit, everything stops. Don't add your [ChatGPT plan](#use-a-chatgpt-plan-optional) to Shared or Friends.
-- **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge friends' pull requests yourself.
+- **You pay.** What friends ask for is billed to the model that the session uses: your Claude key, or your [ChatGPT plan](#use-a-chatgpt-plan-optional). When that reaches its limit, its sessions stop.
+- **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge their pull requests yourself.
 - **Previews run code that nobody has reviewed.** Never type a real password or key into one.
 - **After a deploy**, the sandboxes restart. Files stay and previews come back. Databases and other containers don't, until the agent starts them again.
 
@@ -129,8 +140,6 @@ About ten minutes after its last session is archived, a sandbox is cleaned and r
 | Download caches and Docker images | Kept |
 
 **To bring files back**, restore the session with **Restore session…**, and ask its agent to fetch them from `~/.set-aside`. Do it within 7 days. After that, only what was pushed is left.
-
-Anyone in Friends can archive any session there, yours included. So commit and publish what matters.
 
 Cleaning protects the next job from leftovers and mistakes, not from someone who sets out to tamper with a sandbox. A later job can also read the files that were set aside. To be sure that nothing still runs, restart the pod, for example `kubectl delete pod -n pi-roam sandbox-0`. Its files, caches and Docker images stay even then.
 
@@ -152,7 +161,7 @@ The number is in [infra/app/sandbox-count](infra/app/sandbox-count), from 1 to 5
 
 1. On the pull request's branch, run `make sandbox-setup`, and add any new callback address in Auth0.
 2. Merge.
-3. In Shared, add the new SSH machine, as in [Set up Pi Roam](#set-up-pi-roam).
+3. Add the new SSH machine in Global, as in [Set up the sandboxes](#set-up-the-sandboxes).
 4. Run `make sandbox-key` from an updated `main`, then **Test connection**.
 
 **Fewer:** the highest numbers go. Archive their sessions first, and keep their machines in Pi Roam until the deploy is done. The deploy stops if a sandbox that it would remove is in use. A removed sandbox's files stay on the node.
@@ -177,13 +186,15 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 
 ### Tasks that need a sandbox
 
-Tick the optional **Sandbox** checkbox before you set a task to To Do, and it runs in one of the [sandboxes](#work-with-friends-in-sandboxes) instead of on the server. Its preview's address goes in the pull request. This needs the sandboxes set up, with a default model that works in **Shared**.
+Tick the optional **Sandbox** checkbox before you set a task to To Do, and it runs in one of the [sandboxes](#work-with-friends-in-sandboxes) instead of on the server. Its preview's address goes in the pull request. This needs the sandboxes set up.
 
-- **If none is free, the task waits** in To Do, and a comment says so. It starts by itself once one is. Tasks without the tick go ahead of it.
+A task in a [project that you share](#share-a-project) always does this, ticked or not.
+
+- **If none is free, the task waits** in To Do, and a comment says so. It starts by itself once one is. Tasks that don't need one go ahead of it.
 - **It keeps its sandbox** while it is Blocked or In Review, so you can try the preview. It gives it back when it is merged, when you archive it, or when you move it to Done, Backlog or To Do. Cleaning starts about ten minutes later.
-- **With two sandboxes, two such tasks in review use both.** Friends then have none, until you finish one.
+- **With two sandboxes, two such tasks in review use both.** Nothing else can start in a shared project until you finish one.
 - **Starting again** with To Do begins a new session in a clean sandbox, on the same branch. Anything that wasn't published is [set aside](#when-a-sandbox-is-cleaned).
-- **Its session is in Shared**, in a project named like the task's, and not with the sessions of other tasks. Friends who are only invited to **Friends** don't see it, but can open its preview.
+- **Its session is in [the task's project](#projects)**, like any other task's. Friends in that project can follow it and give its agent work.
 - The agent there holds none of the server's secrets, and publishes with `open-pr`.
 
 Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of OpenHands' 10.
@@ -267,7 +278,7 @@ A service such as Datadog or GitHub can call a web address when something happen
 
 [Set up the sandboxes](#work-with-friends-in-sandboxes) first. **Never let a webhook's agent work on This device:** whoever can write in an alert can try to mislead it, and there it can read the server's secrets.
 
-1. Press **...** beside **Shared**, then **New… > Project**. Call it **Alerts**, and don't invite anybody to it.
+1. Press **+** (**More to make**) beside **New**, then **New project…**. Call it **Alerts**, and don't invite anybody to it. In its settings, disable **This device** and **Agent to agent**, as in [Share a project](#share-a-project).
 2. Open **Automations**, then **New automation**, and choose **Alerts**.
 3. Fill it in:
    - **Start from:** Webhook.

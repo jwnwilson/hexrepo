@@ -130,7 +130,20 @@ class TaskRunner:
             logger.warning("Could not check the sandboxes. %s", error)
             return None
 
-    def _say_no_room(self, task: Task) -> None:
+    def _is_sandbox_only(self, task: Task) -> bool | None:
+        """None if nobody can tell, which must not start it on the server."""
+        try:
+            return self.agent.is_sandbox_only(self._project(task.project))
+        except ServiceError as error:
+            logger.warning("Could not check a task's project. %s", error)
+            return None
+
+    def _project(self, chosen: str) -> str:
+        """Where its session goes, or empty if the tool has no projects."""
+        default = self.tool.default_project
+        return "" if default is None else chosen or default
+
+    def _say_no_room(self, task: Task, reason: str) -> None:
         """Once, for as long as it waits."""
         try:
             comments = self.board.comments(task.page_id)
@@ -138,8 +151,8 @@ class TaskRunner:
             logger.warning("Could not read a task's comments. %s", error)
             return
         ours = [comment.text for comment in comments if comment.is_ours]
-        if ours[-1:] != [prompts.NO_ROOM]:
-            self._say(task.page_id, prompts.NO_ROOM)
+        if ours[-1:] != [reason]:
+            self._say(task.page_id, reason)
 
     # Tasks waiting for the owner
 
@@ -306,13 +319,19 @@ class TaskRunner:
             if task.status == Status.TO_DO and is_settled(task, self.now)
         )
         for task in ready:
-            if not task.needs_sandbox:
+            is_sandbox_only = self._is_sandbox_only(task)
+            if is_sandbox_only is None:
+                continue
+            if not (is_sandbox_only or task.needs_sandbox):
                 return task
             has_room = self._has_free_sandbox()
             if has_room:
-                return task
+                return replace(task, needs_sandbox=True)
             if has_room is False:
-                self._say_no_room(task)
+                reason = (
+                    prompts.NO_ROOM_IN_PROJECT if is_sandbox_only else prompts.NO_ROOM
+                )
+                self._say_no_room(task, reason)
         return None
 
     def _branch(self, task: Task) -> str:
@@ -349,14 +368,12 @@ class TaskRunner:
         else:
             page = branch_name(run.page_id).rsplit("-", 1)[1]
             folder = f"{self.tool.work_folder}/{page}"
-            default = self.tool.default_project
-            project = "" if default is None else run.project or default
             self.agent.start(
                 run.conversation_id,
                 folder,
                 run.message,
                 run.title,
-                project,
+                self._project(run.project),
                 needs_sandbox=run.needs_sandbox,
             )
 

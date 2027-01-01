@@ -118,6 +118,18 @@ def test_asks_about_sandboxes() -> None:
     assert json.loads(plugin.lines[1]) == {"ask": "release", "conversation": "c-1"}
 
 
+def test_asks_whether_a_project_allows_only_sandboxes() -> None:
+    plugin = Plugin(lambda _: {"ok": True})
+
+    assert agent_with(plugin).is_sandbox_only("aipet") is True
+
+    question = {"ask": "sandbox_only", "conversation": "", "project": "aipet"}
+    assert json.loads(plugin.lines[0]) == question
+    # Never taken as "no", which would start the task on the server
+    with pytest.raises(ServiceError):
+        agent_with(Plugin(lambda _: {"ok": None})).is_sandbox_only("aipet")
+
+
 def test_says_when_the_sandbox_is_taken() -> None:
     agent = PiRoamAgent(StringIO('{"error": "no_sandbox"}\n'), StringIO())
 
@@ -158,6 +170,8 @@ def answer_from(world: World, question: Question) -> object:
             where = {"needs_sandbox": values["sandbox"] == "yes"}
             world.start(conversation, *(values[name] for name in names), **where)
             return {"ok": None}
+        case "sandbox_only":
+            return {"ok": world.is_sandbox_only(values["project"])}
         case "has_message":
             since = datetime.fromisoformat(values["since"])
             return {"ok": world.has_message(conversation, values["text"], since)}

@@ -56,6 +56,7 @@ class World:
     now: datetime = NOW
     is_full: bool = False
     has_room: bool = True  # Whether a sandbox is free
+    sandbox_only: set[str] = field(default_factory=set)  # Projects
     can_read_names: bool = True
     bad_tasks: set[str] = field(default_factory=set)
     comments_on: set[str] = field(default_factory=lambda: {"p1"})
@@ -169,6 +170,10 @@ class World:
         self._before("status")
         self._check(conversation_id)
         return self.sessions.get(conversation_id)
+
+    def is_sandbox_only(self, project: str) -> bool:
+        self._before("is_sandbox_only")
+        return project in self.sandbox_only
 
     def has_free_sandbox(self) -> bool:
         self._before("has_free_sandbox")
