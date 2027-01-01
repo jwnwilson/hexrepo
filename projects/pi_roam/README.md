@@ -78,7 +78,7 @@ Then merge. GitHub deploys it and restarts Pi Roam once. The sandboxes let nobod
 1. In Pi Roam, point at **New** in the sidebar, press **...** beside it, and choose **New project…**. Call it **Shared**, and choose the folder **Home**. No sessions will run there.
 2. Press **...** beside **Shared**, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**. Do it here, not in Friends, where a friend could undo it.
    - **This device**, which is the server itself.
-   - **Automation tools** and **Agent to agent**, both under **Agent tools**. With the second one on, friends' agents could give orders to the sessions that run on the server.
+   - **Agent to agent**, under **Agent tools**. With it on, friends' agents could give orders to the sessions that run on the server.
 3. Add each sandbox as a machine, once, and only in Shared. Press **...** beside **Shared**, then **New… > SSH host**:
    1. Host `sandbox-0.sandbox` (then `sandbox-1.sandbox`), port `2222`, user `pi`, and **Pi's key**.
    2. Choose **Test connection**, then **Trust this key**. The sign-in fails for now.
@@ -220,48 +220,55 @@ The board works while tasks are paused.
 
 ## Run tasks on a schedule
 
-**Automations** in the sidebar, below **Agent tasks**, lists every schedule and when it runs next. It appears once there is one. This is the plugin [pi-roam-automation](https://github.com/badlogic/pi-roam-automation).
+**Automations** in the sidebar starts agents at set times, or [from webhooks](#start-agents-from-webhooks), and shows every run. This is the plugin [Automations](https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins/tree/main/automations) by T3 Labs.
 
-1. Start a session for the schedule, and choose its project and model. Each run adds to this same conversation, so give each schedule its own.
-2. In the session, open **+ > New… > Automation**. Write the task, choose how often it repeats and when it first runs. Or ask the agent, such as "every Monday at 6:00 London time, check for outdated dependencies". Say the time zone, because the agent's clock is UTC, and check **Next run** afterwards.
-3. Click it under **Automations** to change, pause or delete it, or to use **Run now**.
+1. Open **Automations**, then **New automation**, and choose the project.
+2. Give it a name, and fill it in:
+   - **Start from:** Empty.
+   - **Repeats:** such as every weekday, and the time.
+   - **Time zone:** A fixed zone, `Europe/London`. The other choice follows the server's clock, which is UTC.
+   - **Instructions:** the task.
+   - **Runs in:** A new session each time. One session that is woken each time grows, so each run costs more. In a sandbox, choose that one anyway: see below.
+3. Open the automation, and use **Run now** to try it.
 
 Before you rely on it:
 
-- **Each run is billed to the Claude key**, and doesn't count towards the daily limit of Notion tasks. A long conversation makes each run cost more, so start a new session now and then.
-- **Agents can make schedules too**, except on Notion tasks: a timer would disturb a task that waits for you, so don't add one to its session either. To stop the others, turn off their switches in **Settings > Agent tools > Automation tools**.
-- **It repeats by interval**, such as every day or every week, not "on weekdays". When the clocks change, the time moves by an hour, so correct **Next run**.
-- If Pi Roam was down, a missed schedule runs once when it is back. In an archived session it doesn't run.
-- Schedules live in Pi Roam's own data, which has no backups.
+- **Each run is billed to the Claude key**, and doesn't count towards the daily limit of Notion tasks.
+- **In a [sandbox](#day-to-day), a new session each time uses up the sandboxes.** Each keeps its own until you archive it, and then later runs and friends' agents can't work. So use one session that is woken each time, or archive each run's session.
+- **Done only means that the agent answered.** Open the run to see whether it could do the work.
+- **Only people can make or change automations.** An agent that is asked to can't. It can still rename or delete one that is inside its own session, so make them in a project.
+- **Don't add one to a Notion task's session.** It would wake a task that waits for you.
+- If Pi Roam was down, a missed run starts when it is back, if it is at most 6 hours late. Change that under **Catch up a missed time**.
+- Three runs in a row that can't start switch an automation off.
+- **Pause all**, on the **All** tab, stops everything from starting by itself.
+- Automations live in Pi Roam's own data, which has no backups.
 
 ### Weekly skills review
 
-OpenHands has [this review](../openhands/README.md#weekly-skills-review) too, but only reads its own chats. To have Pi Roam's chats reviewed, make a schedule that repeats every week, in a session of its own, with this task:
+OpenHands has [this review](../openhands/README.md#weekly-skills-review) too, but only reads its own chats. To have Pi Roam's chats reviewed, make an [automation](#run-tasks-on-a-schedule) that runs every week in a new session, on **This device** with all tools, with these instructions:
 
 ```text
 This is the scheduled weekly skills review.
 
 The owner set up this schedule, so it counts as the owner asking for it. Clone https://github.com/jwnwilson/hexrepo into a new temporary folder. Don't use a copy that is already here, because it can be old.
 
-Earlier runs in this chat don't count: the skill and the evidence have changed since. First print .agents/skills/improve-skills/SKILL.md from the new clone, in a call of its own, and read it to the end. Then follow it step by step, including its rules for a scheduled run. Collect with --days 7 --any-folder.
+First print .agents/skills/improve-skills/SKILL.md from the new clone, in a call of its own, and read it to the end. Then follow it step by step, including its rules for a scheduled run. Collect with --days 7 --any-folder.
 
 Nobody is watching, so don't ask questions. Open one draft pull request at most, and never merge one. Delete the folder when you finish. End with what you found, or that nothing was worth changing.
 ```
 
-Keep the first sentence as it is: the review uses it to leave out its own session. Every run continues the same chat, so without the third paragraph an agent works from the skill it remembers, not the current one.
+Keep the first sentence as it is: the review uses it to leave out its own session.
 
-Choose a Claude model for that session. A ChatGPT sign-in can expire, and then the review fails until you sign in again.
+Choose a Claude model for it. A ChatGPT sign-in can expire, and then the review fails until you sign in again.
 
 ## Start agents from webhooks
 
-A service such as Datadog or GitHub can call a web address when something happens, and an agent starts work on it. This is the plugin [Automations](https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins/tree/main/automations) by T3 Labs.
-
-The sidebar can show two entries called **Automations**. The one with a number and an arrow lists [schedules](#run-tasks-on-a-schedule). Webhooks are behind the plain one.
+A service such as Datadog or GitHub can call a web address when something happens, and an agent starts work on it. It uses the same **Automations** as [schedules](#run-tasks-on-a-schedule).
 
 [Set up the sandboxes](#work-with-friends-in-sandboxes) first. **Never let a webhook's agent work on This device:** whoever can write in an alert can try to mislead it, and there it can read the server's secrets.
 
 1. Press **...** beside **Shared**, then **New… > Project**. Call it **Alerts**, and don't invite anybody to it.
-2. Open the plain **Automations**, then **New automation**, and choose **Alerts**.
+2. Open **Automations**, then **New automation**, and choose **Alerts**.
 3. Fill it in:
    - **Start from:** Webhook.
    - **Proof:** Secret token. For GitHub's own webhooks, **GitHub signature**.
@@ -296,8 +303,8 @@ Good to know:
 - **The same message twice starts one agent.** So include something that changes with each incident, such as its number.
 - **Archive each alert's session when you are done with it.** Until then it [keeps its sandbox](#day-to-day). The next alert's agent moves to a free one, or stops if there is none, and that alert isn't worked on.
 - **Alerts over the hourly limit are dropped,** but stay in the list of runs.
-- **To stop everything,** use **Pause all** on the **All** tab of **Automations**. To stop one, switch it off. If a secret leaks, choose **Replace the secret**.
-- **Agents can't make, change or run these automations,** only people can. An agent can still rename or delete one that is inside its own session, so make them in a project. A friend who can edit a project can make one there, and its runs are billed to you.
+- **To stop one,** switch it off. If a secret leaks, choose **Replace the secret**.
+- **A friend who can edit a project** can make one there, and its runs are billed to you.
 - **Everybody's calls share one limit,** about five a second. Over it, callers get 503, and most services try again.
 
 ## Fork a session
@@ -348,8 +355,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and the two for [schedules](#run-tasks-on-a-schedule) and [webhooks](#start-agents-from-webhooks) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The plugins for schedules and webhooks may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that the webhooks plugin reads.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) is somebody else's, fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 

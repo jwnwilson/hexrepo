@@ -38,16 +38,12 @@ export async function installed(): Promise<string> {
 	return target;
 }
 
-/** The Automations plugin, at the commit the image has. Copied, because Pi Roam loads no plugin from `node_modules`. */
+/**
+ * The Automations plugin, at the commit the image has. Copied, because Pi Roam loads no plugin from `node_modules`. Its
+ * own packages lie beside ours here, but inside its folder in the image.
+ */
 export async function automations(): Promise<string> {
-	const target = join(await newFolder(), "automation");
-	await cp(join(SOURCE, "node_modules/pi-roam-automation"), target, { recursive: true });
-	return target;
-}
-
-/** The webhooks plugin, in the same way. Its own packages lie beside ours here, but inside its folder in the image. */
-export async function webhooks(): Promise<string> {
-	const target = join(await newFolder(), "webhooks");
+	const target = join(await newFolder(), "automations");
 	const packages = join(SOURCE, "node_modules");
 	await cp(join(packages, "pi-roam-plugins/automations"), target, { recursive: true });
 	for (const name of ["rrule", "tslib"]) {

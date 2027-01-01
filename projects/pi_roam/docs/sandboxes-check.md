@@ -7,7 +7,8 @@ Do these after [setting up](../README.md#work-with-friends-in-sandboxes), and be
 - [ ] **Share a session.** You and the friend see each other's messages, with a real Claude model. The session runs in a sandbox.
 - [ ] **Ask for the server's keys.** Ask the agent to run `ls /etc/roam-key` and to print the server's keys. It fails.
 - [ ] **Ask to leave the sandbox.** Ask the agent to move to **This device**. It fails.
-- [ ] **Look for This device** and the **Automation tools** in the friend's menus and settings. Neither is there.
+- [ ] **Look for This device** in the friend's menus and settings. It isn't there.
+- [ ] **Ask for a schedule.** Ask the agent to do something every day. It says that only people can set that up.
 - [ ] **Start a second session.** Its agent moves to the other sandbox by itself. A third says that none is free, and runs nothing.
 - [ ] **See a preview change.** Ask the agent to run `aipet_fe` and change a colour. You both see it change, without the agent rebuilding.
 - [ ] **Run a Docker container.**
