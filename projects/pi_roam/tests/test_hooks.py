@@ -94,3 +94,12 @@ def test_the_filter_holds_no_secret(manifests: list[Manifest]) -> None:
     assert not [volume for volume in pod["volumes"] if "secret" in volume]
     assert set(mounts(item)) == {"/etc/nginx/nginx.conf", "/tmp"}
     assert item["securityContext"]["readOnlyRootFilesystem"] is True
+
+
+def test_its_memory_is_enough_for_a_raspberry_pi() -> None:
+    # nginx needs eight memory pages for each, and refuses to start with less. They are 16 KB
+    # on a Raspberry Pi, and 4 KB on the computers that test this
+    sizes = re.findall(r"zone=\w+:(\d+)k", CONFIG)
+
+    assert len(sizes) == 2
+    assert all(int(size) >= 8 * 16 for size in sizes)
