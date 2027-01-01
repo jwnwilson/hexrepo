@@ -214,17 +214,19 @@ The board works while tasks are paused.
 **Automations** in the sidebar starts agents at set times, or [from webhooks](#start-agents-from-webhooks), and shows every run. This is the plugin [Automations](https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins/tree/main/automations) by T3 Labs.
 
 1. Open **Automations**, then **New automation**, and choose the project.
-2. Fill it in:
+2. Give it a name, and fill it in:
    - **Start from:** Empty.
    - **Repeats:** such as every weekday, and the time.
    - **Time zone:** A fixed zone, `Europe/London`. The other choice follows the server's clock, which is UTC.
    - **Instructions:** the task.
-   - **Runs in:** A new session each time. One session that is woken each time grows, so each run costs more.
+   - **Runs in:** A new session each time. One session that is woken each time grows, so each run costs more. In a sandbox, choose that one anyway: see below.
 3. Open the automation, and use **Run now** to try it.
 
 Before you rely on it:
 
 - **Each run is billed to the Claude key**, and doesn't count towards the daily limit of Notion tasks.
+- **In a [sandbox](#day-to-day), a new session each time uses up the sandboxes.** Each keeps its own until you archive it, and then later runs and friends' agents can't work. So use one session that is woken each time, or archive each run's session.
+- **Done only means that the agent answered.** Open the run to see whether it could do the work.
 - **Only people can make or change automations.** An agent that is asked to can't. It can still rename or delete one that is inside its own session, so make them in a project.
 - **Don't add one to a Notion task's session.** It would wake a task that waits for you.
 - If Pi Roam was down, a missed run starts when it is back, if it is at most 6 hours late. Change that under **Catch up a missed time**.
