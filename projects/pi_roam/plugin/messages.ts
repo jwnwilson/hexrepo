@@ -24,6 +24,12 @@ export const messages = tasksPlugin.messages({
 		cleaning: "Cleaning",
 		unreachable: "Can't be reached",
 		previewOf: (sandbox: string) => `Preview of ${sandbox}`,
+		aboutTask: "Task update",
+		openTask: "Open task",
+		openPull: "Open pull request",
+		openSession: "Open session",
+		done: "Done",
+		missed: (owners: string) => `For ${owners}, who can't get messages about this task here.`,
 		notReached: "Pi Roam can't be reached. Try again.",
 	},
 });

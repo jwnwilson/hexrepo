@@ -17,7 +17,7 @@ from helper_world import NOW, PULL, Service, World
 from harness_helper.adaptor.files import ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
 from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
-from harness_helper.domain.models import Status
+from harness_helper.domain.models import Notice, Status
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN
 from harness_helper.interactor import connections, pi_roam
 
@@ -175,6 +175,12 @@ def answer_from(world: World, question: Question) -> object:
         case "has_message":
             since = datetime.fromisoformat(values["since"])
             return {"ok": world.has_message(conversation, values["text"], since)}
+        case "notify":
+            links = values["task"] or None, values["pull"] or None
+            owners = tuple(filter(None, values["owners"].split("\n")))
+            words = values["title"], values["text"]
+            world.notify(Notice(conversation, *words, owners, *links))
+            return {"ok": None}
         case "failure":
             return {"ok": world.failure(conversation, None)}
         case name:
@@ -203,6 +209,7 @@ def test_a_whole_task_through_the_pipe(tmp_path: Path) -> None:
     assert world.status_of("p1") == Status.DONE
     assert [json.loads(line)["ask"] for line in plugin.lines].count("start") == 1
     assert "The blue one" in world.messages[1]
+    assert len(world.notices) == 2
 
 
 @pytest.fixture
@@ -301,3 +308,22 @@ def test_the_board_says_when_notion_is_not_set_up() -> None:
     assert "Traceback" not in result.stderr
     script = Path(__file__).parents[2] / "pi_roam/image/notion-tasks"
     assert NOT_SET_UP.replace("'", """'"'"'""") in script.read_text()
+
+
+def test_sends_a_message_to_the_owners_of_a_task() -> None:
+    plugin = Plugin(lambda _: {"ok": None})
+    notice = Notice(
+        "c-1", "Footer needs you", "Which?", ("Ana", "Ben"), None, "ftp://x"
+    )
+
+    agent_with(plugin).notify(notice)
+
+    assert json.loads(plugin.lines[0]) == {
+        "ask": "notify",
+        "conversation": "c-1",
+        "title": "Footer needs you",
+        "text": "Which?",
+        "owners": "Ana\nBen",
+        "task": "",
+        "pull": "",
+    }

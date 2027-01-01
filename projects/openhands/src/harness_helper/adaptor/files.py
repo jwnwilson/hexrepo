@@ -14,7 +14,7 @@ from uuid import UUID
 from harness_helper.domain.errors import StateError
 from harness_helper.domain.models import Look, Run
 from harness_helper.domain.projects import DEFAULT_PROJECT, tidy
-from harness_helper.domain.state import Record, State
+from harness_helper.domain.state import Record, State, Wait
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +134,12 @@ def _decode(content: str) -> State:
             str(conversation): str(page_id)
             for conversation, page_id in saved.get("sandboxes", {}).items()
         },
+        waits={
+            str(page_id): Wait(
+                datetime.fromisoformat(wait["since"]), int(wait["checks"])
+            )
+            for page_id, wait in saved.get("waits", {}).items()
+        },
     )
 
 
@@ -148,6 +154,7 @@ def _decode_run(run: Any) -> Run:
         is_reply=bool(run.get("is_reply", False)),
         project=str(run.get("project", "")),
         needs_sandbox=bool(run.get("needs_sandbox", False)),
+        checked=str(run.get("checked", "")),
     )
 
 

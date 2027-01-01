@@ -184,6 +184,19 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
 
+### Messages to a task's owner
+
+When an agent needs somebody, the task's owner gets a message in their Pi Roam **Inbox**: when the task goes to In Review or Blocked, also after each reply, and when it [has waited for long](../openhands/README.md#8-start-tasks-from-notion-optional). It has the agent's words, and links to the task, its pull request and its session.
+
+1. In Notion, add a **Person** column called exactly **Owner** to Agent tasks.
+2. Choose who owns each task. Tasks without an owner are yours.
+
+- **Answer on the task**, not in the Inbox. **Done** only clears the message. It tells the agent nothing, and doesn't approve anything.
+- **Names must be the same** in Notion and Pi Roam, apart from capitals, because this connection can't read email addresses. It also needs to [read user information](#start-tasks-from-notion).
+- **A friend must have joined the task's project.** If an owner can't be reached, you get the message, and it says who it was for.
+- **Old messages stay** until you choose Done, or for a week, even if the task is finished by then.
+- Tasks that OpenHands works on only get comments, because OpenHands has no inbox.
+
 ### Tasks that need a sandbox
 
 Tick the optional **Sandbox** checkbox before you set a task to To Do, and it runs in one of the [sandboxes](#work-with-friends-in-sandboxes) instead of on the server. Its preview's address goes in the pull request. This needs the sandboxes set up.

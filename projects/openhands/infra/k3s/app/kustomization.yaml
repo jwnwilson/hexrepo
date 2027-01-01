@@ -53,6 +53,7 @@ configMapGenerator:
       - ../../../src/harness_helper/domain/task_board.py
       - ../../../src/harness_helper/domain/task_runner.py
       - ../../../src/harness_helper/domain/view.py
+      - ../../../src/harness_helper/domain/waiting.py
   - name: helper-adaptor
     files:
       - ../../../src/harness_helper/adaptor/__init__.py

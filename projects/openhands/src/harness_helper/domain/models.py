@@ -48,6 +48,8 @@ class Task:
     project: str = ""
     needs_sandbox: bool = False
     is_archived: bool = False
+    owners: tuple[str, ...] = ()  # Names. Empty if nobody is chosen
+    link: str | None = None
 
     @property
     def name(self) -> str:
@@ -79,6 +81,23 @@ class Run:
     is_reply: bool = False
     project: str = ""  # As in Notion
     needs_sandbox: bool = False
+    checked: str = ""  # Status of a task that the agent looks at again. Also a reply
+
+    @property
+    def is_check(self) -> bool:
+        return bool(self.checked)
+
+
+@dataclass(frozen=True)
+class Notice:
+    """A message to the owners of a task."""
+
+    conversation_id: str  # Empty if there is none
+    title: str
+    text: str
+    owners: tuple[str, ...]
+    task: str | None  # Links
+    pull_request: str | None
 
 
 @dataclass(frozen=True)

@@ -35,6 +35,8 @@ import {
 	SessionControl,
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
+import { type Notice, tellOwners } from "./inbox.ts";
+import { keyOf } from "./names.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { Sandboxes } from "./sandboxes.ts";
 import { ConversationStore, type Row } from "./store.ts";
@@ -89,6 +91,7 @@ const KINDS = new Map<unknown, Kind>([
 	["stop", { needs: [], answer: stop }],
 	["last_message", { needs: [], answer: lastMessage }],
 	["failure", { needs: [], answer: failure }],
+	["notify", { needs: ["title", "text", "owners", "task", "pull"], answer: notify }],
 ]);
 
 /** Answers a question as it came from the rules, as the server. It never throws. */
@@ -284,11 +287,6 @@ export async function isOffered(model: ModelChoiceOrNull, project: WorkspaceId, 
 	return listOffers(await ctx.get(SessionModels, { workspace: project, agents: "new" }), model, ctx);
 }
 
-/** Equal for names that the board shows as one project: see `domain/projects.py`. */
-function keyOf(name: string): string {
-	return name.trim().replace(/\s+/g, " ").toUpperCase().toLowerCase(); // Upper case first, so that ß is ss
-}
-
 /** The oldest one with this name right below `above`, not a nested one, which may be shared. */
 async function findProject(name: string, above: WorkspaceId, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
 	const { rows } = await until((await ctx.get(Workspace, { workspace: above })).children, () => true, ctx);
@@ -367,6 +365,12 @@ async function stop({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
 		quiet = busy.length > 0 ? 0 : quiet + 1;
 		await pause(QUIET_CHECK_MS, undefined, { signal: ctx.abortSignal });
 	}
+	return DONE;
+}
+
+async function notify({ conversation, ...notice }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const session = conversation ? await sessionFor(conversation, ctx) : undefined;
+	await tellOwners(notice as Notice, session, ctx);
 	return DONE;
 }
 
