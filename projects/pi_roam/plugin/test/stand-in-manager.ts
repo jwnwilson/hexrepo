@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Pool, PoolSettings } from "../contract.ts";
 
-const SIZE = { memoryUsedMb: 7, dockerMemoryUsedMb: 50, isReady: true };
+const SIZE = { memoryUsedMb: 7, dockerMemoryUsedMb: 50 };
 
 export class StandInManager {
 	settings: PoolSettings = { number: 2, memoryGb: 4, cpus: 4 };
@@ -12,6 +12,8 @@ export class StandInManager {
 	memory = new Map<string, number>();
 	/** Every change that was asked for. */
 	changes: string[] = [];
+	/** Those that are still starting. */
+	starting: readonly string[] = [];
 	isDown = false;
 	/** Saves a change, and then fails. */
 	isHalfDone = false;
@@ -41,7 +43,8 @@ export class StandInManager {
 		const sandboxes = Array.from({ length: this.settings.number }, (_none, index) => {
 			const name = `sandbox-${index}`;
 			const memoryGb = this.memory.get(name) ?? this.settings.memoryGb;
-			return { name, ...SIZE, memoryGb, isUpToDate: memoryGb === this.settings.memoryGb };
+			const isReady = !this.starting.includes(name);
+			return { name, ...SIZE, isReady, memoryGb, isUpToDate: memoryGb === this.settings.memoryGb };
 		});
 		return { settings: this.settings, nodeMemoryGb: 15.6, otherMemoryGb: 3.5, sandboxes };
 	}

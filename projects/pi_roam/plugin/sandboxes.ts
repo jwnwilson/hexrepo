@@ -130,6 +130,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 				sandboxes: () => readLook<Sandbox[]>([], sandboxesFor, { thing, caller, self }),
 				waiting: () => readLook(NOBODY, waitingFor, { thing, caller, self }),
 				pool: () => readLook<Pool | null>(null, ({ pool }) => pool, { thing, caller, self }),
+				restarting: () => readLook<string[]>([], ({ restarting }) => restarting, { thing, caller, self }),
 				free: async ({ name, session }, ctx) => {
 					if (!(await isAllowed(ctx))) return { error: "not_allowed" };
 					// Goes on if the page is closed, so that a stopped session doesn't keep the sandbox
@@ -152,6 +153,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 			};
 		},
 		accepts: {
+			4: {},
 			3: {},
 			2: {
 				state: {
@@ -198,7 +200,7 @@ export async function keepLooking(
 type Reader = { readonly names: ReadonlyMap<string, string>; readonly isOwner: boolean };
 
 /** What this caller may read of the last look, and `nothing` for an agent or another item. */
-function readLook<T extends Sandbox[] | Waiting | Pool | null>(
+function readLook<T extends Sandbox[] | Waiting | Pool | string[] | null>(
 	nothing: T,
 	read: (shown: Shown, reader: Reader) => T,
 	{ thing, caller, self }: { thing: ThingId; caller: Caller; self: Self<PiRoamPrincipal> },

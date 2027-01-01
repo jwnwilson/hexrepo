@@ -45,16 +45,21 @@ export const held = cleaned;
 /** What is remembered of a sandbox that the owner took from its session: it is cleaned at once. */
 export const TAKEN: Remembered = { isDirty: true, quietSince: null, isCleaning: true };
 
+/** Whether it is only kept until it has restarted. Nothing in it is left to clean. */
+export function isRestarting({ isDirty, isCleaning }: Remembered): boolean {
+	return !isDirty && isCleaning;
+}
+
 /** Whether it was cleaned and had time to restart, so that only `clean --check` can say whether it is free. */
-export function needsCheck({ isDirty, isCleaning, quietSince }: Remembered, now: number): boolean {
-	return !isDirty && isCleaning && now - (quietSince ?? now) >= RESTART_MS;
+export function needsCheck(remembered: Remembered, now: number): boolean {
+	return isRestarting(remembered) && now - (remembered.quietSince ?? now) >= RESTART_MS;
 }
 
 export function next(seen: Seen, remembered: Remembered, now: number): Next {
 	const { isReachable } = seen;
 	// Remembered even if it can't be reached, because the job's files will be there when it is back
 	if (seen.sessions.length > 0) return stay(isReachable ? "in_use" : "unreachable", USED);
-	if (!remembered.isDirty && remembered.isCleaning) return restarted(seen, remembered, now);
+	if (isRestarting(remembered)) return restarted(seen, remembered, now);
 	if (!isReachable) return stay("unreachable", remembered);
 	if (!remembered.isDirty) return stay("free", remembered);
 	const quietSince = remembered.quietSince ?? now;

@@ -237,6 +237,15 @@ const poolFor = (principal: PiRoamPrincipal, workspace = top) =>
 		context,
 		{ principal },
 	);
+const restarting = (principal: PiRoamPrincipal = boss) =>
+	world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKind.contract, { workspace: top, thing: item as never });
+			return until(withTicks(held, "read")!.restarting, () => true, ctx);
+		},
+		context,
+		{ principal },
+	);
 
 /** Presses Free it, as this person. */
 const free = (principal: PiRoamPrincipal, name: string, used: WorkspaceId, workspace = top) =>
@@ -1086,6 +1095,29 @@ it("keeps a session's sandbox for it while the owner restarts that", async () =>
 	assert.deepEqual(await claim(on, holder), { granted: true });
 	assert.equal((await claim(on, other)).granted, false);
 	assert.deepEqual(cleans, []);
+});
+
+it("tells a restart from a clean-up", async () => {
+	const first = await machine("sandbox-0.sandbox");
+	await machine("sandbox-1.sandbox");
+	const holder = await session(first);
+	await claim(first, holder);
+	await look(0);
+	assert.deepEqual(await restarting(), []);
+
+	// A free one, which is kept from everybody until it is back
+	assert.deepEqual(await restart("sandbox-1"), { ok: true });
+	await look(1);
+	assert.deepEqual([(await states())["sandbox-1"], await restarting()], ["cleaning", ["sandbox-1"]]);
+
+	// One in use, which only the manager knows of
+	manager.starting = ["sandbox-0"];
+	await look(2);
+	assert.deepEqual((await restarting()).toSorted(), ["sandbox-0", "sandbox-1"]);
+
+	manager.starting = [];
+	await looksUntil(3 * LOOK, { "sandbox-0": "in_use", "sandbox-1": "free" });
+	assert.deepEqual(await restarting(), []);
 });
 
 it("never switches off a sandbox that is in use", async () => {

@@ -31,7 +31,18 @@ import {
 	WaitingTasks,
 } from "./contract.ts";
 import type { Manager } from "./manager.ts";
-import { claimed, cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
+import {
+	claimed,
+	cleaned,
+	held,
+	isRestarting,
+	NEW,
+	type Next,
+	needsCheck,
+	next,
+	type Remembered,
+	type Seen,
+} from "./occupancy.ts";
 import { readSight, type SeenSandbox, type Sight, sandboxName, starterOf, type UsedBy } from "./sandbox-sight.ts";
 import type { ServerCtx, ServerHost } from "./sessions.ts";
 import { type ClaimRow, type Released, type SandboxRow, SandboxStore } from "./store.ts";
@@ -69,9 +80,11 @@ export const Shown = obj({
 	waiting: arr(ShownSession),
 	tasks: WaitingTasks,
 	pool: union([Pool, nul()]),
+	/** The names of those that restart now. */
+	restarting: arr(str()),
 });
 export type Shown = Static<typeof Shown>;
-export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [], pool: null };
+export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [], pool: null, restarting: [] };
 
 export type KeeperOptions = {
 	readonly host: () => ServerHost;
@@ -302,7 +315,8 @@ export class SandboxKeeper {
 		);
 		const keys = new Map(sight.sandboxes.map(({ name, publicKey }) => [name, publicKey]));
 		const sessions = await this.#describe(decided, sight, now);
-		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool }, keys);
+		const restarting = decided.filter((one) => restarts(one, pool)).map(({ sandbox }) => sandbox.name);
+		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool, restarting }, keys);
 		for (const one of decided) if (one.next.shouldClean) this.#startCleaning(sight, one);
 	}
 
@@ -326,7 +340,7 @@ export class SandboxKeeper {
 			// It is free again at a later look, which tries once more
 			this.#options.log(`Could not restart ${name}: ${typeOf(error)}`);
 		}
-		return { ...decided, next: { ...decided.next, state: "cleaning" } };
+		return { ...decided, next: { ...decided.next, state: "cleaning", remember: held(Date.now()) } };
 	}
 
 	/** Who uses the sandboxes and who waits for one, for people to read. */
@@ -468,7 +482,7 @@ export class SandboxKeeper {
 	#tellUnknown(now: number): Promise<void> {
 		const { shown, keys } = this.#last;
 		const sandboxes = shown.sandboxes.map((one) => ({ ...one, state: "unreachable" as const }));
-		return this.#tell({ ...shown, at: now, sandboxes }, keys);
+		return this.#tell({ ...shown, at: now, sandboxes, restarting: [] }, keys);
 	}
 
 	get #host(): ServerHost {
@@ -490,6 +504,11 @@ async function hasWorked({ env }: MachineHost, command: readonly string[], ctx: 
 async function claimOf(name: string, ctx: ServerCtx): Promise<ClaimRow | undefined> {
 	const store = await ctx.get(SandboxStore, {});
 	return (await store.claims.one.page({ name }, 1, ctx)).items[0];
+}
+
+/** Also one that a session uses, which isn't kept from anybody: only the manager knows that it isn't back. */
+function restarts({ sandbox, next: { remember } }: Decided, pool: Pool | null): boolean {
+	return isRestarting(remember) || (pool?.sandboxes.some((one) => one.name === sandbox.name && !one.isReady) ?? false);
 }
 
 /** Whether it is kept from everybody until it has restarted. */
