@@ -92,3 +92,27 @@ def test_one_problem_fails_it(checked: Path, env: dict[str, str], failed: str) -
     assert code == 1
     assert failed in output
     assert f"ok    {failed}" not in output
+
+
+@pytest.mark.parametrize(
+    ("connected", "fails"), [("0.000000", False), ("0.004213", True)]
+)
+def test_a_busy_app_is_not_out_of_reach(
+    checked: Path, connected: str, fails: bool
+) -> None:
+    """curl gives up with 28 as well when it connected, but got no answer in time."""
+    in_openhands = (
+        'if [[ "$*" == "exec -n openhands "* ]]; then sh -c "${@: -1}"; exit; fi'
+    )
+    silent = f"""case "$*" in
+  *api.github.com*) exit 0 ;;
+  *//*.pi-roam:*) echo {connected}; exit 28 ;;
+esac"""
+    stand_in(checked, "kubectl", f"{in_openhands}\n{KUBECTL}")
+    stand_in(checked, "curl", f"{silent}\n{CURL}")
+
+    code, output = run(checked, "verify.sh")
+
+    assert code == int(fails), output
+    for app in ("Pi Roam", "Whisper"):
+        assert (f"ok    OpenHands cannot reach {app}\n" in output) is not fails

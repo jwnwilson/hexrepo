@@ -70,10 +70,12 @@ is_blocked() { # address, port. GitHub first, to prove the network itself works
 ingress_only_reaches_the_login() {
   ../raspberry_kube/scripts/check-ingress-access.sh "login.$NAMESPACE:4180" roam.pi-roam:8799
 }
+# 28 also means that it connected and got no answer, as from a busy Whisper
 openhands_cannot_reach() { # host:port
   kubectl exec -n openhands canvas-0 -c canvas -- sh -c \
     "curl -fsS -m 10 -o /dev/null https://api.github.com &&
-      { curl -s -m 5 http://$1/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
+      { connected=\$(curl -s -m 5 -o /dev/null -w '%{time_connect}' http://$1/); code=\$?
+        { [ \$code = 7 ] || [ \$code = 28 ]; } && [ \"\$connected\" = 0.000000 ]; }"
 }
 # Only a refusal or no answer passes. It has no curl or shell tools, but it has Python
 whisper_has_no_internet() {
