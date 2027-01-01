@@ -78,6 +78,8 @@ check "loads the task plugin" \
   "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
 check "loads the Automations plugin" \
   "pi-roam plugin list | grep -E 'superdao.automations +required'"
+check "loads the Usage plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.usage +required'"
 check "loads the Whiteboard plugin" \
   "pi-roam plugin list | grep -E 'yassimba.whiteboard +required'"
 # Its script is a file that the plugin brings, named after its contents

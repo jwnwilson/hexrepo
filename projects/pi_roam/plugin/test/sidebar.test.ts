@@ -10,9 +10,10 @@ import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { DESKTOP, openPage, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { tasksPlugin } from "../plugin.ts";
 import { LIST, TASK } from "./stand-in.ts";
-import { automations, boardIn, eventually, installed, worldOn } from "./world.ts";
+import { automations, boardIn, eventually, installed, usage, worldOn } from "./world.ts";
 
-const ENTRY = '[data-coding-rail] a[href*="/t/"]:not([data-automations-rail])';
+const ENTRY = '[data-plugins] [data-plugin="board"] a[href*="/t/"]';
+const USAGE = '[data-plugins] [data-plugin="usage"] a[href*="/t/"]';
 const AUTOMATIONS = "[data-automations-rail]";
 const WHITEBOARDS = '[data-coding-rail] button[title="Whiteboards"]';
 /** The project that holds the session. */
@@ -60,7 +61,7 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 
 it("lists the plugins together above the projects, with a line between them", async () => {
 	await answerWithStandIn();
-	const plugins = [await installed(), await automations(), join(import.meta.dirname, "whiteboard")];
+	const plugins = [await installed(), await automations(), join(import.meta.dirname, "whiteboard"), await usage()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
 	/** The top of each one on the screen, so that a hidden one doesn't count. */
@@ -84,12 +85,13 @@ it("lists the plugins together above the projects, with a line between them", as
 				await tops(ENTRY),
 				await tops(AUTOMATIONS),
 				await tops(WHITEBOARDS),
+				await tops(USAGE),
 				await tops("[data-plugins-end]"),
 				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),
-				[1, 1, 1, 1, 1],
+				[1, 1, 1, 1, 1, 1],
 			);
 			const inOrder = found.flat();
 			assert.deepEqual(
@@ -97,6 +99,23 @@ it("lists the plugins together above the projects, with a line between them", as
 				[...inOrder].sort((a, b) => a - b),
 			);
 		});
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("opens the usage of all sessions from the coding sidebar, without a session", async () => {
+	const page = await openPage({ plugins: [await installed(), await usage()], as: owner, viewport: DESKTOP }, context);
+	const { browser } = page;
+	try {
+		await page.open("/?app=pi.coding.app");
+		await browser.click(USAGE);
+		await browser.wait(`document.querySelector('[data-usage-pane="ready"] [data-usage-report]')?.checkVisibility()`);
+		assert.ok(
+			await browser.evaluate(`document.querySelector('${USAGE}')?.checkVisibility()`),
+			"the sidebar is there",
+		);
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);
