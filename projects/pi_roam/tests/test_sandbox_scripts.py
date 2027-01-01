@@ -188,6 +188,13 @@ def test_warns_when_memory_may_run_out(cluster: Path, number: int, warns: bool) 
     assert ("Warning: " in output) is warns
 
 
+def test_a_first_install_has_no_sandboxes_to_prepare(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", SANDBOX_EXISTS="")
+
+    assert code == 0, output
+    assert "patch statefulset" not in recorded(cluster, "calls")
+
+
 def test_keeps_the_sandboxes_keys(cluster: Path) -> None:
     code, output = run(cluster, "deploy.sh")
 
@@ -245,6 +252,18 @@ def test_saves_each_sandboxs_own_key(cluster: Path) -> None:
     assert saved["metadata"]["namespace"] == "pi-roam"
     assert saved["data"] == {"sandbox-0": KEYS[0], "sandbox-1": KEYS[1]}
     assert "sandbox-2" in output
+
+
+def test_keeps_the_key_of_a_sandbox_that_is_off(cluster: Path) -> None:
+    ask_for(cluster, 1)
+    first, second = states("free", "unreachable")
+    write_status(cluster, first | {"publicKey": KEYS[0]}, second | {"publicKey": KEYS[1]})
+
+    code, output = run(cluster, "sandbox-key.sh")
+
+    assert code == 0, output
+    (saved,) = applied(cluster)
+    assert saved["data"] == {"sandbox-0": KEYS[0], "sandbox-1": KEYS[1]}
 
 
 @pytest.mark.parametrize(

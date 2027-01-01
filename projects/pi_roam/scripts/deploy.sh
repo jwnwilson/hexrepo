@@ -103,6 +103,16 @@ save_settings() {
     --from-literal="cpus=$cpus"
 }
 
+# Kubernetes refuses the strategy in sandbox.yaml beside the settings that it gave the
+# earlier one by itself, and `kubectl apply` doesn't remove those
+prepare_sandboxes() {
+  local found
+  found=$(kubectl get statefulset sandbox -n "$NAMESPACE" --ignore-not-found -o name)
+  [[ -n "$found" ]] || return 0
+  kubectl patch statefulset sandbox -n "$NAMESPACE" --type merge \
+    -p '{"spec": {"updateStrategy": {"type": "OnDelete", "rollingUpdate": null}}}'
+}
+
 # Kubernetes leaves the sandboxes to us, see sandbox.yaml, and `rollout status` too
 sandbox_version() { # Prints the one they should have, once Kubernetes has seen the change
   local seen
@@ -150,6 +160,7 @@ wait_for_sandboxes() {
 kubectl apply -f infra/app/namespace.yaml
 if ! "$keeps_secrets"; then save_secrets; fi
 save_settings
+prepare_sandboxes
 sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 restart_sandboxes
 

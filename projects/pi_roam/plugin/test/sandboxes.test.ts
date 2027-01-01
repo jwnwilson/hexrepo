@@ -58,7 +58,8 @@ const MACHINES = fileURLToPath(new URL("machines", import.meta.url));
 const CLEAN = "/opt/sandbox/bin/clean";
 const SECOND = 1000;
 const LOOK = 30 * SECOND;
-const T0 = Date.now();
+/** When the test began. */
+let T0: number;
 const BY = { kind: "manual" } as const;
 const SETTINGS: PoolSettings = { number: 2, memoryGb: 4, cpus: 4 };
 
@@ -105,6 +106,7 @@ const states = async () => Object.fromEntries((await status()).map(({ name, stat
 before(() => manager.start());
 after(() => manager.stop());
 beforeEach(async () => {
+	T0 = Date.now();
 	Object.assign(manager, { settings: SETTINGS, memory: new Map(), changes: [], isDown: false });
 	cleans = [];
 	lost = new Set();
@@ -1129,4 +1131,17 @@ it("says so when the sandbox manager doesn't answer, and still shows the sandbox
 	// It was only kept for the restart
 	await looksUntil(LOOK, { "sandbox-0": "free" });
 	assert.deepEqual(await claim(on, await session(on)), { granted: true });
+});
+
+it("switches off a sandbox that never came back from a restart", async () => {
+	await machine("sandbox-0.sandbox");
+	// The third has no machine, so no look ever reaches it
+	assert.deepEqual(await configure({ number: 3 }), { ok: true });
+	assert.deepEqual(await restart("sandbox-2"), { ok: true });
+
+	assert.deepEqual(await configure({ number: 2 }), { ok: true });
+	assert.deepEqual(await configure({ number: 3 }), { ok: true });
+	assert.deepEqual(await configure({ number: 2 }), { ok: true });
+
+	assert.equal(manager.settings.number, 2);
 });

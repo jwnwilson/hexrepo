@@ -114,7 +114,7 @@ export const SandboxStore = tasksPlugin.local("sandbox-store", {
 		waits: queries(obj(WAIT_COLUMNS), { all: obj({}) }),
 		/**
 		 * Keeps these sandboxes from everybody until they restarted, and answers whether it did. All or none: not if one
-		 * has a session or its files, or is being cleaned.
+		 * has a session or its files. One that is already kept for a restart has neither, even if it never comes back.
 		 */
 		hold: method(obj({ names: arr(str()), now: int() }), bool()),
 		makers: queries(MakerRow, { one: obj({ thing: ThingId }) }),
@@ -220,7 +220,7 @@ function serveSandboxStore(host: FacetHost<PiRoamPrincipal>): void {
 							claim: await tx.get(claims, { name }),
 						})),
 					);
-					if (found.some(({ row, claim }) => claim !== undefined || row?.isDirty || row?.isCleaning)) return false;
+					if (found.some(({ row, claim }) => claim !== undefined || row?.isDirty)) return false;
 					for (const { name, row } of found) {
 						tx.put(sandboxes, { name, job: row?.job ?? "", ...held(now), quietSince: now });
 					}

@@ -94,6 +94,7 @@ case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
   "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
   "get configmap sandbox-settings "*) echo "${SETTINGS-}" ;;
+  "get statefulset sandbox "*"-o name") echo "${SANDBOX_EXISTS-statefulset.apps/sandbox}" ;;
   "get statefulset sandbox "*) echo "${SANDBOX_SET-2 2 sandbox-new}" ;;
   "get pod sandbox-"*)
     version=sandbox-new
@@ -116,6 +117,12 @@ case "$*" in
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
   "apply -f -")
     content=$(cat)
+    # As the real one does for a set that had the default strategy
+    if [[ "$content" == *"type: OnDelete"* && -n "${SANDBOX_EXISTS-yes}" ]] &&
+      ! grep -q '^patch statefulset sandbox .*"rollingUpdate": null' "$here/calls"; then
+      echo "updateStrategy.rollingUpdate: only allowed for 'RollingUpdate'" >&2
+      exit 1
+    fi
     if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
     echo "$content" >> "$here/applied" ;;
 esac
