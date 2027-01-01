@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import yaml
-from stand_ins import PROJECT, ROAM_ENV, recorded, run
+from stand_ins import PROJECT, ROAM_ENV, recorded, run, stand_in
 
 VERSION = "c" * 64
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
@@ -165,6 +165,16 @@ def test_never_says_deployed_when_a_sandbox_isnt(
     assert code == 1
     assert said in output
     assert "Deployed." not in output
+
+
+def test_doesnt_wait_for_a_sandbox_that_the_owner_switches_off(cluster: Path) -> None:
+    ask_for(cluster, 2)
+    # It goes while the deploy waits for it
+    stand_in(cluster, "sleep", f"echo 1 4 4 > {cluster}/infra/app/sandbox-defaults")
+
+    code, output = github_deploys(cluster, NEVER_READY="sandbox-1")
+
+    assert code == 0, output
 
 
 def test_waits_for_everything_that_it_deploys(cluster: Path) -> None:

@@ -144,10 +144,12 @@ restart_sandboxes() {
   done
 }
 wait_for_sandboxes() {
-  local version state index tries
+  local settings version state index tries
   for ((index = 0; index < sandboxes; index++)); do
     for ((tries = 0; tries < SANDBOX_TRIES; tries++)); do
-      # Each time, because the owner can change their size meanwhile
+      # Each time, because the owner can change them meanwhile
+      settings=$(./scripts/sandbox-settings.sh)
+      ((index < ${settings%% *})) || return 0
       version=$(sandbox_version)
       state=$(state_of "sandbox-$index")
       [[ "$state" != "$version True" ]] || continue 2

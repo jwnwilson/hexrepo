@@ -101,6 +101,7 @@ case "$*" in
     if [[ " ${OLD-} " == *" $3 "* ]] && ! grep -q "^delete pod $3 " "$here/calls"; then
       version=sandbox-old
     fi
+    if [[ "$3" == "${NEVER_READY-}" ]]; then READY=False; fi
     echo "$version ${READY-True}" ;;
   "exec "*status.json*)
     # The pod's own command, on a file of the test
