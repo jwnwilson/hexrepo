@@ -11,7 +11,7 @@ let LocationsDB = {
         sunIntensity: 0.8,
         spawnPoint: { x: 0, y: 0, z: 0, rot: 0 },
         waterPlane: false,
-        skyColor: [0.5, 0, 0.5, 1], // purple background
+        skyColor: [0.53, 0.81, 0.92, 1],
         fog: false,
         music: "MUSIC_01",
         worldobjects: [
