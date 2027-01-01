@@ -38,6 +38,8 @@ export type SeenSandbox = {
 /** The owner's item, the project it is in, and the sandboxes there. */
 export type Sight = { readonly item: ThingId; readonly place: WorkspaceId; readonly sandboxes: readonly SeenSandbox[] };
 
+/** As the cluster names them. */
+export const sandboxName = (number: number): string => `sandbox-${number}`;
 const ADDRESS = /^sandbox-(0|[1-9]\d{0,3})\.sandbox$/;
 
 export const Items = tasksPlugin.selection("sandboxes-items", {
@@ -117,7 +119,7 @@ async function machinesIn(
 			if (number === undefined) return [];
 			const signIn = await until(host.signIn, () => true, ctx);
 			const publicKey = signIn.kind === "managed" ? signIn.publicKey : null;
-			return [{ name: `sandbox-${number}`, number: Number(number), machine, publicKey }];
+			return [{ name: sandboxName(Number(number)), number: Number(number), machine, publicKey }];
 		}),
 	);
 	return found.flat().sort((one, other) => (one.machine < other.machine ? -1 : 1));

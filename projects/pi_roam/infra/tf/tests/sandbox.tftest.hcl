@@ -7,7 +7,7 @@ variables {
   ingress_ip = "203.0.113.10"
 }
 
-# All five, whatever infra/app/sandbox-count says, so changing it needs no Terraform
+# All five, whatever infra/app/sandbox-defaults says, so changing it needs no Terraform
 run "previews" {
   command = apply
 

@@ -1,6 +1,6 @@
 # Where a sandbox shows its work: sandbox-pi-1 leads to the pod sandbox-0, and so on.
-# scripts/render.sh repeats this file for each sandbox, with its NUMBER, from 1, and
-# its INDEX, from 0. Visitors go through the Auth0 login. A filter on both sides of it
+# scripts/render.sh repeats this file for each of the five sandboxes that there can be,
+# with its NUMBER, from 1, and its INDEX, from 0. So adding one needs no deploy. Visitors go through the Auth0 login. A filter on both sides of it
 # keeps who they are from the agent's code: see preview.conf.
 apiVersion: v1
 kind: Service

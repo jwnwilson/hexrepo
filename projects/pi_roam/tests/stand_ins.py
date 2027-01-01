@@ -93,13 +93,16 @@ case "$*" in
   "get node desktop-worker-01"*memory*) echo "${NODE_MEMORY-16331700Ki}" ;;
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
   "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
-  "get statefulset sandbox "*) echo "${SANDBOXES-}" ;;
-  "get "*"-l pi-roam/preview,pi-roam/preview notin ("*)
-    asked=$*
-    kept=${asked#*notin (}
-    for preview in ${PREVIEWS-}; do
-      [[ ",${kept%%)*}," == *",$preview,"* ]] || echo "deployment.apps/preview-$preview"
-    done ;;
+  "get configmap sandbox-settings "*) echo "${SETTINGS-}" ;;
+  "get statefulset sandbox "*"-o name") echo "${SANDBOX_EXISTS-statefulset.apps/sandbox}" ;;
+  "get statefulset sandbox "*) echo "${SANDBOX_SET-2 2 sandbox-new}" ;;
+  "get pod sandbox-"*)
+    version=sandbox-new
+    if [[ " ${OLD-} " == *" $3 "* ]] && ! grep -q "^delete pod $3 " "$here/calls"; then
+      version=sandbox-old
+    fi
+    if [[ "$3" == "${NEVER_READY-}" ]]; then READY=False; fi
+    echo "$version ${READY-True}" ;;
   "exec "*status.json*)
     # The pod's own command, on a file of the test
     script=${*: -1}
@@ -115,6 +118,12 @@ case "$*" in
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
   "apply -f -")
     content=$(cat)
+    # As the real one does for a set that had the default strategy
+    if [[ "$content" == *"type: OnDelete"* && -n "${SANDBOX_EXISTS-yes}" ]] &&
+      ! grep -q '^patch statefulset sandbox .*"rollingUpdate": null' "$here/calls"; then
+      echo "updateStrategy.rollingUpdate: only allowed for 'RollingUpdate'" >&2
+      exit 1
+    fi
     if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
     echo "$content" >> "$here/applied" ;;
 esac
@@ -136,6 +145,7 @@ def connect(project: Path) -> Path:
     assert real, "kubectl is needed to render the manifests"
     stand_in(project, "kubectl", KUBECTL.replace("REAL_KUBECTL", real))
     stand_in(project, "dig", DIG)
+    stand_in(project, "sleep", "")
     write_env(project / ".env.roam", ROAM_ENV)
     (project / APP_KEY_FILE).write_text("key")
     return project

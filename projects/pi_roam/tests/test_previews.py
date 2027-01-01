@@ -29,8 +29,8 @@ LOGINS_OWN += ["__Host-sandbox_csrf"]
 
 
 @pytest.fixture(scope="module")
-def three() -> list[Manifest]:
-    return render("3")
+def five() -> list[Manifest]:
+    return render()
 
 
 def previews(manifests: list[Manifest], kind: str) -> dict[str, Manifest]:
@@ -53,17 +53,17 @@ def settings(item: Manifest) -> dict[str, str]:
     return {i["name"]: i["value"] for i in item["env"]}
 
 
-def test_each_sandbox_has_its_own_address(three: list[Manifest]) -> None:
-    ingresses = previews(three, "Ingress")
-    services = previews(three, "Service")
-    deployments = previews(three, "Deployment")
-    policies = previews(three, "NetworkPolicy")
+def test_each_sandbox_has_its_own_address(five: list[Manifest]) -> None:
+    ingresses = previews(five, "Ingress")
+    services = previews(five, "Service")
+    deployments = previews(five, "Deployment")
+    policies = previews(five, "NetworkPolicy")
     assert (
         list(ingresses)
         == list(services)
         == list(deployments)
         == list(policies)
-        == ["1", "2", "3"]
+        == ["1", "2", "3", "4", "5"]
     )
     for number, ingress in ingresses.items():
         name, sandbox = f"preview-{number}", f"sandbox-{int(number) - 1}"
@@ -103,9 +103,9 @@ def test_each_sandbox_has_its_own_address(three: list[Manifest]) -> None:
         }
 
 
-def test_each_address_has_its_own_certificate(three: list[Manifest]) -> None:
+def test_each_address_has_its_own_certificate(five: list[Manifest]) -> None:
     # Sharing one would replace it, for all of them, whenever the number changes
-    for number, ingress in previews(three, "Ingress").items():
+    for number, ingress in previews(five, "Ingress").items():
         assert ingress["spec"]["tls"] == [
             {
                 "hosts": [f"sandbox-pi-{number}.jwnwilson.co.uk"],
@@ -114,7 +114,7 @@ def test_each_address_has_its_own_certificate(three: list[Manifest]) -> None:
         ]
 
 
-def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> None:
+def test_previews_ask_for_the_same_login_as_openhands(five: list[Manifest]) -> None:
     openhands = pod(
         next(
             m
@@ -133,7 +133,7 @@ def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> 
         "OAUTH2_PROXY_READY_PATH",
     }
     expected = settings(openhands)
-    for deployment in previews(three, "Deployment").values():
+    for deployment in previews(five, "Deployment").values():
         ours = settings(container(pod(deployment), "oauth2-proxy"))
 
         assert ours["OAUTH2_PROXY_HTTP_ADDRESS"] == "127.0.0.1:4181"
@@ -151,7 +151,7 @@ def test_previews_ask_for_the_same_login_as_openhands(three: list[Manifest]) -> 
             assert readers(pod(deployment), secret) == {"oauth2-proxy"}
 
 
-def test_a_preview_never_learns_who_visits(three: list[Manifest]) -> None:
+def test_a_preview_never_learns_who_visits(five: list[Manifest]) -> None:
     config = (APP / "preview.conf").read_text()
     after_login = config[config.index("listen 127.0.0.1:8080;") :]
     removed = re.findall(r'^ *proxy_set_header (\S+) "";$', after_login, re.MULTILINE)
@@ -170,7 +170,7 @@ def test_a_preview_never_learns_who_visits(three: list[Manifest]) -> None:
         ]
     )
     assert "proxy_set_header Cookie $app_cookies;" in after_login
-    for deployment in previews(three, "Deployment").values():
+    for deployment in previews(five, "Deployment").values():
         login = settings(container(pod(deployment), "oauth2-proxy"))
         assert login["OAUTH2_PROXY_PASS_USER_HEADERS"] == "false"
         assert login["OAUTH2_PROXY_PASS_BASIC_AUTH"] == "false"
@@ -284,10 +284,10 @@ def test_the_login_and_the_app_only_have_their_own_cookies() -> None:
         assert result["set"] == [f"{one}; Path=/; Secure" for one in kept]
 
 
-def test_only_the_login_reaches_a_preview(three: list[Manifest]) -> None:
+def test_only_the_login_reaches_a_preview(five: list[Manifest]) -> None:
     ways_in = [
         rule
-        for rule in find(three, "NetworkPolicy", "sandbox")["spec"]["ingress"]
+        for rule in find(five, "NetworkPolicy", "sandbox")["spec"]["ingress"]
         if rule["ports"] != [{"port": 2222, "protocol": "TCP"}]
     ]
     assert ways_in == [
@@ -296,15 +296,15 @@ def test_only_the_login_reaches_a_preview(three: list[Manifest]) -> None:
             "ports": [{"port": PREVIEW_PORT, "protocol": "TCP"}],
         }
     ]
-    like = find(three, "NetworkPolicy", "login")["spec"]
-    for policy in previews(three, "NetworkPolicy").values():
+    like = find(five, "NetworkPolicy", "login")["spec"]
+    for policy in previews(five, "NetworkPolicy").values():
         assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"]
         # Port 4180 from the ingress. DNS and Auth0 on the way out
         assert policy["spec"]["ingress"] == like["ingress"]
         dns, _, auth0 = policy["spec"]["egress"]
         assert [dns, auth0] == [like["egress"][0], like["egress"][2]]
         assert set(auth0["to"][0]["ipBlock"]["except"]) == PRIVATE_NETWORKS
-    for deployment in previews(three, "Deployment").values():
+    for deployment in previews(five, "Deployment").values():
         item = container(pod(deployment), "filter")
         assert item["ports"] == [{"name": "http", "containerPort": LOGIN_PORT}]
         assert mounts(item)["/etc/nginx/templates/nginx.conf.template"]
@@ -364,12 +364,12 @@ def test_only_its_own_pages_open_a_websocket(origin: str, is_refused: bool) -> N
     assert bool(re.search(own, socket)) is not is_refused
 
 
-def test_a_quiet_page_keeps_its_connection(three: list[Manifest]) -> None:
+def test_a_quiet_page_keeps_its_connection(five: list[Manifest]) -> None:
     config = (APP / "preview.conf").read_text()
 
     for way in ("read", "send"):
         assert f"proxy_{way}_timeout 3600s;" in config
-        for ingress in previews(three, "Ingress").values():
+        for ingress in previews(five, "Ingress").values():
             name = f"nginx.ingress.kubernetes.io/proxy-{way}-timeout"
             assert ingress["metadata"]["annotations"][name] == "3600"
 
@@ -383,7 +383,7 @@ def test_names_never_clash_with_openhands() -> None:
     }
     ours = {
         rule["host"]
-        for ingress in previews(render("5"), "Ingress").values()
+        for ingress in previews(render(), "Ingress").values()
         for rule in ingress["spec"]["rules"]
     }
 
