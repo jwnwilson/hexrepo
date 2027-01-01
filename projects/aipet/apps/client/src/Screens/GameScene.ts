@@ -109,7 +109,10 @@ export class GameScene {
         }
 
         // add sky
-        if (location.sun) {
+        if (location.procedural) {
+            // Clear to the location colour where the camera looks past the ground.
+            scene.autoClear = true;
+        } else if (location.sun) {
             // skybox
             const skybox = MeshBuilder.CreateBox("skyBox", { size: 1000.0 }, scene);
             const skyboxMaterial = new StandardMaterial("skyBox", scene);
@@ -119,7 +122,9 @@ export class GameScene {
             skybox.infiniteDistance = true;
             skyboxMaterial.reflectionTexture = new CubeTexture("textures/skybox", scene);
             skyboxMaterial.reflectionTexture.coordinatesMode = Texture.SKYBOX_MODE;
+        }
 
+        if (location.sun) {
             // sunlight
             var sunLight = new HemisphericLight("light1", new Vector3(0, 1, 0), scene);
             sunLight.intensity = location.sunIntensity;
