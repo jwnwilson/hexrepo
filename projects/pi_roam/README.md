@@ -8,7 +8,7 @@ You -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> Pi Roam -> C
 
 It has its own namespace, `pi-roam`, so you can delete it without touching OpenHands. They share the Auth0 application, the GitHub App and `desktop-worker-01`.
 
-The [sandbox](sandbox) folder holds `open-pr`, which publishes the work of agents that can't push themselves. Nothing uses it yet.
+Friends can work with you, in [sandboxes](#work-with-friends-in-sandboxes) that hold none of the server's secrets. The [sandbox](sandbox) folder holds `open-pr`, which publishes their agents' work, because those can't push.
 
 ## Set up
 
@@ -47,6 +47,121 @@ Pi lists the [other plans it can use](https://docs.earendil.com/pi/latest/subscr
 GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github), in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
 
 `make deploy` is for changed settings. It keeps the image that is running, so don't use it for a new version.
+
+## Work with friends in sandboxes
+
+Friends can join your sessions and start their own, with their own login. Their sessions run in a **sandbox**: a separate pod without the server's secrets. Each sandbox has a preview address, where everyone allowed into Pi Roam sees the app change while the agent edits it.
+
+| Pod | Preview address |
+|---|---|
+| `sandbox-0` | `https://sandbox-pi-1.jwnwilson.co.uk` |
+| `sandbox-1` | `https://sandbox-pi-2.jwnwilson.co.uk` |
+
+The same pattern goes on up to `sandbox-4` and `sandbox-pi-5`.
+
+Try every step below yourself, with a second email address of your own, before you invite anybody.
+
+### Before you merge
+
+Check out the pull request's branch, then run these from this folder.
+
+1. Run `make apply`. It makes the DNS records of all five preview addresses.
+2. Run `make sandbox-setup`. It saves the settings of the previews' login, and prints the callback address of each preview.
+3. In Auth0, on the application's **URLs** tab, add those addresses to the callback URLs.
+4. In the same application, open **Advanced Settings > Grant Types** and turn **Implicit** off. With it on, a preview's page could get a token with the visitor's email address. Leave **Authorization Code** on, and **Refresh Token** if it is on.
+
+Then merge. GitHub deploys it and restarts Pi Roam once. The sandboxes let nobody in until you run `make sandbox-key`, below.
+
+### Set up Pi Roam
+
+1. In Pi Roam, point at **New** in the sidebar, press **...** beside it, and choose **New project…**. Call it **Shared**, and choose the folder **Home**. No sessions will run there.
+2. Press **...** beside **Shared**, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**. Do it here, not in Friends, where a friend could undo it.
+   - **This device**, which is the server itself.
+   - **Automation tools** and **Agent to agent**, both under **Agent tools**. With the second one on, friends' agents could give orders to the sessions that run on the server.
+3. Add each sandbox as a machine, once, and only in Shared. Press **...** beside **Shared**, then **New… > SSH host**:
+   1. Host `sandbox-0.sandbox` (then `sandbox-1.sandbox`), port `2222`, user `pi`, and **Pi's key**.
+   2. Choose **Test connection**, then **Trust this key**. The sign-in fails for now.
+   3. Tick **Save anyway**, and choose **Make**.
+4. Press **...** beside **Shared**, then **New…**, and under **Things** choose **Sandboxes**. Make it yourself, because one that somebody else made does nothing. It tracks and cleans the sandboxes, and its page lists them after about 30 seconds.
+5. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Shared's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
+6. Run `make verify`. Every line must say `ok`.
+7. Press **...** beside **Shared**, then **New… > Project**. Call it **Friends**. Choose a model, and as its folder **Home** on a sandbox. New sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
+8. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
+
+### Let someone in, or remove them
+
+To let someone in:
+
+1. Put their email address in `ALLOWED_EMAIL`, after yours, separated by a comma. `make secret NAME=ALLOWED_EMAIL` replaces the whole list, so copy all of it.
+2. Run `make deploy`.
+3. Press **...** beside **Friends**, choose **Settings**, then **Create link**. Choose the role **Editor**, and under **Options** set **Uses** to **One use**.
+4. Send them the link. To start a session, they click **Friends** in the sidebar.
+
+**Never invite a friend to Global, Shared, or a project outside Shared.** Nothing stops you, and they could reach the server's secrets or change the machines.
+
+To remove them:
+
+1. Use **Remove from this Pi**, not **Remove from here**, which leaves them the sessions that they created.
+2. Take their address out of `ALLOWED_EMAIL`.
+3. Run `make deploy`. This also closes the previews to them.
+
+A friend who signs out, or clears their browser, needs a new invite. Pi Roam may then treat them as a new person, without their earlier sessions.
+
+### Day to day
+
+- **One job in each sandbox.** A sandbox is in use while a session that isn't archived works in it. Nothing stops a second session there, and both then share the files and the preview.
+- **Which are free?** Open **Sandboxes** in the sidebar, under Shared. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under Friends.
+- **Choose a free one.** A new session starts in the default sandbox, even if that is in use. To use another, press **Change folder** above the message box, then choose the sandbox and **Home**.
+- **You pay.** Friends' sessions are billed to your Claude key. When it reaches its spending limit, everything stops. Don't add your [ChatGPT plan](#use-a-chatgpt-plan-optional) to Shared or Friends.
+- **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge friends' pull requests yourself.
+- **Previews run code that nobody has reviewed.** Never type a real password or key into one.
+- **After a deploy**, the sandboxes restart. Files stay and previews come back. Databases and other containers don't, until the agent starts them again.
+
+### When a sandbox is cleaned
+
+About ten minutes after its last session is archived, a sandbox is cleaned and restarts.
+
+| What | After cleaning |
+|---|---|
+| The job's files, uncommitted work included | Moved to `~/.set-aside/<date>-<name>`, and deleted after 7 days |
+| Running programs, Docker containers and volumes, such as a test database | Lost |
+| Download caches and Docker images | Kept |
+
+**To bring files back**, restore the session with **Restore session…**, and ask its agent to fetch them from `~/.set-aside`. Do it within 7 days. After that, only what was pushed is left.
+
+Anyone in Friends can archive any session there, yours included. So commit and publish what matters.
+
+Cleaning protects the next job from leftovers and mistakes, not from someone who sets out to tamper with a sandbox. A later job can also read the files that were set aside. To be sure that nothing still runs, restart the pod, for example `kubectl delete pod -n pi-roam sandbox-0`. Its files, caches and Docker images stay even then.
+
+### Disk space
+
+Nothing limits how much disk a sandbox uses, except in `/tmp`. To see it, for `sandbox-0`:
+
+```bash
+kubectl exec -n pi-roam sandbox-0 -c sandbox -- du -sh /home/pi
+kubectl exec -n pi-roam sandbox-0 -c sandbox -- docker --host=unix:///run/docker-agent/docker.sock system df
+kubectl exec -n pi-roam sandbox-0 -c sandbox -- df -h /home/pi   # what is left on the node
+```
+
+### Change the number of sandboxes
+
+The number is in [infra/app/sandbox-count](infra/app/sandbox-count), from 1 to 5. Change it with a pull request, because merging deploys it. DNS already has all five addresses.
+
+**More:**
+
+1. On the pull request's branch, run `make sandbox-setup`, and add any new callback address in Auth0.
+2. Merge.
+3. In Shared, add the new SSH machine, as in [Set up Pi Roam](#set-up-pi-roam).
+4. Run `make sandbox-key` from an updated `main`, then **Test connection**.
+
+**Fewer:** the highest numbers go. Archive their sessions first, and keep their machines in Pi Roam until the deploy is done. The deploy stops if a sandbox that it would remove is in use. A removed sandbox's files stay on the node.
+
+### What a preview can't do
+
+- Paths under `/oauth2/`, and `/robots.txt`, never reach the app.
+- An answer with more than 16 KB of headers fails.
+- A page on another website can't show a preview in a frame.
+- Forms sent from another website are refused.
 
 ## Start tasks from Notion
 
@@ -150,16 +265,18 @@ Our plugin adds this. Remove it once Pi Roam can fork sessions by itself. After 
 |---|---|
 | `make setup` | Create `.env.roam` and list what is left to do |
 | `make secret NAME=...` | Save the clipboard as a setting, without showing it |
-| `make plan`, `make apply` | Show or make the DNS record |
+| `make plan`, `make apply` | Show or make the DNS records |
 | `make deploy` | Install, or apply changed settings. Only restarts Pi Roam if something changed |
 | `make verify` | Check the login and the agent's limits |
+| `make sandbox-setup` | Save the settings of the previews' login, and print their Auth0 callback addresses |
+| `make sandbox-key` | Let Pi Roam sign in to its [sandboxes](#work-with-friends-in-sandboxes) |
 | `make login-link` | Print a one-time link that signs a browser in as the owner, if Auth0 alone doesn't |
 | `make status`, `make logs`, `make shell` | Look at the running pods |
 | `make notion-check` | Test the connections and list waiting tasks. Changes nothing |
 | `make notion-resume`, `make notion-pause` | Start taking tasks from Notion, or stop |
 | `make image`, `make check-image` | Build the image here and test it |
 | `make test`, `make lint` | Check this code. Needs no accounts, but Node 26.15.1 or newer |
-| `make destroy` | Delete the DNS record, Pi Roam and all its files |
+| `make destroy` | Delete the DNS records, Pi Roam and all its files |
 
 After `make destroy`, remove the Auth0 URL, the Console key and the GitHub package by hand.
 
@@ -171,7 +288,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To log out**, use **Sign out** at the bottom of your settings in Pi Roam (click your initial). It ends the Auth0 login for this address too, and the next login asks who you are again. On a shared computer, also sign out of the account you used, such as Google, and open `https://<AUTH0_DOMAIN>/v2/logout`.
 - **If you lose a device**, ending its sign-in in Pi Roam isn't enough, because its Auth0 login gets a new one. First sign that device out of your Google account and end its session in Auth0 (**User Management > Users**). Then put a new `OAUTH2_PROXY_COOKIE_SECRET` in `.env.roam` (`openssl rand -hex 16`) and run `make deploy`, which logs everyone out of this address. Then end its sign-in under **Your settings > Sign-ins and security**.
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
-- **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task).
+- **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) is somebody else's, fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
 - **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`.

@@ -1,0 +1,190 @@
+# Where a sandbox shows its work: sandbox-pi-1 leads to the pod sandbox-0, and so on.
+# scripts/render.sh repeats this file for each sandbox, with its NUMBER, from 1, and
+# its INDEX, from 0. Visitors go through the Auth0 login. A filter on both sides of it
+# keeps who they are from the agent's code: see preview.conf.
+apiVersion: v1
+kind: Service
+metadata:
+  name: preview-NUMBER
+  labels: {pi-roam/preview: "NUMBER"}
+spec:
+  selector: {app: preview-login, pi-roam/preview: "NUMBER"}
+  ports:
+    - {port: 4180, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: preview-NUMBER
+  labels: {pi-roam/preview: "NUMBER"}
+spec:
+  selector:
+    matchLabels: {app: preview-login, pi-roam/preview: "NUMBER"}
+  template:
+    metadata:
+      labels: {app: preview-login, pi-roam/preview: "NUMBER"}
+      annotations: {pi-roam/secrets: SET_BY_DEPLOY}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        # Settings match projects/openhands/infra/k3s/app/sandbox.yaml
+        - name: oauth2-proxy
+          image: oauth2-proxy
+          envFrom:
+            - secretRef: {name: preview-login}
+          env:
+            - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "127.0.0.1:4181"}
+            # The filter below, which is also in front of this
+            - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://127.0.0.1:8080"}
+            - {name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sandbox-pi-NUMBER.jwnwilson.co.uk/oauth2/callback"}
+            - {name: OAUTH2_PROXY_REVERSE_PROXY, value: "true"}
+            - {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 127.0.0.1}
+            - {name: OAUTH2_PROXY_PROVIDER, value: oidc}
+            - {name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256}
+            - {name: OAUTH2_PROXY_PROMPT, value: login}
+            - name: OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE
+              value: /etc/oauth2-proxy/allowed-emails.txt
+            - {name: OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL, value: "false"}
+            # preview.js removes it by this name
+            - {name: OAUTH2_PROXY_COOKIE_NAME, value: __Host-sandbox}
+            - {name: OAUTH2_PROXY_COOKIE_SECURE, value: "true"}
+            - {name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax}
+            - {name: OAUTH2_PROXY_COOKIE_EXPIRE, value: 168h}
+            - {name: OAUTH2_PROXY_API_ROUTES, value: ^/api/}
+            # The app doesn't need to know who is visiting
+            - {name: OAUTH2_PROXY_PASS_USER_HEADERS, value: "false"}
+            - {name: OAUTH2_PROXY_PASS_BASIC_AUTH, value: "false"}
+            # Many apps have a /ping or /ready of their own
+            - {name: OAUTH2_PROXY_PING_PATH, value: /__preview-login/ping}
+            - {name: OAUTH2_PROXY_READY_PATH, value: /__preview-login/ready}
+          # Through the filter, because this only listens inside the pod
+          readinessProbe:
+            httpGet: {path: /__preview-login/ping, port: 4180}
+          livenessProbe:
+            httpGet: {path: /__preview-login/ping, port: 4180}
+            periodSeconds: 30
+          securityContext: &locked
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          # With 200m, pages took three times as long
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          volumeMounts:
+            - {name: emails, mountPath: /etc/oauth2-proxy, readOnly: true}
+
+        - name: filter
+          image: nginx
+          # `args`, not `command`: the image's own start script fills in the settings
+          args: [nginx, -c, /tmp/nginx.conf, -g, daemon off;]
+          env:
+            - {name: SANDBOX, value: sandbox-INDEX.sandbox}
+            - {name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS, value: "true"}
+            - {name: NGINX_ENVSUBST_OUTPUT_DIR, value: /tmp}
+          ports:
+            - {name: http, containerPort: 4180}
+          # Says nothing about the sandbox, whose own page says when it is down
+          readinessProbe:
+            exec: {command: [nc, -z, 127.0.0.1, "8080"]}
+          securityContext: *locked
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 500m, memory: 64Mi}
+          volumeMounts:
+            - {name: filter, mountPath: /etc/nginx/templates/nginx.conf.template, subPath: preview.conf}
+            - {name: filter, mountPath: /etc/nginx/preview/preview.js, subPath: preview.js}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: emails
+          secret: {secretName: login-emails}
+        - name: filter
+          configMap: {name: preview-filter}
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: preview-NUMBER
+  labels: {pi-roam/preview: "NUMBER"}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    # A live page holds a WebSocket that can sit quiet for a long time
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 50m
+    # The login's cookies don't fit in the default 4k
+    nginx.ingress.kubernetes.io/proxy-buffer-size: 16k
+spec:
+  ingressClassName: nginx
+  tls:
+    # Its own, so that changing the number of sandboxes replaces no certificate
+    - hosts: [sandbox-pi-NUMBER.jwnwilson.co.uk]
+      secretName: preview-NUMBER-tls
+  rules:
+    - host: sandbox-pi-NUMBER.jwnwilson.co.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: preview-NUMBER
+                port: {number: 4180}
+---
+# One for each, because a login may reach only its own sandbox
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: preview-NUMBER
+  labels: {pi-roam/preview: "NUMBER"}
+spec:
+  podSelector:
+    matchLabels: {app: preview-login, pi-roam/preview: "NUMBER"}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: default}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: ingress-nginx}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports:
+        - {port: 4180, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - podSelector:
+            # Kubernetes gives each of these pods the second label
+            matchLabels:
+              app: sandbox
+              statefulset.kubernetes.io/pod-name: sandbox-INDEX
+      ports:
+        - {port: 8101, protocol: TCP}
+    # Auth0
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - {port: 443, protocol: TCP}

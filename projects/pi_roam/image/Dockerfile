@@ -4,7 +4,8 @@ FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d027
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates curl docker-buildx docker-cli docker-compose gh git jq make \
-    openssh-client procps python3 ripgrep tini \
+    openssh-client openssh-server procps python3 ripgrep tini \
+  && rm -f /etc/ssh/ssh_host_* \
   && rm -rf /var/lib/apt/lists/*
 RUN npm install -g @earendil-works/pi-roam@1.12.0 \
   && npm cache clean --force
@@ -32,10 +33,13 @@ COPY --chmod=644 \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
   pi_roam/plugin/forks.ts pi_roam/plugin/history.ts \
-  pi_roam/plugin/messages.ts pi_roam/plugin/pass.ts \
-  pi_roam/plugin/plugin.json pi_roam/plugin/plugin.ts \
-  pi_roam/plugin/program.ts pi_roam/plugin/rail-plugins.module.css \
-  pi_roam/plugin/rail-plugins.tsx pi_roam/plugin/server.ts \
+  pi_roam/plugin/messages.ts pi_roam/plugin/occupancy.ts \
+  pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
+  pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
+  pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
+  pi_roam/plugin/sandbox-keeper.ts pi_roam/plugin/sandbox-list.tsx \
+  pi_roam/plugin/sandbox-sight.ts \
+  pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
   pi_roam/plugin/styles.ts pi_roam/plugin/web.tsx \
@@ -49,6 +53,21 @@ COPY --chmod=644 openhands/apps/task-board/extension.js \
 ADD https://github.com/badlogic/pi-roam-automation.git#c67028500948c8c5cafb14057df8142e53a0e43c \
   /opt/pi-plugins/automation
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
+
+# The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.
+# Not on Pi Roam's own PATH.
+COPY --chmod=755 pi_roam/image/sandbox/start pi_roam/image/sandbox/clean \
+  pi_roam/sandbox/bin/open-pr /opt/sandbox/bin/
+COPY --chmod=644 pi_roam/image/sandbox/AGENTS.md /opt/sandbox/
+COPY --chmod=644 pi_roam/image/sandbox/profile.sh /etc/profile.d/sandbox.sh
+# What open-pr talks to. It runs beside a sandbox, in a container of its own.
+COPY pi_roam/sandbox/pyproject.toml pi_roam/sandbox/uv.lock /opt/sandbox-github/
+RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
+  --python /usr/bin/python3 --project /opt/sandbox-github \
+  && rm /opt/sandbox-github/.venv/.lock
+COPY pi_roam/sandbox/src/sandbox_github /opt/sandbox-github/src/sandbox_github
+COPY openhands/src/harness/__init__.py openhands/src/harness/github_token.py \
+  /opt/sandbox-github/src/harness/
 
 # Pi Roam doesn't start for a user without a name
 RUN groupadd -g 10001 pi && useradd -u 10001 -g 10001 -m -s /bin/bash pi

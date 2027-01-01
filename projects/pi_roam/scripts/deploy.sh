@@ -50,6 +50,14 @@ if [[ ! "$version" =~ ^[0-9a-f]{64}$ ]]; then
   echo "Pi Roam isn't installed yet. Run 'make deploy' first." >&2
   exit 1
 fi
+# A full deploy saves it itself
+if "$keeps_secrets"; then
+  preview_login=$(kubectl get secret preview-login -n "$NAMESPACE" --ignore-not-found -o name)
+  if [[ -z "$preview_login" ]]; then
+    echo "The previews' login has no settings. Run 'make sandbox-setup' first." >&2
+    exit 1
+  fi
+fi
 # GitHub gives the image that it has just built. Set but empty is a mistake
 image=$(running 'spec.containers[?(@.name=="roam")].image')
 digest=${IMAGE_DIGEST-${image##*@}}
@@ -57,11 +65,17 @@ if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   echo "Which image? Set IMAGE_DIGEST to the digest that the Pi Roam workflow published." >&2
   exit 1
 fi
-kubectl kustomize --load-restrictor LoadRestrictionsNone infra/app |
+./scripts/render.sh |
   sed "s/SET_BY_DEPLOY/$version/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
+# Any preview that the number doesn't ask for, also after a deploy that stopped halfway
+previews=$(seq -s , "$(< infra/app/sandbox-count)")
+previews=${previews%,} # macOS ends with one
+leftover=$(kubectl get deployment,service,ingress,networkpolicy -n "$NAMESPACE" \
+  -l "pi-roam/preview,pi-roam/preview notin ($previews)" --ignore-not-found -o name)
+./scripts/check-sandboxes.sh "$staging/app.yaml"
 
 save_secret() { # name, source...
   kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
@@ -78,12 +92,22 @@ save_secrets() {
   else
     kubectl delete secret roam-notion -n "$NAMESPACE" --ignore-not-found
   fi
+  ./scripts/sandbox-setup.sh
 }
 
 kubectl apply -f infra/app/namespace.yaml
 if ! "$keeps_secrets"; then save_secrets; fi
 sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
+# Their certificates stay, and so do the files of a removed sandbox
+if [[ -n "$leftover" ]]; then
+  # shellcheck disable=SC2086 # One argument for each name
+  kubectl delete -n "$NAMESPACE" --ignore-not-found $leftover
+fi
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
+kubectl rollout status -n "$NAMESPACE" statefulset/sandbox --timeout="$ROLLOUT_TIMEOUT"
+for number in ${previews//,/ }; do
+  kubectl rollout status -n "$NAMESPACE" "deployment/preview-$number" --timeout="$ROLLOUT_TIMEOUT"
+done
 echo "Deployed. Run 'make verify', then sign in at https://$ui_host"

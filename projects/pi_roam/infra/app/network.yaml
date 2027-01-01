@@ -54,6 +54,12 @@ spec:
             matchLabels: {app: board}
       ports:
         - {port: 8011, protocol: TCP}
+    # Friends' sessions run on the sandboxes, over SSH
+    - to:
+        - podSelector:
+            matchLabels: {app: sandbox}
+      ports:
+        - {port: 2222, protocol: TCP}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

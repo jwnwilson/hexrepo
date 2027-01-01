@@ -47,6 +47,10 @@ env:
     projects/pi_roam/image
     projects/pi_roam/infra/app
     projects/pi_roam/plugin
+    projects/pi_roam/sandbox/src
+    projects/pi_roam/sandbox/bin
+    projects/pi_roam/sandbox/pyproject.toml
+    projects/pi_roam/sandbox/uv.lock
     projects/pi_roam/pyproject.toml
     projects/pi_roam/uv.lock
     projects/openhands/apps/task-board/extension.js
@@ -55,6 +59,9 @@ env:
     projects/openhands/src/harness
     projects/openhands/src/harness_helper
     projects/pi_roam/scripts/deploy.sh
+    projects/pi_roam/scripts/render.sh
+    projects/pi_roam/scripts/check-sandboxes.sh
+    projects/pi_roam/scripts/sandbox-status.sh
     :!projects/pi_roam/plugin/test
 
 permissions:
