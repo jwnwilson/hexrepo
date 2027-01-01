@@ -32,11 +32,28 @@ def test_other_peoples_code_is_pinned() -> None:
         ), source
 
 
+def test_the_usage_plugin_matches_the_code_it_shares() -> None:
+    # It imports from a folder beside it, which the image gets in a step of its own
+    commits = re.findall(
+        r"rcarmo/pi-roam-plugins\.git#(\w+):(plugins/usage|shared) ", DOCKERFILE
+    )
+
+    assert {folder for _, folder in commits} == {"plugins/usage", "shared"}
+    assert len({commit for commit, _ in commits}) == 1
+
+
 def test_tests_the_automations_plugin_that_the_image_has() -> None:
     package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
     tested = package["devDependencies"]["pi-roam-plugins"].rsplit("/", 1)[-1]
 
     assert f"/pi-roam-plugins.git#{tested}:automations " in DOCKERFILE
+
+
+def test_tests_the_usage_plugin_that_the_image_has() -> None:
+    package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
+    tested = package["devDependencies"]["rcarmo-plugins"].rsplit("/", 1)[-1]
+
+    assert f"/pi-roam-plugins.git#{tested}:plugins/usage " in DOCKERFILE
 
 
 def test_installs_the_official_package() -> None:

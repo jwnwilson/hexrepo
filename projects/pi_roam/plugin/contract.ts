@@ -35,6 +35,15 @@ export const BoardKind = tasksPlugin.thing("board", {
 });
 export const BoardView = tasksPlugin.view("board");
 
+/** The Usage plugin's pane, as a page in the coding app's sidebar. Like the board, there is one, and it holds nothing. */
+export const UsageKind = tasksPlugin.thing("usage", {
+	version: 1,
+	seed: { name: "Usage", input: {} },
+	state: {},
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
+});
+export const UsageView = tasksPlugin.view("usage");
+
 /** Why there is no answer. Data, not a thrown error, whose words Pi Roam would show on the page whatever they are. */
 export type Problem = { readonly error: string; readonly message: string };
 
