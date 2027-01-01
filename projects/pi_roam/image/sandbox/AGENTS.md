@@ -3,6 +3,12 @@
 Other people may be in this session with you, and they all see what is said here.
 Never ask anybody for a real password or key, and never type one.
 
+## One session at a time
+
+Only one session may use a sandbox. If a tool says that another session is using
+this one, do what it says: move to the free sandbox that it names, or stop and tell
+the people here. Don't look for a way round it.
+
 ## Publish with `open-pr`
 
 You can read GitHub, but not write to it. Wherever hexrepo's skills say

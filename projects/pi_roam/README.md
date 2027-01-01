@@ -109,9 +109,9 @@ A friend who signs out, or clears their browser, needs a new invite. Pi Roam may
 
 ### Day to day
 
-- **One job in each sandbox.** A sandbox is in use while a session that isn't archived works in it. Nothing stops a second session there, and both then share the files and the preview.
+- **One session in each sandbox.** The first session in a sandbox keeps it until it is archived, or moves away, and the sandbox is cleaned. Any other agent there can't run anything. It is told to move to a free sandbox, or, if there is none, to stop and tell you. That holds for agents only: a terminal or file that a person opens isn't stopped.
 - **Which are free?** Open **Sandboxes** in the sidebar, under Shared. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under Friends.
-- **Choose a free one.** A new session starts in the default sandbox, even if that is in use. To use another, press **Change folder** above the message box, then choose the sandbox and **Home**.
+- **Choose a free one.** A new session starts in the default sandbox, even if that is in use, and then its agent moves. To choose one yourself, press **Change folder** above the message box, then choose the sandbox and **Home**.
 - **You pay.** Friends' sessions are billed to your Claude key. When it reaches its spending limit, everything stops. Don't add your [ChatGPT plan](#use-a-chatgpt-plan-optional) to Shared or Friends.
 - **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge friends' pull requests yourself.
 - **Previews run code that nobody has reviewed.** Never type a real password or key into one.
