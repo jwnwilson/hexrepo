@@ -145,9 +145,10 @@ restart_sandboxes() {
 }
 wait_for_sandboxes() {
   local version state index tries
-  version=$(sandbox_version)
   for ((index = 0; index < sandboxes; index++)); do
     for ((tries = 0; tries < SANDBOX_TRIES; tries++)); do
+      # Each time, because the owner can change their size meanwhile
+      version=$(sandbox_version)
       state=$(state_of "sandbox-$index")
       [[ "$state" != "$version True" ]] || continue 2
       sleep 5

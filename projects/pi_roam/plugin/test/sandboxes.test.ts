@@ -107,7 +107,7 @@ before(() => manager.start());
 after(() => manager.stop());
 beforeEach(async () => {
 	T0 = Date.now();
-	Object.assign(manager, { settings: SETTINGS, memory: new Map(), changes: [], isDown: false });
+	Object.assign(manager, { settings: SETTINGS, memory: new Map(), changes: [], isDown: false, isHalfDone: false });
 	cleans = [];
 	lost = new Set();
 	check = 0;
@@ -1144,4 +1144,17 @@ it("switches off a sandbox that never came back from a restart", async () => {
 	assert.deepEqual(await configure({ number: 2 }), { ok: true });
 
 	assert.equal(manager.settings.number, 2);
+});
+
+it("gives nobody a sandbox that is about to be switched off, though the manager stopped answering", async () => {
+	const on = await machine("sandbox-1.sandbox");
+	await look(0);
+	manager.isHalfDone = true;
+
+	assert.deepEqual(await configure({ number: 1 }), { error: "unavailable" });
+	await look(LOOK);
+	await look(2 * LOOK);
+
+	assert.deepEqual(await states(), { "sandbox-1": "cleaning" });
+	assert.equal((await claim(on, await session(on))).granted, false);
 });

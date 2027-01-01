@@ -103,6 +103,8 @@ export class SandboxKeeper {
 	#looking: Promise<void> = Promise.resolve();
 	#places: Places = new Map();
 	#tasks: readonly WaitingTask[] = [];
+	/** How many run, or soon will. Kept for when the manager doesn't answer. */
+	#number: number | undefined;
 
 	constructor(options: KeeperOptions) {
 		this.#options = options;
@@ -188,6 +190,8 @@ export class SandboxKeeper {
 				sandboxName(settings.number + index),
 			);
 			if (!(await this.#hold(going))) return { error: "in_use" };
+			// Before the answer, because the service can save it and then fail. The next look that works corrects it
+			this.#number = settings.number;
 			await manager.configure(settings, signal);
 			return { ok: true };
 		});
@@ -240,11 +244,14 @@ export class SandboxKeeper {
 		}, context);
 	}
 
-	/** Those that were free at the last look, and that nobody claimed since. */
+	/** Those that were free at the last look, and that nobody claimed or held for a restart since. */
 	async #free(ctx: ServerCtx) {
 		const free = this.#last.shown.sandboxes.filter(({ state }) => state === "free");
 		const found = await Promise.all(
-			free.map(async ({ name }) => ((await claimOf(name, ctx)) === undefined ? this.#named(name) : [])),
+			free.map(async ({ name }) => {
+				const isGone = (await claimOf(name, ctx)) !== undefined || (await isHeld(name, ctx));
+				return isGone ? [] : this.#named(name);
+			}),
 		);
 		return found.flat();
 	}
@@ -286,9 +293,10 @@ export class SandboxKeeper {
 		// First, because the rest can take seconds
 		for (const { name, sessions } of sight.sandboxes) if (sessions.length > 0) this.#runs.get(name)?.stop.abort();
 		const pool = await asked;
+		this.#number = pool?.settings.number ?? this.#number;
 		const decided = await Promise.all(
 			sight.sandboxes.map(async (sandbox) => {
-				const isOff = pool !== null && sandbox.number >= pool.settings.number;
+				const isOff = this.#number !== undefined && sandbox.number >= this.#number;
 				return this.#renew(await this.#decide(sight.place, sandbox, now, isOff), pool);
 			}),
 		);
@@ -482,6 +490,12 @@ async function hasWorked({ env }: MachineHost, command: readonly string[], ctx: 
 async function claimOf(name: string, ctx: ServerCtx): Promise<ClaimRow | undefined> {
 	const store = await ctx.get(SandboxStore, {});
 	return (await store.claims.one.page({ name }, 1, ctx)).items[0];
+}
+
+/** Whether it is kept from everybody until it has restarted. */
+async function isHeld(name: string, ctx: ServerCtx): Promise<boolean> {
+	const store = await ctx.get(SandboxStore, {});
+	return (await store.sandboxes.one.page({ name }, 1, ctx)).items[0]?.isCleaning ?? false;
 }
 
 async function claimForOldest({ name, sessions }: SeenSandbox, ctx: ServerCtx): Promise<ClaimRow | undefined> {

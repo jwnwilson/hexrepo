@@ -302,7 +302,8 @@ def test_saves_no_keys_when_there_are_none(cluster: Path) -> None:
 
 @pytest.mark.parametrize("problem", ["missing", "broken", "old"])
 def test_saves_no_keys_when_pi_roam_doesnt_say(cluster: Path, problem: str) -> None:
-    path = write_status(cluster, *states("free", "free"))
+    (one,) = states("free")
+    path = write_status(cluster, one | {"publicKey": KEYS[0]})
     if problem == "missing":
         path.unlink()
     if problem == "broken":

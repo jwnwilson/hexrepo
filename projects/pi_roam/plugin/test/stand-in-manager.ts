@@ -13,11 +13,16 @@ export class StandInManager {
 	/** Every change that was asked for. */
 	changes: string[] = [];
 	isDown = false;
+	/** Saves a change, and then fails. */
+	isHalfDone = false;
 	readonly #server: Server = createServer(async (request, response) => {
 		let body = "";
 		for await (const piece of request) body += piece;
 		const answer = this.isDown ? undefined : this.#answer(`${request.method} ${request.url}`, body);
-		response.writeHead(answer === undefined ? 502 : 200).end(JSON.stringify(answer ?? { error: "No answer" }));
+		if (this.isHalfDone && request.method === "PUT") this.isDown = true;
+		response
+			.writeHead(answer === undefined || this.isDown ? 502 : 200)
+			.end(JSON.stringify(this.isDown ? { error: "No answer" } : answer));
 	});
 
 	async start(): Promise<void> {

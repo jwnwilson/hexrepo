@@ -202,7 +202,7 @@ def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
 ) -> None:
     policy = find(manifests, "NetworkPolicy", "roam")["spec"]
     # test_sandbox_manifests.py and test_manager_manifests.py check the last two
-    dns, internet, kubernetes, approvals, *_ = policy["egress"]
+    dns, internet, kubernetes, approvals, _, _ = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
