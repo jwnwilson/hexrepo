@@ -259,7 +259,7 @@ The sidebar can show two entries called **Automations**. The one with a number a
    - **Only these events:** the names to act on, such as `Triggered`. The plugin reads the name from `type` in the message, or from GitHub's header.
    - **Instructions:** what to do, such as those below.
    - **Runs in:** A new session each time.
-   - **Folder:** a folder on a sandbox that nobody else uses. The sandbox counts as in use until you archive the session.
+   - **Folder:** **Home** on a sandbox that nobody else uses. [Cleaning](#when-a-sandbox-is-cleaned) moves any other folder away, and then every alert fails. The sandbox counts as in use until you archive the session.
    - **Tools:** All. With **Read only**, the agent can't run commands, so it can't fix anything.
    - **Most runs an hour:** 3. Every run is billed to the Claude key.
    - **Seconds between runs:** 0. Otherwise a second alert within 10 seconds is lost.
@@ -285,7 +285,7 @@ Good to know:
 - **The same message twice starts one agent.** So include something that changes with each incident, such as its number.
 - **Alerts over the hourly limit are dropped,** but stay in the list of runs.
 - **To stop everything,** use **Pause all** on the **All** tab of **Automations**. To stop one, switch it off. If a secret leaks, choose **Replace the secret**.
-- **Agents can't make or change these automations,** only people can. A friend who can edit a project can make one there, and its runs are billed to you.
+- **Agents can't make, change or run these automations,** only people can. An agent can still rename or delete one that is inside its own session, so make them in a project. A friend who can edit a project can make one there, and its runs are billed to you.
 - **Everybody's calls share one limit,** about five a second. Over it, callers get 503, and most services try again.
 
 ## Fork a session
@@ -359,7 +359,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | A service's webhook gets 401 | Its secret is wrong, or the automation is archived or has another **Proof**. **Runs** says why |
-| It gets 404 | The automation is off, or the address is wrong |
+| It gets 404 | The automation is off, or the address is wrong. Three runs in a row that can't start switch it off: **Runs** says why. Fix that, then switch it on again |
 | It gets 403, or a login page | The address is wrong. Copy the **Address** again |
 | It gets 202, but no agent starts | The event isn't in **Only these events**. **Runs** says so |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |
