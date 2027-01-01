@@ -81,11 +81,7 @@ class Run:
     is_reply: bool = False
     project: str = ""  # As in Notion
     needs_sandbox: bool = False
-    checked: str = ""  # Status of a task that the agent looks at again. Also a reply
-
-    @property
-    def is_check(self) -> bool:
-        return bool(self.checked)
+    is_check: bool = False  # Nobody answered, so the agent looks again. Also a reply
 
 
 @dataclass(frozen=True)

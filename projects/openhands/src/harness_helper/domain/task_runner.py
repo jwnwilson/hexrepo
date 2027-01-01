@@ -34,7 +34,7 @@ from harness_helper.domain.rules import (
     next_step,
 )
 from harness_helper.domain.state import Record, State, digest
-from harness_helper.domain.waiting import is_due, keep_waits
+from harness_helper.domain.waiting import after_check, is_due, keep_waits
 
 logger = logging.getLogger(__name__)
 KEEP_NAMES = 500  # Also of tasks that left the board, because they can come back
@@ -321,18 +321,35 @@ class TaskRunner:
             if wait is None or not is_due(wait, self.now):
                 continue
             try:
+                seen = self._seen_if_unanswered(state, task)
                 is_there = self.agent.status(conversation) is not None
             except ServiceError as error:
-                logger.warning("Could not check a conversation. %s", error)
+                logger.warning("Could not check a waiting task. %s", error)
                 continue
+            if seen is None:
+                continue
+            state = state.keep_wait(task.page_id, after_check(wait, self.now))
             if is_there:
-                self._check(state, task, conversation)
+                record = state.records.get(task.page_id) or Record(seen, "")
+                self._check(state, task, conversation, record)
                 return
-            state = state.count_check(task.page_id)
             self.store.save(state)
+            self._say(task.page_id, prompts.REMINDER)
             self._notify(task.page_id, prompts.REMINDER, is_check=True)
 
-    def _check(self, state: State, task: Task, conversation: str) -> None:
+    def _seen_if_unanswered(self, state: State, task: Task) -> tuple[str, ...] | None:
+        """Its comments, or None if there is an answer, which couldn't be sent yet."""
+        known = state.records.get(task.page_id)
+        comments = self.board.comments(task.page_id)
+        is_in_review = task.status == Status.IN_REVIEW
+        seen = known.seen if known else None
+        if new_replies(comments, seen, is_in_review=is_in_review):
+            return None
+        return tuple(comment.id for comment in comments)
+
+    def _check(
+        self, state: State, task: Task, conversation: str, record: Record
+    ) -> None:
         run = Run(
             task.page_id,
             task.title,
@@ -341,9 +358,9 @@ class TaskRunner:
             is_launched=False,
             message=prompts.CHECK,
             is_reply=True,
-            checked=task.status,
+            is_check=True,
         )
-        started = state.start(run, state.records.get(task.page_id))
+        started = state.start(run, record)
         self.store.save(started)
         self._launch(started, run)
 
@@ -425,8 +442,10 @@ class TaskRunner:
     # The current turn
 
     def _launch(self, state: State, run: Run) -> None:
-        link = self._link(run)
-        self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
+        # In a check, the task still waits: the owner can approve it, and it is merged
+        if not run.is_check:
+            link = self._link(run)
+            self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
         try:
             self._start_or_send(run)
         except NoSandbox:
@@ -542,17 +561,17 @@ class TaskRunner:
         logger.info("Session %s finished %s", run.conversation_id, pull.url)
 
     def _fail(self, run: Run, reason: str, has_failed: bool = False) -> None:
-        # After a check, back to what it was, or a review couldn't be approved any more
-        self._block(run, reason, has_failed, Status(run.checked or Status.BLOCKED))
+        self._block(run, reason, has_failed, is_kept=run.is_check)
 
     def _block(
         self,
         run: Run,
         reason: str = "",
         has_failed: bool = False,
-        status: Status = Status.BLOCKED,
+        is_kept: bool = False,
     ) -> None:
-        self.board.update(run.page_id, status)
+        if not is_kept:
+            self.board.update(run.page_id, Status.BLOCKED)
         logger.info("Session %s needs the owner. %s", run.conversation_id, reason)
         message, _ = self._last_words(run)
         # It may be about the same error

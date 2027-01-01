@@ -35,22 +35,27 @@ export async function tellOwners(notice: Notice, session: SessionId | undefined,
 			ctx,
 		);
 	};
+	const owner = await (await ctx.get(People, {})).owner({}, ctx);
 	const people = await peopleCalled(wanted, ctx);
+	const friends = people.filter(({ person }) => person !== owner.person);
 	// Pi Roam refuses whoever can't read the session
-	const sent = await Promise.allSettled(people.map(({ person }) => send(person, "")));
-	const reached = people.filter((_, at) => sent[at]?.status === "fulfilled").map(({ name }) => keyOf(name));
-	const missed = wanted.filter((name) => !reached.includes(keyOf(name)));
-	if (missed.length === 0 && wanted.length > 0) return;
-	const { person } = await (await ctx.get(People, {})).owner({}, ctx);
-	await send(person, missed.join(", "));
+	const sent = await Promise.allSettled(friends.map(({ person }) => send(person, "")));
+	const reached = friends.filter((_, at) => sent[at]?.status === "fulfilled");
+	const names = new Set([owner, ...reached].map(({ name }) => nameKey(name)));
+	const missed = wanted.filter((name) => !names.has(nameKey(name)));
+	const isOwners = wanted.some((name) => nameKey(name) === nameKey(owner.name));
+	if (isOwners || missed.length > 0 || wanted.length === 0) await send(owner.person, missed.join(", "));
 }
+
+/** An accent can be a part of its letter or a character of its own, and looks the same. */
+const nameKey = (name: string) => keyOf(name.normalize("NFC"));
 
 async function peopleCalled(names: readonly string[], ctx: ServerCtx) {
 	if (names.length === 0) return [];
-	const keys = new Set(names.map(keyOf));
+	const keys = new Set(names.map(nameKey));
 	const { persons } = await ctx.get(RolePersons, { workspace: PI_WORKSPACE });
 	const ids = await until(persons, () => true, ctx);
 	const people = await ctx.get(People, {});
 	const known = await Promise.all(ids.map((person) => people.named({ person }, ctx)));
-	return known.filter((one) => one !== null).filter(({ name }) => keys.has(keyOf(name)));
+	return known.filter((one) => one !== null).filter(({ name }) => keys.has(nameKey(name)));
 }

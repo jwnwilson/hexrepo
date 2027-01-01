@@ -50,10 +50,10 @@ const ownerName = () =>
 
 it("tells the owner of a task, and nobody else", async () => {
 	const { session, project } = await startTask();
-	const ana = await person(world.server, { name: "Ana", in: [project], role: "participant" }, context);
+	const ana = await person(world.server, { name: "Aná", in: [project], role: "participant" }, context);
 	const ben = await person(world.server, { name: "Ben", in: [project], role: "participant" }, context);
 
-	assert.deepEqual(await notify(" ANA "), { ok: null });
+	assert.deepEqual(await notify(" ANA\u0301 "), { ok: null });
 
 	const [row, ...others] = await inboxOf(ana);
 	assert.equal(others.length, 0);
@@ -72,11 +72,12 @@ it("tells Pi Roam's owner if the task has no owner, or one who can't be reached"
 	await notify("");
 	await notify("Kim\nNobody here");
 	await notify(await ownerName());
+	await notify(`${await ownerName()}\nKim`);
 	await notify("", "gone");
 
 	assert.deepEqual(await inboxOf(stranger), []);
 	const missed = (await inboxOf(me)).map(({ input }) => (input as { missed: string }).missed);
-	assert.deepEqual(missed, ["", "", "Kim, Nobody here", ""]);
+	assert.deepEqual(missed, ["", "Kim", "", "Kim, Nobody here", ""]);
 });
 
 it("starts no turn when a message is marked as done", async () => {

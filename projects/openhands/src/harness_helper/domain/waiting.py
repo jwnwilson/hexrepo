@@ -4,6 +4,7 @@ It may be able to go on by itself. Otherwise its message reminds the owner.
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from harness_helper.domain.state import Wait
@@ -27,3 +28,8 @@ def keep_waits(
 def is_due(wait: Wait, now: datetime) -> bool:
     is_left = wait.checks < len(CHECK_AFTER)
     return is_left and now - wait.since >= CHECK_AFTER[wait.checks]
+
+
+def after_check(wait: Wait, now: datetime) -> Wait:
+    """One check makes up for all that were missed, such as while tasks were paused."""
+    return replace(wait, checks=sum(now - wait.since >= after for after in CHECK_AFTER))

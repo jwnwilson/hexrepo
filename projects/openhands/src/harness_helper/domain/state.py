@@ -23,7 +23,7 @@ class Wait:
     """How long a task has waited for its owner."""
 
     since: datetime
-    checks: int = 0  # How often the agent looked at it again
+    checks: int = 0  # How many of them are behind it, see `waiting.py`
 
 
 def digest(title: str, text: str) -> str:
@@ -47,7 +47,7 @@ class State:
         mine = {run.conversation_id: run.page_id} if run.needs_sandbox else {}
         sandboxes = {**self.sandboxes, **mine}
         # Anything but a check is an answer, which ends the wait
-        state = self.count_check(run.page_id) if run.is_check else self._end_wait(run)
+        state = self if run.is_check else self._end_wait(run)
         started = replace(state, current=run, starts=starts, sandboxes=sandboxes)
         return started.remember(run.page_id, record) if record else started
 
@@ -55,10 +55,8 @@ class State:
         kept = {page: wait for page, wait in self.waits.items() if page != run.page_id}
         return replace(self, waits=kept)
 
-    def count_check(self, page_id: str) -> "State":
-        wait = self.waits[page_id]
-        counted = replace(wait, checks=wait.checks + 1)
-        return replace(self, waits={**self.waits, page_id: counted})
+    def keep_wait(self, page_id: str, wait: Wait) -> "State":
+        return replace(self, waits={**self.waits, page_id: wait})
 
     def remember(self, page_id: str, record: Record) -> "State":
         return replace(self, records={**self.records, page_id: record})

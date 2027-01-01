@@ -154,7 +154,7 @@ def _decode_run(run: Any) -> Run:
         is_reply=bool(run.get("is_reply", False)),
         project=str(run.get("project", "")),
         needs_sandbox=bool(run.get("needs_sandbox", False)),
-        checked=str(run.get("checked", "")),
+        is_check=bool(run.get("is_check", False)),
     )
 
 

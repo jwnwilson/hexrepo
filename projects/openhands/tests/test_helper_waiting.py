@@ -8,7 +8,7 @@ from helper_world import LINK, PULL, Crash, Service, World
 
 from harness_helper.domain.errors import ServiceError
 from harness_helper.domain.models import Checks, Status
-from harness_helper.domain.prompts import WANTS_TO_CLOSE
+from harness_helper.domain.prompts import REMINDER, WANTS_TO_CLOSE
 from harness_helper.domain.waiting import CHECK_AFTER
 
 DAY = timedelta(days=1)
@@ -58,12 +58,12 @@ def test_tells_the_owner_why_a_turn_failed_without_secrets(
     world: World, service: Service
 ) -> None:
     service.run()
-    world.failed_because = "token=abc123def456ghi789"
+    world.failed_because = f"token={'x1' * 12}"
     service.finish_turn("error")
 
     (notice,) = world.notices
     assert "stopped with an error" in notice.text
-    assert "abc123" not in notice.text
+    assert "x1x1" not in notice.text
 
 
 def test_tells_the_owner_that_an_approved_task_was_not_merged(
@@ -76,6 +76,19 @@ def test_tells_the_owner_that_an_approved_task_was_not_merged(
     service.run()
 
     assert world.status_of("p1") == Status.BLOCKED
+    assert world.notices[-1].title.endswith("needs your answer")
+
+
+def test_tells_the_owner_even_if_the_comment_fails(
+    world: World, service: Service
+) -> None:
+    service.run()
+    world.pull = PULL
+    service.finish_turn()
+    world.approved, world.check_result = True, Checks.FAILED
+    world.fail["comment"] = ServiceError("Notion is down")
+    service.run()
+
     assert world.notices[-1].title.endswith("needs your answer")
 
 
@@ -104,7 +117,7 @@ def test_checks_a_waiting_task_less_and_less_often(
         assert len(world.messages) == number - 1
         asked.run(timedelta(hours=1))
         assert is_checking(world)
-        assert world.status_of("p1") == Status.IN_PROGRESS
+        assert world.status_of("p1") == Status.BLOCKED
         asked.finish_turn()
         assert world.status_of("p1") == Status.BLOCKED
         assert len(world.notices) == number
@@ -129,6 +142,29 @@ def test_an_answer_starts_the_wait_again(world: World, asked: Service) -> None:
     assert len(world.messages) == sent
     asked.run(timedelta(hours=1))
     assert is_checking(world)
+
+
+def test_one_check_makes_up_for_those_missed_in_a_pause(
+    world: World, asked: Service
+) -> None:
+    asked.run()
+    asked.switch(is_on=False)
+    asked.run(CHECK_AFTER[-1])
+    asked.switch(is_on=True)
+    for _ in CHECK_AFTER:
+        asked.run()
+        asked.finish_turn()
+
+    assert len(world.messages) == 2
+
+
+def test_no_check_while_the_answer_cannot_be_read(world: World, asked: Service) -> None:
+    asked.run()
+    world.owner_says("The blue one")
+    world.bad_tasks.add("p1 text")
+    asked.run(CHECK_AFTER[0])
+
+    assert len(world.messages) == 1
 
 
 def test_an_answer_goes_before_a_check(world: World, asked: Service) -> None:
@@ -160,10 +196,9 @@ def test_a_check_can_finish_the_task(world: World, asked: Service) -> None:
     assert world.status_of("p1") == Status.IN_REVIEW
 
 
-def test_a_check_that_fails_leaves_the_task_as_it_was(
-    world: World, asked: Service
-) -> None:
-    """Or it couldn't be approved any more."""
+@pytest.fixture
+def checked(world: World, asked: Service) -> Service:
+    """A check is looking at p1, which is In Review."""
     world.owner_says("The blue one")
     world.pull = PULL
     asked.run()
@@ -171,7 +206,22 @@ def test_a_check_that_fails_leaves_the_task_as_it_was(
     asked.run()
     asked.run(CHECK_AFTER[0])
     assert is_checking(world)
-    asked.finish_turn("error")
+    return asked
+
+
+def test_an_approval_during_a_check_counts(world: World, checked: Service) -> None:
+    assert world.status_of("p1") == Status.IN_REVIEW
+    world.approved = True
+    checked.run()
+
+    assert world.status_of("p1") == Status.DONE
+    assert world.merged == [PULL.head]
+
+
+def test_a_check_that_fails_leaves_the_task_in_review(
+    world: World, checked: Service
+) -> None:
+    checked.finish_turn("error")
 
     assert world.status_of("p1") == Status.IN_REVIEW
     assert "stopped with an error" in world.our_comments[-1]
@@ -224,6 +274,7 @@ def test_reminds_the_owner_even_without_a_conversation(
     assert len(world.messages) == 1
     assert len(world.notices) == 2
     assert world.notices[-1].title.endswith("is still waiting for you")
+    assert REMINDER in world.our_comments[-1]  # OpenHands has no inbox
     assert world.status_of("p1") == Status.BLOCKED
 
 
