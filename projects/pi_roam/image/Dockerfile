@@ -43,8 +43,8 @@ COPY --chmod=644 \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
-  pi_roam/plugin/styles.ts pi_roam/plugin/web.tsx \
-  pi_roam/plugin/worker.ts \
+  pi_roam/plugin/styles.ts pi_roam/plugin/usage.tsx \
+  pi_roam/plugin/web.tsx pi_roam/plugin/worker.ts \
   /opt/pi-plugins/agent-tasks/
 # The board's page, which OpenHands shares too
 COPY --chmod=644 openhands/apps/task-board/extension.js \

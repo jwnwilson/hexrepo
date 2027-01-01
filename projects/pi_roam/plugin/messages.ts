@@ -5,6 +5,7 @@ export const messages = tasksPlugin.messages({
 	en: {
 		app: "Agent tasks",
 		open: "Open",
+		usage: "Usage",
 		plugins: "Plugins",
 		auth0: "Auth0",
 		fork: "Fork from here",

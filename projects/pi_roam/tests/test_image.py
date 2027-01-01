@@ -49,6 +49,13 @@ def test_tests_the_automations_plugin_that_the_image_has() -> None:
     assert f"/pi-roam-plugins.git#{tested}:automations " in DOCKERFILE
 
 
+def test_tests_the_usage_plugin_that_the_image_has() -> None:
+    package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
+    tested = package["devDependencies"]["rcarmo-plugins"].rsplit("/", 1)[-1]
+
+    assert f"/pi-roam-plugins.git#{tested}:plugins/usage " in DOCKERFILE
+
+
 def test_installs_the_official_package() -> None:
     # The package called plain "pi-roam" is somebody else's
     assert re.search(
