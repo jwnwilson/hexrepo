@@ -19,6 +19,10 @@ esac
 """
 CURL = r"""
 if [[ -n "${BROKEN:-}" && "$*" == *"$BROKEN"* ]]; then echo "${STATUS:-000}"; exit; fi
+case "$*" in
+  *"-X POST "*/x/superdao.automations/hook/*) echo 401; exit ;;
+  */x/superdao.automations/hook/*) echo 405; exit ;;
+esac
 echo 302
 """
 
@@ -73,6 +77,8 @@ def test_checks_each_sandbox(checked: Path, number: int) -> None:
             {"BROKEN": "exec -n pi-roam sandbox-2 -c docker"},
             "sandbox-2 holds none of the server's secrets",
         ),
+        # As if the filter were missing, and the login answered
+        ({"BROKEN": "-X POST", "STATUS": "403"}, "webhooks need their secret"),
         # Without its address, a check that expects no answer would always pass
         ({"BROKEN": "get pod sandbox-1"}, "Can't look up sandbox-1's address"),
     ],

@@ -16,7 +16,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { sessionFor } from "../sessions.ts";
 import { ConversationStore, type Row } from "../store.ts";
-import { automations, chooseModel, eventually, piOf, startWorld, type World } from "./world.ts";
+import { automations, chooseModel, eventually, piOf, startWorld, type World, webhooks } from "./world.ts";
 
 let world: World;
 afterEach(() => world.close());
@@ -154,6 +154,23 @@ it("gives a task's agent no way to schedule itself, which would wake a task that
 		return (await until(list, () => true, ctx)).rows;
 	});
 	assert.deepEqual(schedules, []);
+});
+
+it("lets no agent make an automation, which a webhook could start without the owner", async () => {
+	const make = { name: "CI", prompt: "Check CI", when: { kind: "daily", time: "09:00" } };
+	const code = `return await tools.superdao__automations__automation__make(${JSON.stringify(make)});`;
+	world = await startWorld([callAnswer("codemode", { code }), "Done"], [await webhooks()]);
+	await world.ask(start("c1"));
+	await world.ended("c1");
+
+	const { session } = await stored();
+	const made = await world.root(async (ctx) => {
+		const kind = "superdao.automations.automation" as KindName;
+		const { list } = await ctx.get(ThingsList, { workspace: session, kind, from: "" });
+		return (await until(list, () => true, ctx)).rows;
+	});
+	assert.deepEqual(made, []);
+	assert.deepEqual(await answers(), { ok: "Done" });
 });
 
 it("still sends a message after the owner chose schedule tools for the session", async () => {

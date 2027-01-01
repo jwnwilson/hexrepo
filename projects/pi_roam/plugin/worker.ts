@@ -1,12 +1,18 @@
-// Runs on every session's worker: reads and writes its history for the server.
-import { allow, type Context, constant, defineFacet, deny, until } from "@earendil-works/pi-roam/v1";
+// Runs on every session's worker: reads and writes its history for the server, and limits its agents' tools.
+import { allow, type Context, constant, contribute, defineFacet, deny, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
-import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { AUTOMATION_GATE } from "./automation-gate.ts";
 import { SessionHistory } from "./contract.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
+import { tasksPlugin } from "./plugin.ts";
 
 export default defineFacet((host) => {
+	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
+		self.contribute(HarnessPlugins, [AUTOMATION_GATE]);
+		return {};
+	});
 	host.serve(
 		SessionHistory,
 		(_params, _principal, _admitted, self) => {

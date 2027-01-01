@@ -1,5 +1,5 @@
 // The plugins' entries in the coding app's sidebar, together above the sessions, with a line below them. Pi Roam lists
-// the board among the sessions, and the Automations plugin puts itself below them. Neither can be moved, so both are
+// the board among the sessions, and the two Automations plugins put themselves below them. None can be moved, so all are
 // drawn here, and hidden there only while they show here: a new version that names them differently shows them twice
 // rather than not at all.
 import { SideNavigation } from "@earendil-works/elanor-react";
@@ -14,8 +14,13 @@ import { useStyles } from "./styles.ts";
 
 type RailProps = { readonly root: WorkspaceId; readonly model: RailModel };
 
-/** The Automations plugin's section. It draws nothing until there is a schedule. */
-const AUTOMATIONS = "badlogic.automation.automations";
+/** The other plugins' sections, in this order, and where Pi Roam draws them. */
+const OTHERS = [
+	// Draws nothing until there is a schedule
+	{ name: "badlogic.automation.automations", drawn: '[data-coding-section="badlogic.automation.automations"]' },
+	// Only the one that isn't in our own group
+	{ name: "superdao.automations.open", drawn: "[data-coding-rail-actions] > [data-automations-rail]" },
+] as const;
 
 /** Below Search (2). */
 export const PLUGINS_SECTION: CodingRailSection = {
@@ -28,13 +33,16 @@ export const PLUGINS_SECTION: CodingRailSection = {
 function PluginsSection({ root, model }: RailProps) {
 	const { t } = useMessages(messages);
 	const board = useBoardRow({ root, model });
-	const Automations = model.sections.find(({ part }) => part === AUTOMATIONS)?.component;
+	const others = OTHERS.flatMap(({ name, drawn }) => {
+		const section = model.sections.find(({ part }) => part === name);
+		return section ? [{ name, drawn, Section: section.component }] : [];
+	});
 	// Not in the folds of a project, which offer to disable the board there or enable it again
 	const moved = [
 		...(board
 			? [`[data-coding-places] [data-coding-item="${CSS.escape(board.thing)}"]:not([data-coding-folded])`]
 			: []),
-		...(Automations ? [`[data-coding-section="${AUTOMATIONS}"]`] : []),
+		...others.map(({ drawn }) => drawn),
 	];
 	useStyles(moved.map((entry) => `${entry} { display: none; }`).join(""));
 	return (
@@ -50,7 +58,9 @@ function PluginsSection({ root, model }: RailProps) {
 						</SideNavigation.List>
 					</SideNavigation.Root>
 				) : null}
-				{Automations ? <Automations model={model} root={root} /> : null}
+				{others.map(({ name, Section }) => (
+					<Section key={name} model={model} root={root} />
+				))}
 			</div>
 			<hr className={styles.end} data-plugins-end="" />
 		</>
