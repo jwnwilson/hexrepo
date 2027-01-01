@@ -20,6 +20,7 @@
 - **A project that friends are in has This device and Agent to agent disabled, and friends are Participants.** An Editor could undo that. Its sessions, Notion tasks included, run only in sandboxes (`isSandboxOnly` in `plugin/sessions.ts`).
 - A sandbox never gets the Claude key, the Notion settings, the login secrets or a Kubernetes login, and only its `github` container gets the App's key. Its agent's GitHub token only reads.
 - **One session uses a sandbox at a time.** `plugin/worker.ts` asks before each tool of an agent, and `plugin/store.ts` decides. If it can't tell, nothing runs.
+- **Only the owner can free a sandbox** (`free` in `plugin/sandboxes.ts`). It stops the session's agents first. If it can't, it frees nothing.
 - **Cleaning never deletes a job's files at once.** It sets them aside for 7 days.
 - What a sandbox's agent is told is in `image/sandbox/AGENTS.md`.
 - The owner runs `make sandbox-setup` and `make sandbox-key`.

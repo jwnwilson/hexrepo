@@ -7,12 +7,13 @@ import { setTimeout as pause } from "node:timers/promises";
 import {
 	type Context,
 	type Ctx,
+	checkValue,
 	epochNow,
 	type Host,
-	idOf,
 	type PiRoamPrincipal,
 	reportError,
 	type SessionId,
+	type Static,
 	sessionOf,
 	ThingsList,
 	until,
@@ -28,17 +29,17 @@ import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/serv
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
-	AgentKind,
-	type ConversationInfo,
 	type ModelChoiceOrNull,
 	type RunState,
 	SessionControl,
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
+import { WaitingTasks } from "./contract.ts";
 import { type Notice, tellOwners } from "./inbox.ts";
 import { keyOf } from "./names.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { Sandboxes } from "./sandboxes.ts";
+import { isBusy, runsOf, stopSession } from "./session-runs.ts";
 import { ConversationStore, type Row } from "./store.ts";
 
 export type Answer =
@@ -58,9 +59,6 @@ const NOT_FOUND: Answer = { error: "not_found" };
 const FAILED: Answer = { error: "failed" };
 /** A refused hold never sends a value, and a session's worker may have to start first. */
 const ANSWER_LIMIT_MS = 60_000;
-/** A session has stopped once nothing ran for this many checks in a row. */
-const QUIET_CHECKS = 3;
-const QUIET_CHECK_MS = 300;
 export const NAME_MAX = 200;
 const ARCHIVE_TRIES = 20;
 const ARCHIVE_PAUSE_MS = 500;
@@ -85,6 +83,7 @@ const KINDS = new Map<unknown, Kind>([
 	["sandbox_only", { needs: ["project"], answer: isSandboxOnly }],
 	["free_sandbox", { needs: [], answer: hasFreeSandbox }],
 	["release", { needs: [], answer: release }],
+	["waiting", { needs: ["tasks"], answer: showWaiting }],
 	["rename", { needs: ["title"], answer: rename }],
 	["send", { needs: ["text"], answer: send }],
 	["has_message", { needs: ["text", "since"], answer: hasMessage }],
@@ -145,24 +144,6 @@ async function status(conversation: string, ctx: ServerCtx): Promise<string | nu
 	return main === undefined ? STATUSES.busy : STATUSES[main.run.kind];
 }
 
-const isBusy = ({ run }: ConversationInfo) => run.kind === "busy";
-
-/** What Pi Roam keeps about a session's agents, without starting its worker. */
-export async function agentOf(session: SessionId, ctx: ServerCtx) {
-	const agents = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
-	const { rows } = await until(agents.list, (list) => list.rows.length > 0, ctx);
-	return ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
-}
-
-/** The main agent and its helpers, as the session's worker last reported them. */
-async function runsOf(session: SessionId, ctx: ServerCtx) {
-	// Not from `SessionControl`, which would start the session's worker, and calls a failed turn idle
-	const agent = await agentOf(session, ctx);
-	const main = await until(agent.main, (key) => key !== null, ctx);
-	const { rows: all } = await until(agent.conversations, () => true, ctx);
-	return { main: all.find(({ conversation }) => conversation === main), all };
-}
-
 async function start({ conversation, folder, text, title, project, sandbox }: Fields, ctx: ServerCtx): Promise<Answer> {
 	const row =
 		(await liveRow(conversation!, ctx)) ??
@@ -204,6 +185,15 @@ async function isSandboxOnly({ project }: Fields, ctx: ServerCtx): Promise<Answe
 
 async function hasFreeSandbox(_fields: Fields, ctx: ServerCtx): Promise<Answer> {
 	return { ok: (await (await ctx.get(Sandboxes, {})).free({}, ctx)) !== null };
+}
+
+/** Shows which tasks wait for a sandbox, until it is asked again. */
+async function showWaiting({ tasks }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const waiting: unknown = JSON.parse(tasks!);
+	if (checkValue(WaitingTasks, waiting) !== undefined) return FAILED;
+	// Cast: just checked
+	await (await ctx.get(Sandboxes, {})).showTasks({ tasks: waiting as Static<typeof WaitingTasks> }, ctx);
+	return DONE;
 }
 
 /** In a free sandbox, which is this session's from then on, and in a project beside the sandboxes. */
@@ -353,18 +343,7 @@ async function hasMessage({ conversation, text, since }: Fields, ctx: ServerCtx)
 async function stop({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
 	const row = await liveRow(conversation!, ctx);
 	if (row === undefined) return NOT_FOUND;
-	const control = await ctx.get(SessionControl, { session: row.session });
-	await control.stop({}, ctx);
-	// Each stopped helper tells the main agent, which may start it again
-	for (let quiet = 0; quiet < QUIET_CHECKS; ) {
-		const { main, all } = await runsOf(row.session, ctx);
-		const busy = all.filter(isBusy);
-		const helpers = busy.filter((one) => one !== main);
-		for (const { conversation } of helpers) await control.stop({ conversation }, ctx);
-		if (busy.length > 0) await control.stop({}, ctx);
-		quiet = busy.length > 0 ? 0 : quiet + 1;
-		await pause(QUIET_CHECK_MS, undefined, { signal: ctx.abortSignal });
-	}
+	await stopSession(row.session, ctx);
 	return DONE;
 }
 

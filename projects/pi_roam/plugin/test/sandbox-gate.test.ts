@@ -16,6 +16,8 @@ it("asks about every tool but those that only reach Pi Roam", () => {
 it("names a free sandbox, or says to stop", () => {
 	const moves = refusal({ ...TAKEN, free: [{ name: "sandbox-1", machine: "m1" as never }] });
 	assert.match(moves, /Another session is using sandbox-0.*sandbox-1 is free.*"machine":"m1"/);
+	const again = refusal({ ...TAKEN, reason: "taken", free: [{ name: "sandbox-0", machine: "m0" as never }] });
+	assert.match(again, /The owner took sandbox-0.*~\/.set-aside.*It is clean and free again/);
 	const stops = refusal({ ...TAKEN, reason: "cleaning", free: [] });
 	assert.match(stops, /sandbox-0 is being cleaned.*no other sandbox is free. Stop here/);
 });
