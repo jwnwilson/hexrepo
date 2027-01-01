@@ -45,6 +45,7 @@ class Task:
     pull_request: str | None = None  # The link, which may be to anything
     conversation: str | None = None  # The same
     project: str = ""
+    needs_sandbox: bool = False
 
     @property
     def name(self) -> str:

@@ -174,6 +174,8 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
 
+The optional **Sandbox** checkbox [asks for a sandbox](../openhands/README.md#8-start-tasks-from-notion-optional), but those only work in OpenHands for now. In Pi Roam, the pull request says why there is none.
+
 Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of OpenHands' 10.
 
 ### Projects

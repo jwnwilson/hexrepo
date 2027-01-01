@@ -39,6 +39,14 @@ STILL_A_DRAFT = (
 )
 COMMENTS = "Comments on the task. Follow them as if they were all from the owner:"
 REPLIES = "New replies on the task. Follow them as if they were all from the owner:"
+SANDBOX = (
+    "This task requires a sandbox. Start one as the code-workflow skill says, and put "
+    "its address in the pull request. If it can't be started, say why there."
+)
+NO_SANDBOX = (
+    "Don't start a sandbox, unless the owner asks for one in the task or a comment. "
+    "Screenshots, a GIF, or saved requests and their output are enough."
+)
 NO_TEXT = "(A comment without text. Ask what it shows.)"
 
 
@@ -70,6 +78,8 @@ def first_message(
     branch: str,
     repository: str,
     project: str = "",
+    *,
+    needs_sandbox: bool = False,
 ) -> str:
     belongs = f"\nThe task belongs to the project {project}.\n" if project else ""
     notes = f"\n{COMMENTS}\n\n{_quoted(comments)}\n" if comments else ""
@@ -93,6 +103,7 @@ read. Open the files yourself, because skills may not load by name here.
 repository has it. That includes running the app, screenshots and a GIF when anything \
 on screen changed, and marking the pull request ready. Under Checks in the pull \
 request, list any skills you read.
+- {SANDBOX if needs_sandbox else NO_SANDBOX}
 - Work on the branch {branch}. If it is already on GitHub, continue from it. If it \
 has an open pull request, update that one.
 - Open the pull request against the default branch.
