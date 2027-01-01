@@ -291,9 +291,9 @@ A service such as Datadog or GitHub can call a web address when something happen
    - **Most runs an hour:** 3. Every run is billed to the Claude key.
    - **Seconds between runs:** 0. Otherwise a second alert within 10 seconds is lost.
 4. Open the automation and choose **Make a secret**. Copy it now, because it is shown once.
-5. Give the service the **Address** and the secret:
+5. Give the service the address and the secret. The page may show an address at `radius.earendil.com`, which is Pi's own relay. Use yours instead, with the same last part: `https://roam.jwnwilson.co.uk/x/superdao.automations/hook/<last part>`.
    - **Secret token:** send it as the header `Authorization: Bearer <secret>`.
-   - **GitHub signature:** in the repository on GitHub, open **Settings > Webhooks > Add webhook**. Paste the **Address** as the **Payload URL** and the secret as **Secret**, and choose the content type `application/json`. GitHub then signs each call itself.
+   - **GitHub signature:** in the repository on GitHub, open **Settings > Webhooks > Add webhook**. Paste the address as the **Payload URL** and the secret as **Secret**, and choose the content type `application/json`. GitHub then signs each call itself.
 6. Send a test, and look under **Runs**.
 
 ```text
@@ -317,6 +317,23 @@ Good to know:
 - **To stop one,** switch it off. If a secret leaks, choose **Replace the secret**.
 - **A friend who can edit a project** can make one there, and its runs are billed to you.
 - **Everybody's calls share one limit,** about five a second. Over it, callers get 503, and most services try again.
+
+### Look into failed deploys
+
+An agent can look into each failed run on `main` of a workflow that deploys. [deploy_alerts.yaml](../../.github/workflows/deploy_alerts.yaml) calls the webhook. Don't add a webhook in GitHub's settings for this: GitHub also reports every run that starts or passes, which would use up the hourly limit.
+
+1. Make an automation as above, with **Proof** set to **Secret token** and **Only these events** set to `deploy_failed`. Choose **Make a secret**, and copy it.
+2. Give both to GitHub. Each command asks for the value, so that it doesn't stay in your shell's history:
+
+   ```bash
+   gh secret set ALERTS_URL --env production
+   ```
+
+   ```bash
+   gh secret set ALERTS_SECRET --env production
+   ```
+
+Until both are set, nothing is sent. A run that was cancelled, or that made way for a newer version, isn't reported. One that ran out of time is. If Pi Roam can't be reached for about ten minutes, such as when its own deploy broke it, the **Deploy Alerts** run fails instead. It also fails if the automation doesn't start an agent.
 
 ## Fork a session
 

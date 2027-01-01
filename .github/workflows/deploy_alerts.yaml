@@ -1,0 +1,77 @@
+name: Deploy Alerts
+
+# Asks an agent in Pi Roam to look into a failed run on main. See "Look into failed
+# deploys" in projects/pi_roam/README.md. GitHub's own webhooks can't do this: they also
+# report every run that starts or passes, and would use up the agent's hourly limit.
+on:
+  workflow_run:
+    # Every workflow that deploys
+    workflows:
+      - Aipet Test & Deploy
+      - Frontend Projects Test & Deploy
+      - LLM Training Service Test & Deploy
+      - LLM UI Test & Deploy
+      - OpenHands Harness Test
+      - Pi Roam
+    types: [ completed ]
+    branches: [ main ]
+
+permissions:
+  actions: read
+  checks: read # Says whether a cancelled job ran out of time
+
+jobs:
+  alert:
+    # A pull request's branch can be called main too
+    if: >-
+      github.event.workflow_run.event != 'pull_request' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion)
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - name: Tell Pi Roam
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ALERTS_URL: ${{ secrets.ALERTS_URL }}
+        ALERTS_SECRET: ${{ secrets.ALERTS_SECRET }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        WORKFLOW: ${{ github.event.workflow_run.name }}
+        CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        COMMIT: ${{ github.event.workflow_run.head_sha }}
+        RUN_URL: ${{ github.event.workflow_run.html_url }}
+      shell: bash
+      run: |
+        if [ -z "$ALERTS_URL" ] || [ -z "$ALERTS_SECRET" ]; then
+          echo "::notice::Not set up: ALERTS_URL or ALERTS_SECRET is missing."
+          exit 0
+        fi
+        jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
+        # GitHub also calls a job that ran out of time cancelled. Only its note says which
+        slow="[]"
+        for id in $(jq '.jobs[] | select(.conclusion == "cancelled").id' <<< "$jobs"); do
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations")
+          slow=$(jq -c --argjson slow "$slow" --argjson id "$id" \
+            'if any(.[]; .message | contains("exceeded the maximum execution time")) then $slow + [$id] else $slow end' <<< "$notes")
+        done
+        # A deploy that makes way for a newer one also counts as failed
+        failed=$(jq -c --argjson slow "$slow" '[.jobs[]
+          | select(.conclusion == "failure" or .conclusion == "timed_out" or (.id | IN($slow[])))
+          | {job: .name, steps: [.steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name]}
+          | select(.steps != ["Stop if main has a newer version"])]' <<< "$jobs")
+        # A workflow that couldn't start has no jobs
+        if [ "$failed" = "[]" ] && [ "$CONCLUSION" != startup_failure ]; then
+          echo "Nothing failed: it was cancelled, or made way for a newer version."
+          exit 0
+        fi
+        body=$(jq -nc --argjson failed "$failed" '{type: "deploy_failed", workflow: env.WORKFLOW,
+          commit: env.COMMIT, run: env.RUN_ID, attempt: env.RUN_ATTEMPT, url: env.RUN_URL, $failed}')
+        # Pi Roam may be restarting. Trying again starts no second agent, because of the key
+        answer=$(curl -sS --fail --max-time 20 --retry 20 --retry-delay 30 --retry-max-time 600 --retry-all-errors \
+          -H @<(echo "Authorization: Bearer $ALERTS_SECRET") \
+          -H "Content-Type: application/json" -H "Idempotency-Key: $RUN_ID-$RUN_ATTEMPT" \
+          --data-binary "$body" "$ALERTS_URL")
+        jq -e '.accepted or .duplicate' <<< "$answer" > /dev/null ||
+          { echo "::error::No agent started. Check the automation's address, and that it acts on deploy_failed."; exit 1; }
+        echo "An agent is looking into it."
