@@ -1,6 +1,25 @@
-// The task board's page, and what it asks the server. The requests and answers are the task rules' own, in Python
+// What the pages hold. The task board's requests and answers are the task rules' own, in Python
 // (projects/openhands/src/harness_helper/domain/task_board.py), which check every request. So none are described here.
-import { admin, method, obj, Server, unknown } from "@earendil-works/pi-roam/v1";
+import {
+	admin,
+	arr,
+	bool,
+	int,
+	method,
+	nul,
+	obj,
+	oneOf,
+	Server,
+	Session,
+	SessionId,
+	type Static,
+	str,
+	union,
+	unknown,
+	viewer,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
 
@@ -25,3 +44,62 @@ export const TaskBoard = tasksPlugin.remote("task-board", {
 	state: {},
 	methods: { ask: method(obj({ request: unknown() }), unknown()) },
 });
+
+const Id = int<EntryId>({ min: 1 });
+const Pairs = arr(obj({ from: Id, to: Id }));
+
+/** A session's history, on its own worker. Only for the server, which copies one session's into another. */
+export const SessionHistory = tasksPlugin.remote("session-history", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: {
+		findAnswer: method(obj({ answeredAt: int({ min: 0 }) }), union([Id, nul()])),
+		read: method(obj({ after: union([Id, nul()]), upTo: Id }), obj({ entries: unknown(), isLast: bool() })),
+		write: method(obj({ copied: Pairs, entries: unknown() }), Pairs),
+		writeNote: method(obj({ from: SessionId, last: Id }), nul()),
+	},
+});
+
+const Forked = union([
+	obj({ session: SessionId }),
+	obj({ error: oneOf("not_found", "not_allowed", "busy", "failed") }),
+]);
+export type Forked = Static<typeof Forked>;
+
+/** Forks a session from an answer, for a person who can read it and may start sessions in its project (`forks.ts`). */
+export const SessionForks = tasksPlugin.remote("session-forks", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { fork: method(obj({ session: SessionId, answeredAt: int({ min: 0 }) }), Forked) },
+});
+
+/** What a fork's transcript shows after the copied messages. */
+export const ForkNote = tasksPlugin.entry<{ readonly from: SessionId }>("fork");
+
+/** A sandbox and the sessions that use it. `address` is where its previews are. */
+export const Sandbox = obj({
+	name: str(),
+	state: oneOf("free", "in_use", "cleaning", "unreachable"),
+	address: str(),
+	/** Only those that the reader may see. So a sandbox can be in use without any. */
+	sessions: arr(obj({ id: WorkspaceId, name: str() })),
+});
+export type Sandbox = Static<typeof Sandbox>;
+
+/**
+ * The sandboxes among the SSH machines of its own project. An administrator can make one, and a friend is one in the
+ * projects that they make. So `sandboxes.ts` uses only the owner's, and any other stays empty.
+ */
+export const SandboxesKind = tasksPlugin.thing("sandboxes", {
+	version: 1,
+	make: { atLeast: admin, for: "people" },
+	input: obj({}),
+	state: { sandboxes: arr(Sandbox) },
+	ticks: { read: { label: messages.message("seeSandboxes"), for: "people", gives: ["sandboxes"], atLeast: viewer } },
+});
+export const SandboxesView = tasksPlugin.view("sandboxes");

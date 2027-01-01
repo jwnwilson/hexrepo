@@ -1,9 +1,10 @@
-// Puts the task board into Pi Roam's page. The coding app lists it in its sidebar and shows it beside that, because it
+// Puts the task board and the Fork button into Pi Roam's page. The coding app lists it in its sidebar and shows it beside that, because it
 // is a thing with a view. Its tile on Home opens the same place.
 import { defineFacet, idOf, PI_WORKSPACE, Translations } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	BuildIcon,
+	ComputerIcon,
 	type Held,
 	NotAvailable,
 	type RouteShape,
@@ -21,10 +22,12 @@ import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/p
 import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
 import { type Address, type Ask, newMemory } from "./board-page.js";
-import { BoardKind, BoardView, TaskBoard } from "./contract.ts";
+import { BoardKind, BoardView, SandboxesKind, SandboxesView, TaskBoard } from "./contract.ts";
+import { forks } from "./fork.tsx";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { PLUGINS_SECTION } from "./rail-plugins.tsx";
+import { SANDBOXES_READ, SandboxesPage } from "./sandbox-list.tsx";
 
 type Place = { readonly task: string | null };
 const NOTHING = [] as const;
@@ -57,8 +60,22 @@ export default defineFacet((_host, self) => {
 		icon: BuildIcon,
 		views: [{ id: BoardView, title: messages.message("app"), area: "main", component: Board, route: boardRoute }],
 	});
+	thingPage(self, SandboxesKind, {
+		title: messages.message("sandboxes"),
+		icon: ComputerIcon,
+		views: [
+			{
+				id: SandboxesView,
+				title: messages.message("sandboxes"),
+				area: "main",
+				component: SandboxesPage,
+				read: SANDBOXES_READ,
+			},
+		],
+	});
 	self.contribute(CodingRailSections, [PLUGINS_SECTION]);
 	homePart(self, { slot: "tile", part: tasksPlugin.id("tile"), component: BoardTile });
+	forks(self);
 	self.contribute(Translations, messages.translations);
 });
 

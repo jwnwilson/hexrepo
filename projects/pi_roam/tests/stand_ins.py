@@ -1,0 +1,146 @@
+"""Runs the real scripts in a copy of the projects, with stand-ins for the
+commands that would reach the cluster. The fixtures are in conftest.py."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from harness.settings import APP_KEY_FILE, required_names
+
+PROJECT = Path(__file__).resolve().parents[1]
+OPENHANDS = PROJECT.parent / "openhands"
+UI_HOST = "roam.jwnwilson.co.uk"
+CLAUDE_KEY = "sk-ant-" + "k" * 40
+DIGEST = "sha256:" + "a" * 64
+OTHER_DIGEST = "sha256:" + "b" * 64
+RUNNING_IMAGE = f"ghcr.io/jwnwilson/pi-roam:1.0.0@{DIGEST}"
+SHARED = tuple(
+    name
+    for name in required_names({}, "roam")
+    if name not in {"UI_HOST", "OAUTH2_PROXY_COOKIE_SECRET", "ANTHROPIC_API_KEY"}
+)
+HOST_ENV = {name: f"value-{name.lower()}" for name in SHARED} | {
+    "ALLOWED_EMAIL": "me@example.com",
+    "OAUTH2_PROXY_COOKIE_SECRET": "c" * 32,
+    "HCLOUD_TOKEN": "hetzner",
+}
+ROAM_ENV = {
+    **{name: HOST_ENV[name] for name in SHARED},
+    "UI_HOST": UI_HOST,
+    "OAUTH2_PROXY_COOKIE_SECRET": "d" * 32,
+    "ANTHROPIC_API_KEY": CLAUDE_KEY,
+}
+
+
+def write_env(path: Path, env: dict[str, str]) -> None:
+    path.write_text("".join(f"{name}={value}\n" for name, value in env.items()))
+
+
+def stand_in(project: Path, name: str, script: str) -> None:
+    path = project / "bin" / name
+    path.write_text(f"#!/bin/bash\n{script}\n")
+    path.chmod(0o755)
+
+
+def copy_projects(tmp_path: Path) -> Path:
+    for source in (OPENHANDS, PROJECT):
+        target = tmp_path / source.name
+        for folder in ("scripts", "src", "infra"):
+            if (source / folder).exists():
+                ignored = shutil.ignore_patterns(".terraform", "*.tfstate*", "*.tfvars")
+                shutil.copytree(source / folder, target / folder, ignore=ignored)
+        for name in ("pyproject.toml", "uv.lock"):
+            shutil.copy(source / name, target / name)
+        # Both use the environment these tests run in
+        (target / ".venv").symlink_to(PROJECT / ".venv")
+    write_env(tmp_path / "openhands/.env.host", HOST_ENV)
+    (tmp_path / "openhands" / APP_KEY_FILE).write_text("key")
+    path = tmp_path / PROJECT.name
+    (path / "bin").mkdir()
+    return path
+
+
+def run(project: Path, script: str, *args: str, **env: str) -> tuple[int, str]:
+    path = f"{project / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    result = subprocess.run(
+        [project / "scripts" / script, *args],
+        env={
+            **os.environ,
+            "PATH": path,
+            "UV_NO_SYNC": "1",
+            "RUNNING_IMAGE": RUNNING_IMAGE,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+# Renders manifests for real, and records anything that would reach the cluster
+KUBECTL = r"""
+here=$(dirname "$0")
+case "$*" in
+  kustomize*|*--dry-run=client*) exec "REAL_KUBECTL" "$@" ;;
+esac
+echo "$*" >> "$here/calls"
+# As when the cluster stops answering
+if [[ -n "${FAILS:-}" && "$*" == *"$FAILS"* ]]; then echo "No answer" >&2; exit 1; fi
+case "$*" in
+  "get node desktop-worker-01"*memory*) echo "${NODE_MEMORY-16331700Ki}" ;;
+  "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
+  "get statefulset sandbox "*) echo "${SANDBOXES-}" ;;
+  "get "*"-l pi-roam/preview,pi-roam/preview notin ("*)
+    asked=$*
+    kept=${asked#*notin (}
+    for preview in ${PREVIEWS-}; do
+      [[ ",${kept%%)*}," == *",$preview,"* ]] || echo "deployment.apps/preview-$preview"
+    done ;;
+  "exec "*status.json*)
+    # The pod's own command, on a file of the test
+    script=${*: -1}
+    sh -c "${script//\/home\/pi/$here/home}" ;;
+  "get endpointslices"*) echo "${API_ADDRESS-203.0.113.7}" ;;
+  "create -f - -o jsonpath"*) 
+    # One answer for each question
+    sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
+  "get statefulset roam "*image*) echo "${RUNNING_IMAGE-}" ;;
+  "get statefulset roam "*) echo "${SECRETS_VERSION-}" ;;
+  "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
+  *"pi-roam login --link"*)
+    echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;
+  "apply -f -")
+    content=$(cat)
+    if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
+    echo "$content" >> "$here/applied" ;;
+esac
+"""
+
+
+# Knows every name, except those in NO_RECORD
+DIG = r"""
+[[ -z "${DIG_EXIT:-}" ]] || { echo ";; no servers could be reached"; exit "$DIG_EXIT"; }
+for name in ${NO_RECORD-}; do
+  if [[ "$*" == *"$name"* ]]; then exit 0; fi
+done
+echo 203.0.113.9
+"""
+
+
+def connect(project: Path) -> Path:
+    real = shutil.which("kubectl")
+    assert real, "kubectl is needed to render the manifests"
+    stand_in(project, "kubectl", KUBECTL.replace("REAL_KUBECTL", real))
+    stand_in(project, "dig", DIG)
+    write_env(project / ".env.roam", ROAM_ENV)
+    (project / APP_KEY_FILE).write_text("key")
+    return project
+
+
+def recorded(project: Path, name: str) -> str:
+    path = project / "bin" / name
+    return path.read_text() if path.exists() else ""

@@ -65,6 +65,18 @@ def test_holds_no_key() -> None:
         assert provider["apiKey"].startswith("!cat /etc/roam-key/")
 
 
+def test_holds_no_ssh_host_key() -> None:
+    # Installing the SSH server makes some, and anybody can download the image
+    (install,) = [
+        step
+        for step in re.split(r"^(?=[A-Z]+ )", DOCKERFILE, flags=re.MULTILINE)
+        if "openssh-server" in step
+    ]
+
+    # In the same step, or an earlier layer would still have them
+    assert "rm -f /etc/ssh/ssh_host_*" in install
+
+
 def test_build_only_sees_the_files_it_needs() -> None:
     # The build starts from projects/, which also holds private settings
     lines = (IMAGE / "Dockerfile.dockerignore").read_text().split()

@@ -1,5 +1,7 @@
-# Render with --load-restrictor LoadRestrictionsNone, because the GitHub token
-# job and Docker's user list are shared with projects/openhands.
+# Render with scripts/render.sh, which fills in the number of sandboxes and
+# repeats preview.yaml for each. It needs
+# --load-restrictor LoadRestrictionsNone, because the GitHub token job and Docker's
+# user list are shared with projects/openhands.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pi-roam
@@ -8,6 +10,8 @@ resources:
   - namespace.yaml
   - network.yaml
   - roam.yaml
+  - sandbox.yaml
+  - preview.yaml
   - login.yaml
   - ingress.yaml
 
@@ -27,6 +31,10 @@ images:
   - name: oauth2-proxy
     newName: quay.io/oauth2-proxy/oauth2-proxy
     newTag: v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+  # The filter of each preview
+  - name: nginx
+    newName: docker.io/nginxinc/nginx-unprivileged
+    newTag: 1.30.6-alpine3.24@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 
 # Their names change with their content, so an update restarts what uses them
 configMapGenerator:
@@ -42,3 +50,7 @@ configMapGenerator:
       - ../../../openhands/infra/k3s/app/ids/passwd
       - ../../../openhands/infra/k3s/app/ids/group
       - ../../../openhands/infra/k3s/app/ids/subid
+  - name: preview-filter
+    files:
+      - preview.conf
+      - preview.js

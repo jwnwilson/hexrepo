@@ -41,7 +41,7 @@ import { ConversationStore, type Row } from "./store.ts";
 
 export type Answer = { readonly ok: string | boolean | null } | { readonly error: "not_found" | "failed" };
 
-type ServerCtx = Ctx<PiRoamPrincipal>;
+export type ServerCtx = Ctx<PiRoamPrincipal>;
 export type ServerHost = Pick<Host<PiRoamPrincipal>, "root">;
 type Fields = Readonly<Record<string, string>>;
 type Kind = { readonly needs: readonly string[]; answer(fields: Fields, ctx: ServerCtx): Promise<Answer> };
@@ -54,7 +54,7 @@ const ANSWER_LIMIT_MS = 60_000;
 /** A session has stopped once nothing ran for this many checks in a row. */
 const QUIET_CHECKS = 3;
 const QUIET_CHECK_MS = 300;
-const NAME_MAX = 200;
+export const NAME_MAX = 200;
 const UNTITLED = "Untitled task";
 /** How far back the last answer may be: Pi Roam's own limit. */
 const ENTRIES = 100;
@@ -69,6 +69,9 @@ const STATUSES: Record<RunState["kind"], string> = {
 	stopped: "paused",
 };
 
+/** Pi Roam leaves out what comes with these too: another code, or a bare count. */
+const WORDLESS: ReadonlySet<string> = new Set(["orphaned", "turn_limit"]);
+
 const KINDS = new Map<unknown, Kind>([
 	["status", { needs: [], answer: async ({ conversation }, ctx) => ({ ok: await status(conversation!, ctx) }) }],
 	["start", { needs: ["folder", "text", "title", "project"], answer: start }],
@@ -77,6 +80,7 @@ const KINDS = new Map<unknown, Kind>([
 	["has_message", { needs: ["text", "since"], answer: hasMessage }],
 	["stop", { needs: [], answer: stop }],
 	["last_message", { needs: [], answer: lastMessage }],
+	["failure", { needs: [], answer: failure }],
 ]);
 
 /** Answers a question as it came from the rules, as the server. It never throws. */
@@ -131,12 +135,17 @@ async function status(conversation: string, ctx: ServerCtx): Promise<string | nu
 
 const isBusy = ({ run }: ConversationInfo) => run.kind === "busy";
 
+/** What Pi Roam keeps about a session's agents, without starting its worker. */
+export async function agentOf(session: SessionId, ctx: ServerCtx) {
+	const agents = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+	const { rows } = await until(agents.list, (list) => list.rows.length > 0, ctx);
+	return ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+}
+
 /** The main agent and its helpers, as the session's worker last reported them. */
 async function runsOf(session: SessionId, ctx: ServerCtx) {
 	// Not from `SessionControl`, which would start the session's worker, and calls a failed turn idle
-	const agents = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
-	const { rows } = await until(agents.list, (list) => list.rows.length > 0, ctx);
-	const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+	const agent = await agentOf(session, ctx);
 	const main = await until(agent.main, (key) => key !== null, ctx);
 	const { rows: all } = await until(agent.conversations, () => true, ctx);
 	return { main: all.find(({ conversation }) => conversation === main), all };
@@ -182,12 +191,17 @@ async function makeSession(folder: string, title: string, project: string, ctx: 
 }
 
 /** The project's own model. Pi's default if it has none, or one that is gone: a project keeps what it was made with. */
-async function modelIn(project: WorkspaceId, ctx: ServerCtx): Promise<ModelChoiceOrNull> {
+export async function modelIn(project: WorkspaceId, ctx: ServerCtx): Promise<ModelChoiceOrNull> {
 	const { model } = await nearestDefaults(project, ctx);
-	const offers = await ctx.get(SessionModels, { workspace: project, agents: "new" });
-	if (model !== null && (await listOffers(offers, model, ctx))) return model;
+	if (await isOffered(model, project, ctx)) return model;
 	const things = await ctx.get(Things, {});
 	return (await nearestDefaults(await things.pi({}, ctx), ctx)).model;
+}
+
+/** Whether a new session there can use this model. */
+export async function isOffered(model: ModelChoiceOrNull, project: WorkspaceId, ctx: ServerCtx): Promise<boolean> {
+	if (model === null) return false;
+	return listOffers(await ctx.get(SessionModels, { workspace: project, agents: "new" }), model, ctx);
 }
 
 /** Equal for names that the board shows as one project: see `domain/projects.py`. */
@@ -292,6 +306,16 @@ async function lastMessage({ conversation }: Fields, ctx: ServerCtx): Promise<An
 	const control = await ctx.get(SessionControl, { session: row.session });
 	const { answers } = await control.answer({ entries: ENTRIES }, ctx);
 	return { ok: answers.findLast(({ at }) => at >= row.sentAt)?.text ?? "" };
+}
+
+/** Why the latest turn failed: the words that came with it, or else Pi Roam's code. Empty if it didn't fail. */
+async function failure({ conversation }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const row = await liveRow(conversation!, ctx);
+	if (row === undefined) return NOT_FOUND;
+	const { main } = await runsOf(row.session, ctx);
+	if (main?.run.kind !== "failed") return { ok: "" };
+	const { reason, detail } = main.run;
+	return { ok: WORDLESS.has(reason) ? reason : detail || reason };
 }
 
 function digestOf(text: string): string {

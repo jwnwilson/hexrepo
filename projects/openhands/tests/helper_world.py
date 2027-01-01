@@ -70,6 +70,8 @@ class World:
     projects: list[str] = field(default_factory=list)  # Of what was started
     names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
+    failed_because: str = ""
+    failed_at: datetime = NOW
     fail: dict[str, Exception] = field(default_factory=dict)
     fail_after: dict[str, Exception] = field(default_factory=dict)
     board_problems: tuple[str, ...] = ()
@@ -205,6 +207,11 @@ class World:
     def last_message(self, conversation_id: str) -> str:
         self._before("last_message")
         return self.says
+
+    def failure(self, conversation_id: str, since: datetime | None) -> str:
+        self._before("failure")
+        is_older = since is not None and self.failed_at < since
+        return "" if is_older else self.failed_because
 
     # GitHub
 

@@ -1,28 +1,83 @@
-import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	awaitWithContext,
+	BACKGROUND_CONTEXT,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	type PersonId,
+	reportError,
+} from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { BoardKind, TaskBoard } from "./contract.ts";
+import { BoardKind, SessionForks, TaskBoard } from "./contract.ts";
+import { forkSession } from "./forks.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
-import { answerQuestion, sessionFor } from "./sessions.ts";
+import { keepLooking, Sandboxes, serveSandboxes } from "./sandboxes.ts";
+import { answerQuestion, type ServerCtx, sessionFor } from "./sessions.ts";
 import { isThisMachine, serveSignIn } from "./sign-in.ts";
 import { serveStore } from "./store.ts";
 
 const PASS_EVERY_MS = 30_000;
+const LOOK_EVERY_MS = 30_000;
 const COMMAND = ["notion-tasks", "pass"];
 const BOARD_COMMAND = ["notion-tasks", "board"];
 const BOARD_LIMIT_MS = 30_000;
 const SETTINGS = "/etc/roam-notion/NOTION_TOKEN";
 const OWNER_FILE = "/etc/roam-key/OWNER_EMAIL";
 
-const log = (line: string) => console.log(`${new Date().toISOString()} Agent tasks: ${line}`);
+const logAs = (who: string) => (line: string) => console.log(`${new Date().toISOString()} ${who}: ${line}`);
+const log = logAs("Agent tasks");
+const logSandboxes = logAs("Sandboxes");
 
 export default defineFacet((host) => {
 	serveStore(host);
 	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
 	thingServer(host, BoardKind, { implement: () => ({}) });
+	serveSandboxes(host, logSandboxes);
+	contribute(host, tasksPlugin.id("sandboxes-timer"), (self) => {
+		const sandboxes = self.get(Sandboxes, {});
+		self.onLive((ctx) => keepLooking(sandboxes, LOOK_EVERY_MS, ctx, ctx.abortSignal ?? new AbortController().signal));
+		return {};
+	});
 	const ask = boardRunner(BOARD_COMMAND, { limitMs: BOARD_LIMIT_MS, log });
 	host.serve(TaskBoard, () => ({ ask: ({ request }, ctx) => ask(request, ctx.abortSignal) }), { admit: admitOwner });
+	/** Who has a fork running. Each copies a whole history, so one person can't keep the server busy with them. */
+	const forking = new Set<PersonId>();
+	host.serve(
+		SessionForks,
+		(_params, principal, _admitted, self) => {
+			const runtime = self.registry(ServerRuntime);
+			return {
+				fork: async (answer, ctx) => {
+					// Never happens: only people are let in
+					if (principal.kind !== "person") throw new Error("Only a person may fork a session");
+					const { person } = principal;
+					if (forking.has(person)) return { error: "busy" };
+					forking.add(person);
+					const { host } = runtime.value;
+					const forkFor = (asker: ServerCtx) =>
+						host.root(async (server) => {
+							try {
+								return await forkSession(answer, asker, server);
+							} catch (error) {
+								reportError("Agent tasks: could not fork a session", error, server);
+								throw error;
+							}
+						}, BACKGROUND_CONTEXT);
+					// Goes on if the page is closed, so that no half-made session is left
+					const forked = host
+						.root(forkFor, BACKGROUND_CONTEXT, { principal })
+						.finally(() => forking.delete(person));
+					return awaitWithContext(forked, ctx);
+				},
+			};
+		},
+		// What each person may fork is decided for each session
+		{ admit: (_params, { kind }) => constant(kind === "person" ? allow({}) : deny("Only for people")) },
+	);
 	contribute(host, tasksPlugin.id("tasks"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (ctx) => {

@@ -102,7 +102,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 | Backlog | You | A rough idea. Never starts |
 | To Do | You | New, or waiting its turn. Starts once nobody has edited it for about three minutes |
 | In Progress | Server | The agent is working |
-| Blocked | Server | It needs your answer, or something failed. A comment usually says which |
+| Blocked | Server | It needs your answer, or something failed. A comment usually says which, with the error if the agent stopped with one |
 | In Review | Server | The pull request is ready for you |
 | Done | Server | Merged. Set it yourself to drop a task, or if you merged while the agent was working |
 
