@@ -114,7 +114,7 @@ type Keys = ReadonlyMap<string, string | null>;
 export class SandboxKeeper {
 	readonly #options: KeeperOptions;
 	readonly #runs = new Map<string, Run>();
-	/** When the owner last restarted each. */
+	/** When the owner restarted each, until it is back. */
 	readonly #restarts = new Map<string, number>();
 	#last: { readonly shown: Shown; readonly keys: Keys } = { shown: NOTHING, keys: new Map() };
 	#looking: Promise<void> = Promise.resolve();
@@ -320,6 +320,8 @@ export class SandboxKeeper {
 		);
 		const keys = new Map(sight.sandboxes.map(({ name, publicKey }) => [name, publicKey]));
 		const sessions = await this.#describe(decided, sight, now);
+		// Or one that breaks soon after would seem to restart
+		for (const one of pool?.sandboxes ?? []) if (one.isReady) this.#restarts.delete(one.name);
 		const restarting = decided.filter((one) => this.#isRestarting(one, pool, now)).map(({ sandbox }) => sandbox.name);
 		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool, restarting }, keys);
 		for (const one of decided) if (one.next.shouldClean) this.#startCleaning(sight, one);

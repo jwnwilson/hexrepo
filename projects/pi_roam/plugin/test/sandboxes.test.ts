@@ -1127,6 +1127,15 @@ it("tells a restart from a clean-up", async () => {
 	// It never came back
 	await look(20 * LOOK);
 	assert.deepEqual(await restarting(), []);
+
+	// It came back, and then broke
+	assert.deepEqual(await restart("sandbox-0"), { ok: true });
+	await look(4);
+	manager.starting = [];
+	await look(5);
+	manager.starting = ["sandbox-0"];
+	await look(6);
+	assert.deepEqual(await restarting(), []);
 });
 
 it("never switches off a sandbox that is in use", async () => {
