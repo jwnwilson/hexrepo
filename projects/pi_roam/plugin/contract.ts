@@ -137,14 +137,16 @@ const SandboxesKindV1 = tasksPlugin.thing("sandboxes", {
 });
 
 const Granted = obj({ granted: lit(true) });
-const REFUSED = { granted: lit(false), sandbox: str(), free: arr(obj({ name: str(), machine: MachineId })) };
-const ClaimedV2 = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning") })]);
+const REFUSED = { granted: lit(false), sandbox: str() };
+const FREE = { free: arr(obj({ name: str(), machine: MachineId })) };
+// Exactly as it was, or a page from before can't read it
+const ClaimedV2 = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning"), ...FREE })]);
 
 /**
  * Whether a session may use a machine. `free` are sandboxes that it could use instead. `taken`: the owner took it from
  * this session, which hears so once. Then `free` has it too, if it is free again.
  */
-export const Claimed = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning", "taken") })]);
+export const Claimed = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning", "taken"), ...FREE })]);
 export type Claimed = Static<typeof Claimed>;
 
 /** Its agents hold it too, which puts the gate in `worker.ts` on their tools. */
