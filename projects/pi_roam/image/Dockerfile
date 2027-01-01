@@ -57,6 +57,10 @@ ADD https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins.git#908adc502d54b
 RUN npm ci --prefix /opt/pi-plugins/automations --omit=dev --omit=peer --ignore-scripts \
     --no-audit --no-fund \
   && npm cache clean --force
+# Excalidraw boards, by Yassimba. The same care as with Automations. It brings its own
+# copy of Excalidraw and needs no packages.
+ADD https://github.com/Yassimba/loom.git#6802e1e2706bfad42f57b4b0499db8bf2f2667dc:extensions/whiteboard \
+  /opt/pi-plugins/whiteboard
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.
