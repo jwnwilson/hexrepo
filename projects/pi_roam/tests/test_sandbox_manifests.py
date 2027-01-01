@@ -189,7 +189,7 @@ def test_sandboxes_reach_only_dns_and_the_internet(manifests: list[Manifest]) ->
 
 def test_pi_roam_gets_one_new_exit(manifests: list[Manifest]) -> None:
     # test_manifests.py checks the other four
-    *_, sandboxes = find(manifests, "NetworkPolicy", "roam")["spec"]["egress"]
+    *_, sandboxes, _ = find(manifests, "NetworkPolicy", "roam")["spec"]["egress"]
 
     assert sandboxes == {
         "to": [{"podSelector": {"matchLabels": {"app": "sandbox"}}}],

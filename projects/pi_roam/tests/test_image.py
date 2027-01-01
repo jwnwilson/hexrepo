@@ -23,13 +23,17 @@ def test_source_images_are_pinned() -> None:
 
 def test_other_peoples_code_is_pinned() -> None:
     # A plugin runs with all of Pi Roam's access, and a branch or tag can change
-    sources = re.findall(r"^ADD (\S+)", DOCKERFILE, re.MULTILINE)
+    sources = re.findall(r"^ADD ([^\\\n]+)", DOCKERFILE, re.MULTILINE)
+    code = r"https://github\.com/\S+\.git#[0-9a-f]{40} "
+    # The model, by its content
+    model = (
+        r"--chmod=644 --checksum=sha256:[0-9a-f]{64} "
+        r"https://huggingface\.co/\S+/resolve/[0-9a-f]{40}/\S+ /opt/whisper-model/"
+    )
 
-    assert sources
+    assert len(sources) == len(re.findall(r"^ADD ", DOCKERFILE, re.MULTILINE)) > 0
     for source in sources:
-        assert re.fullmatch(r"https://github\.com/\S+\.git#[0-9a-f]{40}", source), (
-            source
-        )
+        assert re.fullmatch(f"{code}|{model}", source), source
 
 
 def test_tests_the_automations_plugin_that_the_image_has() -> None:

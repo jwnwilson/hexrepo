@@ -99,6 +99,10 @@ spec:
             - roam.jwnwilson.co.uk
           env:
             - {name: DOCKER_HOST, value: "unix:///run/docker-agent/docker.sock"}
+            # Only read the first time. After that, they are in Plugin settings
+            - {name: PI_ROAM_WHISPER_URI, value: "tcp://whisper:10300"}
+            - {name: PI_ROAM_WHISPER_MODEL, value: auto}
+            - {name: PI_ROAM_WHISPER_LANGUAGE, value: en}
           ports:
             - {name: http, containerPort: 8799}
           startupProbe:

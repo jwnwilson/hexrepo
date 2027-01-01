@@ -60,6 +60,28 @@ spec:
             matchLabels: {app: sandbox}
       ports:
         - {port: 2222, protocol: TCP}
+    # Dictation
+    - to:
+        - podSelector:
+            matchLabels: {app: whisper}
+      ports:
+        - {port: 10300, protocol: TCP}
+---
+# It hears what people say, so it can't send anything anywhere
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whisper
+spec:
+  podSelector:
+    matchLabels: {app: whisper}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: roam}
+      ports:
+        - {port: 10300, protocol: TCP}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

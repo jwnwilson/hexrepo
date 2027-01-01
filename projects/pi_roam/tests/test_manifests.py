@@ -194,8 +194,8 @@ def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
     manifests: list[Manifest],
 ) -> None:
     policy = find(manifests, "NetworkPolicy", "roam")["spec"]
-    # The last one is the sandboxes': see test_sandbox_manifests.py
-    dns, internet, kubernetes, approvals, _ = policy["egress"]
+    # The fifth one is the sandboxes': see test_sandbox_manifests.py
+    dns, internet, kubernetes, approvals, _, whisper = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
@@ -212,6 +212,47 @@ def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
         "podSelector": {"matchLabels": {"app": "board"}},
     }
     assert approvals["ports"] == [{"port": 8011, "protocol": "TCP"}]
+    assert whisper == {
+        "to": [{"podSelector": {"matchLabels": {"app": "whisper"}}}],
+        "ports": [{"port": 10300, "protocol": "TCP"}],
+    }
+
+
+def test_only_pi_roam_reaches_whisper_which_reaches_nothing(
+    manifests: list[Manifest],
+) -> None:
+    policy = find(manifests, "NetworkPolicy", "whisper")["spec"]
+
+    assert policy == {
+        "podSelector": {"matchLabels": {"app": "whisper"}},
+        "policyTypes": ["Ingress", "Egress"],
+        "ingress": [
+            {
+                "from": [{"podSelector": {"matchLabels": {"app": "roam"}}}],
+                "ports": [{"port": 10300, "protocol": "TCP"}],
+            }
+        ],
+    }
+
+
+def test_whisper_keeps_what_was_said_to_itself(manifests: list[Manifest]) -> None:
+    pod = find(manifests, "Deployment", "whisper")["spec"]["template"]["spec"]
+    args = container(pod, "whisper")["args"]
+    volumes = {volume["name"]: volume for volume in pod["volumes"]}
+
+    # It logs every transcript, so the log leaves out the message
+    assert "message" not in args[args.index("--log-format") + 1]
+    assert "--debug" not in args
+    # Recordings never reach the disk
+    assert volumes["tmp"]["emptyDir"]["medium"] == "Memory"
+    assert not any("secret" in volume for volume in volumes.values())
+
+
+def test_dictation_uses_our_whisper(roam: Manifest) -> None:
+    env = {i["name"]: i.get("value") for i in container(roam, "roam")["env"]}
+
+    assert env["PI_ROAM_WHISPER_URI"] == "tcp://whisper:10300"
+    assert env["PI_ROAM_WHISPER_LANGUAGE"] == "en"
 
 
 def test_certificate_checks_are_allowed(manifests: list[Manifest]) -> None:
