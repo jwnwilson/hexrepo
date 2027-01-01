@@ -17,7 +17,7 @@ from helper_world import NOW, PULL, Service, World
 from harness_helper.adaptor.files import ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
 from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
-from harness_helper.domain.models import Status
+from harness_helper.domain.models import Status, Task
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN
 from harness_helper.interactor import connections, pi_roam
 
@@ -118,6 +118,19 @@ def test_asks_about_sandboxes() -> None:
     assert json.loads(plugin.lines[1]) == {"ask": "release", "conversation": "c-1"}
 
 
+def test_shows_waiting_tasks() -> None:
+    plugin = Plugin(lambda _: {"ok": None})
+    task = Task("p1", "Footer", "To Do", NOW, None, task_id="HEX-7")
+
+    agent_with(plugin).show_waiting([task])
+
+    question = json.loads(plugin.lines[0])
+    assert (question["ask"], question["conversation"]) == ("waiting", "")
+    since = int(NOW.timestamp() * 1000)
+    shown = [{"id": "p1", "name": "HEX-7 - Footer", "since": since}]
+    assert json.loads(question["tasks"]) == shown
+
+
 def test_asks_whether_a_project_allows_only_sandboxes() -> None:
     plugin = Plugin(lambda _: {"ok": True})
 
@@ -172,6 +185,8 @@ def answer_from(world: World, question: Question) -> object:
             return {"ok": None}
         case "sandbox_only":
             return {"ok": world.is_sandbox_only(values["project"])}
+        case "waiting":
+            return {"ok": None}
         case "has_message":
             since = datetime.fromisoformat(values["since"])
             return {"ok": world.has_message(conversation, values["text"], since)}

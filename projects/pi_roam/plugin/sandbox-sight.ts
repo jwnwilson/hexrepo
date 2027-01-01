@@ -8,6 +8,8 @@ import {
 	type PiRoamPrincipal,
 	SelectionList,
 	type SelectionRow,
+	type SessionId,
+	ShareList,
 	type ThingId,
 	ThingsList,
 	until,
@@ -19,10 +21,10 @@ import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions
 import { SshHost, type SshHostId } from "@earendil-works/pi-roam/v1/ssh";
 import { SandboxesKind } from "./contract.ts";
 import { tasksPlugin } from "./plugin.ts";
-import { SandboxStore } from "./store.ts";
+import { ConversationStore, SandboxStore } from "./store.ts";
 
 type ServerCtx = Ctx<PiRoamPrincipal>;
-export type UsedBy = { readonly id: WorkspaceId; readonly name: string };
+export type UsedBy = { readonly id: WorkspaceId; readonly name: string; readonly parent: WorkspaceId };
 export type SeenSandbox = {
 	readonly name: string;
 	readonly number: number;
@@ -62,7 +64,7 @@ export async function readSight(ctx: ServerCtx): Promise<Sight | undefined> {
 		const same = machines.filter((one) => one.name === name);
 		const usedBy = sessions.filter(({ machines: used }) => same.some(({ machine }) => used.has(machine)));
 		const all = same.map(({ machine }) => machine);
-		return { ...same[0]!, machines: all, sessions: usedBy.map(({ id, name }) => ({ id, name })) };
+		return { ...same[0]!, machines: all, sessions: usedBy.map(({ machines: _, ...one }) => one) };
 	});
 	return { ...found, sandboxes };
 }
@@ -80,7 +82,7 @@ async function ownersItem(ctx: ServerCtx): Promise<Pick<Sight, "item" | "place">
 	return undefined;
 }
 
-async function isOwner(person: PersonId, ctx: ServerCtx): Promise<boolean> {
+export async function isOwner(person: PersonId, ctx: ServerCtx): Promise<boolean> {
 	const access = await ctx.get(OwnerAccess, { callerKey: callerKeyOf({ kind: "person", person }) });
 	return until(access.owner, () => true, ctx);
 }
@@ -124,11 +126,22 @@ async function machinesIn(
 async function sessionsBelow(place: WorkspaceId, ctx: ServerCtx) {
 	const rows = await rowsOf(Sessions.name, place, ctx);
 	return Promise.all(
-		rows.map(async ({ row, name }) => {
+		rows.map(async ({ row, name, parent }) => {
 			const id = row as string as WorkspaceId;
-			return { id, name, machines: await machinesOf(id, ctx) };
+			return { id, name, parent, machines: await machinesOf(id, ctx) };
 		}),
 	);
+}
+
+/** The name of the person who started a session, or empty if it wasn't a person, and whether it is for a task. */
+export async function starterOf(session: WorkspaceId, ctx: ServerCtx): Promise<{ by: string; isTask: boolean }> {
+	const store = await ctx.get(ConversationStore, {});
+	const tasks = await store.rows.ofSession.page({ session: session as string as SessionId }, 1, ctx);
+	const { list } = await ctx.get(ShareList, { workspace: session, thing: "" as ThingId });
+	const { rows } = await until(list, () => true, ctx);
+	// Pi Roam itself gives only the starter a role in the session. Everyone else's comes from its project
+	const maker = rows.find(({ party, by, rowHere }) => party.kind === "person" && by.kind === "system" && rowHere);
+	return { by: maker?.name ?? "", isTask: tasks.items.length > 0 };
 }
 
 /**

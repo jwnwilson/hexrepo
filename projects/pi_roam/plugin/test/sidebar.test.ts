@@ -15,6 +15,7 @@ import { automations, boardIn, eventually, installed, usage, worldOn } from "./w
 const ENTRY = '[data-plugins] [data-plugin="board"] a[href*="/t/"]';
 const USAGE = '[data-plugins] [data-plugin="usage"] a[href*="/t/"]';
 const AUTOMATIONS = "[data-automations-rail]";
+const WHITEBOARDS = '[data-coding-rail] button[title="Whiteboards"]';
 /** The project that holds the session. */
 const PROJECT = '[data-coding-item-of="place"]';
 
@@ -60,7 +61,7 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 
 it("lists the plugins together above the projects, with a line between them", async () => {
 	await answerWithStandIn();
-	const plugins = [await installed(), await automations(), await usage()];
+	const plugins = [await installed(), await automations(), join(import.meta.dirname, "whiteboard"), await usage()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
 	/** The top of each one on the screen, so that a hidden one doesn't count. */
@@ -83,13 +84,14 @@ it("lists the plugins together above the projects, with a line between them", as
 			const found = [
 				await tops(ENTRY),
 				await tops(AUTOMATIONS),
+				await tops(WHITEBOARDS),
 				await tops(USAGE),
 				await tops("[data-plugins-end]"),
 				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),
-				[1, 1, 1, 1, 1],
+				[1, 1, 1, 1, 1, 1],
 			);
 			const inOrder = found.flat();
 			assert.deepEqual(

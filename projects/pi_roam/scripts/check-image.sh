@@ -77,6 +77,12 @@ check "loads the Automations plugin" \
   "pi-roam plugin list | grep -E 'superdao.automations +required'"
 check "loads the Usage plugin" \
   "pi-roam plugin list | grep -E 'rcarmo.usage +required'"
+check "loads the Whiteboard plugin" \
+  "pi-roam plugin list | grep -E 'yassimba.whiteboard +required'"
+# Its script is a file that the plugin brings, named after its contents
+check "serves Excalidraw itself" \
+  "path=\$(grep -o '/x/yassimba[^\"]*' /opt/pi-plugins/whiteboard/vendor/address.ts) &&
+    curl -fs --compressed -H 'Host: pi.example.com' http://127.0.0.1:8799\$path | grep -q 'excalidraw 0.18.1'"
 check "refuses a webhook without its secret" \
   "curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/x/superdao.automations/hook/none | grep -qx 401"
 # The same filter as on the cluster, in front of this Pi Roam

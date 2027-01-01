@@ -5,23 +5,25 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
 	arr,
+	awaitWithContext,
 	BACKGROUND_CONTEXT,
+	bool,
 	type Context,
 	int,
 	obj,
 	type Static,
 	str,
-	type WorkspaceId,
+	WorkspaceId,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { type MachineHost, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { type Claimed, Sandbox } from "./contract.ts";
+import { type Claimed, SandboxState, type WaitingTask, WaitingTasks } from "./contract.ts";
 import { claimed, cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
-import { readSight, type SeenSandbox, type Sight } from "./sandbox-sight.ts";
+import { readSight, type SeenSandbox, type Sight, starterOf, type UsedBy } from "./sandbox-sight.ts";
 import type { ServerCtx, ServerHost } from "./sessions.ts";
-import { type SandboxRow, SandboxStore } from "./store.ts";
+import { type ClaimRow, type Released, type SandboxRow, SandboxStore } from "./store.ts";
 
 /** A full path, and never through a shell, where the job's own `~/.profile` could replace it. */
 const CLEAN = "/opt/sandbox/bin/clean";
@@ -34,10 +36,30 @@ const JOB_MAX = 60;
 /** Where a sandbox's previews are: behind the login, and counted from 1. */
 const previewAddress = (number: number) => `https://sandbox-pi-${number + 1}.jwnwilson.co.uk`;
 
+const WAIT_MAX_MS = 24 * 60 * 60_000;
+const WAITS_MAX = 50;
+
+/** With its project's ID, because not every reader may see the name. */
+const ShownSession = obj({
+	id: WorkspaceId,
+	name: str(),
+	parent: WorkspaceId,
+	by: str(),
+	isTask: bool(),
+	since: int(),
+});
+export type ShownSession = Static<typeof ShownSession>;
+const ShownSandbox = obj({ name: str(), state: SandboxState, address: str(), sessions: arr(ShownSession) });
 /** The last look, with every session's name. `at` makes each one new. */
-export const Shown = obj({ at: int(), item: str(), sandboxes: arr(Sandbox) });
+export const Shown = obj({
+	at: int(),
+	item: str(),
+	sandboxes: arr(ShownSandbox),
+	waiting: arr(ShownSession),
+	tasks: WaitingTasks,
+});
 export type Shown = Static<typeof Shown>;
-export const NOTHING: Shown = { at: 0, item: "", sandboxes: [] };
+export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [] };
 
 export type KeeperOptions = {
 	readonly host: () => ServerHost;
@@ -54,6 +76,8 @@ export type KeeperOptions = {
 type Outcome = "cleaned" | "failed" | "used";
 /** A `clean` under way, or one that ended since the last look. */
 type Run = { readonly stop: AbortController; readonly outcome?: Outcome };
+/** `there`: every session in a sandbox, also those that don't have it. */
+type Seeing = Sight & { readonly there: readonly UsedBy[] };
 type Decided = { readonly sandbox: SeenSandbox; readonly row: SandboxRow; readonly next: Next };
 /** Which sandbox each machine is. */
 type Places = ReadonlyMap<MachineId, string>;
@@ -65,6 +89,7 @@ export class SandboxKeeper {
 	#last: { readonly shown: Shown; readonly keys: Keys } = { shown: NOTHING, keys: new Map() };
 	#looking: Promise<void> = Promise.resolve();
 	#places: Places = new Map();
+	#tasks: readonly WaitingTask[] = [];
 
 	constructor(options: KeeperOptions) {
 		this.#options = options;
@@ -97,9 +122,38 @@ export class SandboxKeeper {
 			const store = await ctx.get(SandboxStore, {});
 			const answer = await store.claim({ name, session }, ctx);
 			if (answer === "granted") return { granted: true };
-			const free = (await this.#free(ctx)).filter((one) => one.name !== name);
+			const isOther = (one: { readonly name: string }) => answer === "taken" || one.name !== name;
+			const free = (await this.#free(ctx)).filter(isOther);
+			if (free.length === 0) await store.wait({ session }, ctx);
 			return { granted: false, sandbox: name, reason: answer, free };
 		}, context);
+	}
+
+	/** Shows these tasks as waiting, instead of those before. */
+	showTasks(tasks: readonly WaitingTask[]): void {
+		if (isDeepStrictEqual(tasks, this.#tasks)) return;
+		this.#tasks = tasks;
+		this.#last = { ...this.#last, shown: { ...this.#last.shown, tasks: [...tasks] } };
+		this.#options.show(this.#last.shown);
+	}
+
+	/** Takes a sandbox from this session, and starts to clean it. */
+	async takeBack(name: string, session: WorkspaceId, context: Context): Promise<Released> {
+		// After any look under way, which would save what it read before
+		const released = this.#looking.then(() =>
+			this.#host.root(
+				async (ctx) => (await ctx.get(SandboxStore, {})).takeBack({ name, session }, ctx),
+				this.#within(READ_LIMIT_MS),
+			),
+		);
+		this.#looking = released.then(
+			() => {},
+			() => {},
+		);
+		const answer = await awaitWithContext(released, context);
+		// Not waited for, because it can take seconds
+		if (answer === "released") void this.look(Date.now());
+		return answer;
 	}
 
 	/** A sandbox that nobody uses, and the project with its machine. It throws if it can't tell. */
@@ -141,20 +195,20 @@ export class SandboxKeeper {
 
 	/**
 	 * What there is now. Only the session that claimed a sandbox uses it: others there wait until it is cleaned. One
-	 * that nobody claimed goes to the session that is there longest.
+	 * that nobody claimed goes to the session that is there longest, but not to one that the owner took it from.
 	 */
-	async #see(context: Context): Promise<Sight | undefined> {
+	async #see(context: Context): Promise<Seeing | undefined> {
 		const sight = await this.#host.root(async (ctx) => {
 			const found = await readSight(ctx);
 			if (found === undefined) return undefined;
 			const sandboxes = await Promise.all(
 				found.sandboxes.map(async (sandbox) => {
-					const holder = (await claimOf(sandbox.name, ctx)) ?? (await claimForOldest(sandbox, ctx));
-					const sessions = sandbox.sessions.filter(({ id }) => id === holder);
+					const claim = (await claimOf(sandbox.name, ctx)) ?? (await claimForOldest(sandbox, ctx));
+					const sessions = sandbox.sessions.filter(({ id }) => id === claim?.session);
 					return { ...sandbox, sessions };
 				}),
 			);
-			return { ...found, sandboxes };
+			return { ...found, sandboxes, there: found.sandboxes.flatMap(({ sessions }) => sessions) };
 		}, context);
 		const places = sight?.sandboxes.flatMap(({ name, machines }) => machines.map((one) => [one, name] as const));
 		this.#places = new Map(places);
@@ -168,8 +222,50 @@ export class SandboxKeeper {
 		for (const { name, sessions } of sight.sandboxes) if (sessions.length > 0) this.#runs.get(name)?.stop.abort();
 		const decided = await Promise.all(sight.sandboxes.map((sandbox) => this.#decide(sight.place, sandbox, now)));
 		const keys = new Map(sight.sandboxes.map(({ name, publicKey }) => [name, publicKey]));
-		await this.#tell({ at: now, item: sight.item, sandboxes: decided.map(shownOf) }, keys);
+		const sessions = await this.#describe(decided, sight, now);
+		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks] }, keys);
 		for (const one of decided) if (one.next.shouldClean) this.#startCleaning(sight, one);
+	}
+
+	/** Who uses the sandboxes and who waits for one, for people to read. */
+	#describe(
+		decided: readonly Decided[],
+		{ there }: Seeing,
+		now: number,
+	): Promise<Pick<Shown, "sandboxes" | "waiting">> {
+		return this.#host.root(async (ctx) => {
+			const store = await ctx.get(SandboxStore, {});
+			const describe = async (session: UsedBy, since: number): Promise<ShownSession> => ({
+				...session,
+				...(await this.#starterOf(session.id, ctx)),
+				since,
+			});
+			const sandboxes = decided.map(async ({ sandbox: { name, number, sessions }, next: { state } }) => {
+				const since = (await claimOf(name, ctx))?.since ?? 0;
+				const users = await Promise.all(sessions.map((session) => describe(session, since)));
+				return { name, state, address: previewAddress(number), sessions: users };
+			});
+			const waits = (await store.waits.all.page({}, WAITS_MAX, ctx)).items;
+			const waiting = waits.map(async ({ session: id, since }) => {
+				const session = there.find((one) => one.id === id);
+				if (session !== undefined && now - since < WAIT_MAX_MS) return [await describe(session, since)];
+				// Archived, moved elsewhere or forgotten
+				await store.endWait({ session: id }, ctx);
+				return [];
+			});
+			const oldestFirst = (await Promise.all(waiting)).flat().sort((one, other) => one.since - other.since);
+			return { sandboxes: await Promise.all(sandboxes), waiting: oldestFirst };
+		}, this.#within(READ_LIMIT_MS));
+	}
+
+	/** Nobody if it can't tell, because the sandboxes work without it. */
+	async #starterOf(session: WorkspaceId, ctx: ServerCtx): ReturnType<typeof starterOf> {
+		try {
+			return await starterOf(session, ctx);
+		} catch (error) {
+			this.#options.log(`Could not tell who started a session: ${typeOf(error)}`);
+			return { by: "", isTask: false };
+		}
 	}
 
 	async #decide(place: WorkspaceId, sandbox: SeenSandbox, now: number): Promise<Decided> {
@@ -284,16 +380,23 @@ async function hasWorked({ env }: MachineHost, command: readonly string[], ctx: 
 }
 
 /** The session that claimed this sandbox. */
-async function claimOf(name: string, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
+async function claimOf(name: string, ctx: ServerCtx): Promise<ClaimRow | undefined> {
 	const store = await ctx.get(SandboxStore, {});
-	return (await store.claims.one.page({ name }, 1, ctx)).items[0]?.session;
+	return (await store.claims.one.page({ name }, 1, ctx)).items[0];
 }
 
-async function claimForOldest({ name, sessions }: SeenSandbox, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
+async function claimForOldest({ name, sessions }: SeenSandbox, ctx: ServerCtx): Promise<ClaimRow | undefined> {
+	const store = await ctx.get(SandboxStore, {});
+	const waiting = await Promise.all(
+		sessions.map(async ({ id }) => {
+			const [taken] = (await store.releases.one.page({ name, session: id }, 1, ctx)).items;
+			return taken === undefined ? [id] : [];
+		}),
+	);
 	// By age, because IDs start with the time
-	const [oldest] = sessions.map(({ id }) => id).sort();
+	const [oldest] = waiting.flat().sort();
 	if (oldest === undefined) return undefined;
-	await (await ctx.get(SandboxStore, {})).claim({ name, session: oldest }, ctx);
+	await store.claim({ name, session: oldest }, ctx);
 	return claimOf(name, ctx);
 }
 
@@ -301,11 +404,6 @@ async function claimForOldest({ name, sessions }: SeenSandbox, ctx: ServerCtx): 
 function learned(before: Remembered, run: Run | undefined, now: number): Remembered {
 	if (run?.outcome === "used") return { isDirty: true, quietSince: null, isCleaning: false };
 	return run?.outcome === "cleaned" && !run.stop.signal.aborted ? cleaned(now) : before;
-}
-
-function shownOf({ sandbox, next: { state } }: Decided): Sandbox {
-	const { name, number, sessions } = sandbox;
-	return { name, state, address: previewAddress(number), sessions: [...sessions] };
 }
 
 /** A session's name as `clean` takes it. */

@@ -1,6 +1,6 @@
 """What the rules need from the outside. The adaptors provide it."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -31,6 +31,9 @@ class Agent(Protocol):
 
     def has_free_sandbox(self) -> bool:
         """Whether a task that needs a sandbox can start now."""
+
+    def show_waiting(self, tasks: Sequence[Task]) -> None:
+        """Shows the owner which tasks wait for a sandbox, instead of those before."""
 
     def start(
         self,

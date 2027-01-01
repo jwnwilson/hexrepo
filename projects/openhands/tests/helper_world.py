@@ -1,6 +1,6 @@
 """Notion, OpenHands and GitHub together, for tests of whole passes."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -73,6 +73,7 @@ class World:
     started: list[tuple[str, str]] = field(default_factory=list)
     projects: list[str] = field(default_factory=list)  # Of what was started
     in_sandbox: list[str] = field(default_factory=list)  # Conversations
+    shown_waiting: list[str] = field(default_factory=list)
     names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     failed_because: str = ""
@@ -192,6 +193,10 @@ class World:
     def has_free_sandbox(self) -> bool:
         self._before("has_free_sandbox")
         return self.has_room
+
+    def show_waiting(self, tasks: Sequence[Task]) -> None:
+        self._before("show_waiting")
+        self.shown_waiting = [task.page_id for task in tasks]
 
     def release(self, conversation_id: str) -> None:
         self._before("release")

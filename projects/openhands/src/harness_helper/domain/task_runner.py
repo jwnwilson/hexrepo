@@ -50,6 +50,8 @@ class TaskRunner:
     def run_pass(self) -> None:
         tasks = self.board.tasks()
         is_on = self.store.is_switched_on()
+        # First, because what starts now no longer waits
+        self._show_waiting(tasks if is_on else ())
         self._work(tasks, is_on)
         # Last, because the work matters more
         if is_on:
@@ -144,6 +146,22 @@ class TaskRunner:
         """Where its session goes, or empty if the tool has no projects."""
         default = self.tool.default_project
         return "" if default is None else chosen or default
+
+    def _show_waiting(self, tasks: Sequence[Task]) -> None:
+        """Also while another task is worked on. If nobody can tell which ones wait,
+        the owner keeps seeing those of the last pass."""
+        needs = {
+            task: task.needs_sandbox or self._is_sandbox_only(task)
+            for task in self._ready(tasks)
+        }
+        waiting = tuple(task for task, is_needed in needs.items() if is_needed)
+        has_room = self._has_free_sandbox() if waiting else True
+        if has_room is None or None in needs.values():
+            return
+        try:
+            self.agent.show_waiting(() if has_room else waiting)
+        except ServiceError as error:
+            logger.warning("Could not show which tasks wait. %s", error)
 
     def _say_no_room(self, task: Task, reason: str) -> None:
         """Once, for as long as it waits."""
@@ -324,13 +342,15 @@ class TaskRunner:
         self.store.save(started)
         self._launch(started, run)
 
-    def _next_ready(self, tasks: Sequence[Task]) -> Task | None:
-        ready = tuple(
+    def _ready(self, tasks: Sequence[Task]) -> tuple[Task, ...]:
+        return tuple(
             task
             for task in tasks
             if task.status == Status.TO_DO and is_settled(task, self.now)
         )
-        for task in ready:
+
+    def _next_ready(self, tasks: Sequence[Task]) -> Task | None:
+        for task in self._ready(tasks):
             is_sandbox_only = self._is_sandbox_only(task)
             if is_sandbox_only is None:
                 continue
