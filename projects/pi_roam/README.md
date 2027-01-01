@@ -235,7 +235,7 @@ The board works while tasks are paused.
 
 In a session, press `Cmd+K` or `Ctrl+K` and choose **Open usage pane**.
 
-- **It covers every session on this Pi Roam**, and starts counting when it is installed. Earlier use isn't added.
+- **It covers every session on this Pi Roam**, and starts counting when it is installed. Earlier use isn't added to the totals, but the list of cache misses can show some.
 - **Costs are estimates.** The [Claude Console](https://platform.claude.com/) has the real ones. Models on a ChatGPT plan may show a cost that you don't pay.
 - **Friends see these totals too**, with the names of the models, if they can sign in. They only see details of sessions that they can read.
 - It keeps 30 days, in Pi Roam's own data, and sends nothing anywhere.
