@@ -1,35 +1,176 @@
-// The Sandboxes item's page: each sandbox, what it is doing, and where to see its previews.
-import { type ThingViewProps, useMessages } from "@earendil-works/pi-roam/v1/web";
-import type { CSSProperties } from "react";
-import type { Sandbox, SandboxesKind } from "./contract.ts";
+// The Sandboxes item's page: each sandbox, who uses it, and who waits for one. The owner can free one here.
+import { Button } from "@earendil-works/elanor-react";
+import { type Context, formatTime, idOf, PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	ConfirmPopover,
+	type ThingViewProps,
+	useLinks,
+	useMessages,
+	useThings,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, useState } from "react";
+import {
+	BoardKind,
+	type Freed,
+	type Sandbox,
+	type SandboxesKind,
+	type SandboxSession,
+	type Waiting,
+	type WaitingTask,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
+import styles from "./sandbox-list.module.css";
 
-export const SANDBOXES_READ = ["sandboxes"] as const;
+export const SANDBOXES_READ = ["sandboxes", "waiting"] as const;
+const INFO = ["info"] as const;
 const WORDS = { free: "free", in_use: "inUse", cleaning: "cleaning", unreachable: "unreachable" } as const;
-const PAGE: CSSProperties = { padding: 20, overflowWrap: "anywhere" };
-const ROW: CSSProperties = { marginBlockEnd: 16 };
+const PROBLEMS = { not_allowed: "freeNotAllowed", not_held: "freeNotHeld", not_stopped: "freeNotStopped" } as const;
+
+type Free = (args: { readonly name: string; readonly session: WorkspaceId }, ctx: Context) => Promise<Freed>;
 
 export function SandboxesPage({ held }: ThingViewProps<typeof SandboxesKind, typeof SANDBOXES_READ>) {
-	return <SandboxList sandboxes={held.data.sandboxes} />;
+	const { sandboxes, waiting } = held.data;
+	const { manage } = held.can;
+	return (
+		<SandboxList free={manage && ((args, ctx) => manage.free(args, ctx))} sandboxes={sandboxes} waiting={waiting} />
+	);
 }
 
-export function SandboxList({ sandboxes }: { readonly sandboxes: readonly Sandbox[] }) {
+type SandboxListProps = {
+	readonly sandboxes: readonly Sandbox[];
+	readonly waiting: Waiting;
+	/** Only for those who may. The server checks it again. */
+	readonly free?: Free | undefined;
+};
+
+export function SandboxList({ sandboxes, waiting, free }: SandboxListProps) {
 	const { t } = useMessages(messages);
-	if (sandboxes.length === 0) return <p style={PAGE}>{t("noSandboxes")}</p>;
 	return (
-		<ul style={PAGE}>
-			{sandboxes.map(({ name, state, address, sessions }) => (
-				<li key={name} style={ROW}>
-					<strong>{name}</strong>
-					<div>{t(WORDS[state])}</div>
-					{sessions.map(({ id, name: session }) => (
-						<div key={id}>{session}</div>
-					))}
-					<a href={address} rel="noreferrer" target="_blank">
-						{t("previewOf", name)}
-					</a>
-				</li>
+		<div className={styles.page}>
+			{sandboxes.length === 0 ? <p>{t("noSandboxes")}</p> : null}
+			<ul aria-label={t("sandboxes")} className={styles.list}>
+				{sandboxes.map((sandbox) => (
+					<SandboxRow free={free} key={sandbox.name} sandbox={sandbox} />
+				))}
+			</ul>
+			<WaitingList {...waiting} />
+		</div>
+	);
+}
+
+function SandboxRow({ sandbox, free }: { readonly sandbox: Sandbox; readonly free: Free | undefined }) {
+	const { t } = useMessages(messages);
+	const [problem, setProblem] = useState<(typeof PROBLEMS)[keyof typeof PROBLEMS]>();
+	const { name, state, address, sessions } = sandbox;
+	const askToFree = async (session: WorkspaceId, ctx: Context) => {
+		setProblem(undefined);
+		const answer = await free?.({ name, session }, ctx);
+		if (answer !== undefined && "error" in answer) setProblem(PROBLEMS[answer.error]);
+	};
+	return (
+		<li className={styles.sandbox}>
+			<div className={styles.row}>
+				<strong>{name}</strong>
+				<span>{t(WORDS[state])}</span>
+				<a href={address} rel="noreferrer" target="_blank">
+					{t("previewOf", name)}
+				</a>
+			</div>
+			{sessions.map((session) => (
+				<div className={styles.row} key={session.id}>
+					<SessionLine session={session} />
+					{free === undefined ? null : (
+						<ConfirmPopover
+							act={t("freeIt")}
+							onConfirm={(ctx) => askToFree(session.id, ctx)}
+							text={t("freeText")}
+							title={t("freeTitle", name)}
+							trigger={
+								<Button aria-label={t("freeSandbox", name)} hierarchy="secondary" semantic="negative">
+									{t("freeIt")}
+								</Button>
+							}
+						/>
+					)}
+				</div>
 			))}
-		</ul>
+			{state === "in_use" && sessions.length === 0 ? (
+				// The owner sees every session, so there is none
+				<span className={styles.about}>{t(free === undefined ? "usedByHidden" : "usedByArchived")}</span>
+			) : null}
+			{/* Always there, or a screen reader may miss the first message */}
+			<output className={styles.problem}>{problem ? t(problem) : null}</output>
+		</li>
+	);
+}
+
+function SessionLine({ session }: { readonly session: SandboxSession }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const { id, name, project, by, isTask, since } = session;
+	const starter = isTask ? t("notionTask") : by && t("startedBy", by);
+	return (
+		<Line about={[project && t("inProject", project), starter]} since={since}>
+			<a href={links.href({ kind: "workspace", workspace: id })}>{name}</a>
+		</Line>
+	);
+}
+
+type LineProps = { readonly about: readonly string[]; readonly since: number; readonly children: ReactNode };
+
+function Line({ about, since, children }: LineProps) {
+	const { t } = useMessages(messages);
+	const words = [...about, since > 0 ? t("since", timeText(since)) : ""].filter(Boolean);
+	return (
+		<span>
+			{children} <span className={styles.about}>{words.join(" · ")}</span>
+		</span>
+	);
+}
+
+function timeText(at: number): string {
+	const isToday = new Date(at).toDateString() === new Date().toDateString();
+	const time = { hour: "2-digit", minute: "2-digit" } as const;
+	return formatTime(at, isToday ? time : { ...time, day: "numeric", month: "short" });
+}
+
+function WaitingList({ tasks, sessions, others }: Waiting) {
+	const { t } = useMessages(messages);
+	if (tasks.length + sessions.length + others === 0) return null;
+	return (
+		<section>
+			<h2 className={styles.heading}>{t("waitingForOne")}</h2>
+			<ul aria-label={t("waitingForOne")} className={styles.list}>
+				{tasks.map((task) => (
+					<li key={task.id}>
+						<TaskLine task={task} />
+					</li>
+				))}
+				{sessions.map((session) => (
+					<li key={session.id}>
+						<SessionLine session={session} />
+					</li>
+				))}
+				{others > 0 ? <li className={styles.about}>{t("othersWait", others)}</li> : null}
+			</ul>
+		</section>
+	);
+}
+
+/** Links to the task on the board, which is at the top. */
+function TaskLine({ task: { id, name, since } }: { readonly task: WaitingTask }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
+	const boards = useThings(PI_WORKSPACE, { kind: BoardKind });
+	const workspace = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
+	const thing = boards.kind === "ready" && boards.rows[0] ? idOf(BoardKind, boards.rows[0]) : undefined;
+	const href =
+		workspace && thing ? links.href({ kind: "thing", workspace, thing }, { kind: "piece", piece: [id] }) : undefined;
+	return (
+		<Line about={[t("notionTask")]} since={since}>
+			{href === undefined ? name : <a href={href}>{name}</a>}
+		</Line>
 	);
 }

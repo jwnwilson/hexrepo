@@ -18,7 +18,8 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { type Forked, SessionHistory } from "./contract.ts";
 import type { Pair } from "./history.ts";
-import { agentOf, archive, isOffered, modelIn, NAME_MAX, type ServerCtx } from "./sessions.ts";
+import { agentOf } from "./session-runs.ts";
+import { archive, isOffered, modelIn, NAME_MAX, type ServerCtx } from "./sessions.ts";
 
 export type { Forked } from "./contract.ts";
 export type Copy = (from: SessionId, to: SessionId, upTo: EntryId, ctx: ServerCtx) => Promise<void>;

@@ -3,6 +3,8 @@
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import {
+	awaitWithContext,
+	BACKGROUND_CONTEXT,
 	type Caller,
 	type Context,
 	constant,
@@ -13,7 +15,9 @@ import {
 	obj,
 	type PiRoamPrincipal,
 	type Reference,
+	reportError,
 	type Self,
+	type SessionId,
 	str,
 	TARGET_NAMES_CHUNK,
 	TargetNames,
@@ -27,15 +31,26 @@ import {
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
-import { Claimed, type Sandbox, SandboxesKind } from "./contract.ts";
+import {
+	Claimed,
+	type Freed,
+	type Sandbox,
+	SandboxesKind,
+	type SandboxSession,
+	type Waiting,
+	WaitingTasks,
+} from "./contract.ts";
 import { tasksPlugin } from "./plugin.ts";
-import { NOTHING, SandboxKeeper, type Shown } from "./sandbox-keeper.ts";
-import { Items, Sessions } from "./sandbox-sight.ts";
-import type { ServerHost } from "./sessions.ts";
-import { SandboxStore } from "./store.ts";
+import { NOTHING, SandboxKeeper, type Shown, type ShownSession } from "./sandbox-keeper.ts";
+import { Items, isOwner, Sessions } from "./sandbox-sight.ts";
+import { stopSession } from "./session-runs.ts";
+import type { ServerCtx, ServerHost } from "./sessions.ts";
+import { Released, SandboxStore } from "./store.ts";
 
 const STATUS_FILE = ".local/state/sandboxes/status.json";
 const NAMES_LIMIT_MS = 20_000;
+const FREE_LIMIT_MS = 60_000;
+const NOBODY: Waiting = { tasks: [], sessions: [], others: 0 };
 
 /** With every session's name: `SandboxesKind` takes out what its reader may not see. */
 const LastLook = tasksPlugin.registry<Shown, Shown>("sandboxes-last-look", { version: 1 });
@@ -48,6 +63,10 @@ export const Sandboxes = tasksPlugin.local("sandboxes-keeper", {
 		look: method(obj({ now: int() })),
 		/** Asked before an agent of this session uses a machine. It gives a free sandbox to the first that asks. */
 		claim: method(obj({ machine: MachineId, session: WorkspaceId }), Claimed),
+		/** Shows these tasks as waiting for a sandbox, until the next time. */
+		showTasks: method(obj({ tasks: WaitingTasks })),
+		/** Takes a sandbox from this session and starts to clean it, if the session has it. */
+		takeBack: method(obj({ name: str(), session: WorkspaceId }), Released),
 		/** A sandbox that nobody uses, and the project with its machine. For a task, which then claims it. */
 		free: method(obj({}), union([obj({ place: WorkspaceId, machine: MachineId }), nul()])),
 		/** Answers with the sandbox's home folder. */
@@ -82,20 +101,53 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 				return null;
 			},
 			claim: ({ machine, session }, ctx) => keeper.claim(machine, session, ctx),
+			showTasks: async ({ tasks }) => {
+				keeper.showTasks(tasks);
+				return null;
+			},
+			takeBack: ({ name, session }, ctx) => keeper.takeBack(name, session, ctx),
 			free: async (_none, ctx) => (await keeper.free(ctx)) ?? null,
 			makeFolder: ({ machine, folder }, ctx) => keeper.makeFolder(machine, folder, ctx),
 		};
 	});
 	thingServer(host, SandboxesKind, {
-		implement: ({ thing, caller, self }) => ({
-			sandboxes: () => sandboxesFor(thing, caller, self),
-			claim: async ({ machine }, ctx) => {
-				// Never happens: only agents get it
-				if (caller.kind !== "agent") throw new Error("Only an agent may claim a sandbox");
-				const session = caller.session as string as WorkspaceId;
-				return (await ctx.get(Sandboxes, {})).claim({ machine, session }, ctx);
+		implement: ({ thing, caller, self }) => {
+			const runtime = self.registry(ServerRuntime);
+			return {
+				sandboxes: () => readLook<Sandbox[]>([], sandboxesFor, { thing, caller, self }),
+				waiting: () => readLook(NOBODY, waitingFor, { thing, caller, self }),
+				free: async ({ name, session }, ctx) => {
+					const { host } = runtime.value;
+					// An administrator here isn't always the owner
+					const isAllowed =
+						caller.kind === "person" && (await host.root((server) => isOwner(caller.person, server), ctx));
+					if (!isAllowed) return { error: "not_allowed" };
+					// Goes on if the page is closed, so that a stopped session doesn't keep the sandbox
+					const limited = withAbortSignal(AbortSignal.timeout(FREE_LIMIT_MS), BACKGROUND_CONTEXT);
+					return awaitWithContext(
+						host.root((server) => freeSandbox(name, session, server), limited),
+						ctx,
+					);
+				},
+				claim: async ({ machine }, ctx) => {
+					// Never happens: only agents get it
+					if (caller.kind !== "agent") throw new Error("Only an agent may claim a sandbox");
+					const session = caller.session as string as WorkspaceId;
+					return (await ctx.get(Sandboxes, {})).claim({ machine, session }, ctx);
+				},
+			};
+		},
+		accepts: {
+			2: {
+				state: {
+					sandboxes: (sandboxes) =>
+						sandboxes.map(({ sessions, ...sandbox }) => ({
+							...sandbox,
+							sessions: sessions.map(({ id, name }) => ({ id, name })),
+						})),
+				},
 			},
-		}),
+		},
 		made: async ({ thing, by }, ctx) => {
 			if (by.kind === "person") await (await ctx.get(SandboxStore, {})).madeBy({ thing, person: by.person }, ctx);
 		},
@@ -118,21 +170,64 @@ export async function keepLooking(
 	}
 }
 
-/** What this person may read: any session's use, but only the names that Pi Roam shows them itself. */
-function sandboxesFor(thing: ThingId, caller: Caller, self: Self<PiRoamPrincipal>): Watchable<Sandbox[]> {
-	if (caller.kind !== "person") return constant([]);
+type Reader = { readonly names: ReadonlyMap<string, string>; readonly isOwner: boolean };
+
+/** What this caller may read of the last look, and `nothing` for an agent or another item. */
+function readLook<T extends Sandbox[] | Waiting>(
+	nothing: T,
+	read: (shown: Shown, reader: Reader) => T,
+	{ thing, caller, self }: { thing: ThingId; caller: Caller; self: Self<PiRoamPrincipal> },
+): Watchable<T> {
+	if (caller.kind !== "person") return constant(nothing);
 	const runtime = self.registry(ServerRuntime);
-	const principal: PiRoamPrincipal = { kind: "person", person: caller.person, name: "" };
-	return self.follow(self.registry(LastLook), async ({ item, sandboxes }, _observer, context) => {
-		if (item !== thing) return { value: [], detach: () => {} };
-		const ids = sandboxes.flatMap(({ sessions }) => sessions.map(({ id }) => id));
-		const names = await namesFor(ids, principal, runtime.value.host, context);
-		const value = sandboxes.map((sandbox) => ({
-			...sandbox,
-			sessions: sandbox.sessions.flatMap(({ id }) => (names.has(id) ? [{ id, name: names.get(id)! }] : [])),
-		}));
-		return { value, detach: () => {} };
+	const { person } = caller;
+	return self.follow(self.registry(LastLook), async (shown, _observer, context) => {
+		if (shown.item !== thing) return { value: nothing, detach: () => {} };
+		const sessions = [...shown.sandboxes.flatMap(({ sessions }) => sessions), ...shown.waiting];
+		const ids = sessions.flatMap(({ id, parent }) => [id, parent]);
+		const { host } = runtime.value;
+		const [names, owns] = await Promise.all([
+			namesFor(ids, { kind: "person", person, name: "" }, host, context),
+			host.root((ctx) => isOwner(person, ctx), withAbortSignal(AbortSignal.timeout(NAMES_LIMIT_MS), context)),
+		]);
+		return { value: read(shown, { names, isOwner: owns }), detach: () => {} };
 	});
+}
+
+/** Any session's use, but only the names that Pi Roam shows this person itself. */
+function sandboxesFor({ sandboxes }: Shown, reader: Reader): Sandbox[] {
+	return sandboxes.map((sandbox) => ({ ...sandbox, sessions: visible(sandbox.sessions, reader) }));
+}
+
+/** The same for those that wait. Tasks are only for the owner, as on the board. */
+function waitingFor({ waiting, tasks }: Shown, reader: Reader): Waiting {
+	const sessions = visible(waiting, reader);
+	const shownTasks = reader.isOwner ? tasks : [];
+	const others = waiting.length - sessions.length + tasks.length - shownTasks.length;
+	return { tasks: shownTasks, sessions, others };
+}
+
+function visible(sessions: readonly ShownSession[], { names }: Reader): SandboxSession[] {
+	return sessions.flatMap(({ id, parent, by, isTask, since }) => {
+		const name = names.get(id);
+		return name === undefined ? [] : [{ id, name, project: names.get(parent) ?? "", by, isTask, since }];
+	});
+}
+
+/** Stops a session's agents, then takes its sandbox. In this order, so that nothing of theirs runs while it is cleaned. */
+async function freeSandbox(name: string, session: WorkspaceId, ctx: ServerCtx): Promise<Freed> {
+	const store = await ctx.get(SandboxStore, {});
+	const [claim] = (await store.claims.one.page({ name }, 1, ctx)).items;
+	// First, so that an old page never stops a session that has no sandbox
+	if (claim?.session !== session) return { error: "not_held" };
+	try {
+		await stopSession(session as string as SessionId, ctx);
+	} catch (error) {
+		reportError("Sandboxes: could not stop a session", error, ctx);
+		return { error: "not_stopped" };
+	}
+	const answer = await (await ctx.get(Sandboxes, {})).takeBack({ name, session }, ctx);
+	return answer === "released" ? { ok: true } : { error: "not_held" };
 }
 
 /** The names of those sessions that this person can see, asked as that person. */

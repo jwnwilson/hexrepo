@@ -15,7 +15,8 @@ import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, type PagePerson, person, refused } from "@earendil-works/pi-roam/v1/testing";
 import { SessionForks, SessionHistory } from "../contract.ts";
 import { type Copy, type Forked, forkSession } from "../forks.ts";
-import { agentOf, sessionFor } from "../sessions.ts";
+import { agentOf } from "../session-runs.ts";
+import { sessionFor } from "../sessions.ts";
 import { startWorld, type World } from "./world.ts";
 
 let world: World;
