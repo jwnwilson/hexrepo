@@ -46,6 +46,7 @@ class Task:
     conversation: str | None = None  # The same
     project: str = ""
     needs_sandbox: bool = False
+    is_archived: bool = False
 
     @property
     def name(self) -> str:
@@ -76,6 +77,7 @@ class Run:
     message: str = ""
     is_reply: bool = False
     project: str = ""  # As in Notion
+    needs_sandbox: bool = False
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import { type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { type MachineHost, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { type Claimed, Sandbox } from "./contract.ts";
 import { claimed, cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
 import { readSight, type SeenSandbox, type Sight } from "./sandbox-sight.ts";
@@ -97,13 +97,38 @@ export class SandboxKeeper {
 			const store = await ctx.get(SandboxStore, {});
 			const answer = await store.claim({ name, session }, ctx);
 			if (answer === "granted") return { granted: true };
-			const free = await Promise.all(
-				this.#last.shown.sandboxes
-					.filter((one) => one.state === "free" && one.name !== name)
-					.map(async (one) => ((await claimOf(one.name, ctx)) === undefined ? this.#named(one.name) : [])),
-			);
-			return { granted: false, sandbox: name, reason: answer, free: free.flat() };
+			const free = (await this.#free(ctx)).filter((one) => one.name !== name);
+			return { granted: false, sandbox: name, reason: answer, free };
 		}, context);
+	}
+
+	/** A sandbox that nobody uses, and the project with its machine. It throws if it can't tell. */
+	async free(context: Context): Promise<{ readonly place: WorkspaceId; readonly machine: MachineId } | undefined> {
+		// First, because a session that came since the last look has it now
+		const sight = await this.#see(this.#within(READ_LIMIT_MS));
+		const [one] = await this.#host.root((ctx) => this.#free(ctx), context);
+		return sight === undefined || one === undefined ? undefined : { place: sight.place, machine: one.machine };
+	}
+
+	/** Answers with the machine's home folder. */
+	makeFolder(machine: MachineId, folder: string, context: Context): Promise<string> {
+		return this.#host.root(async (ctx) => {
+			const place = (await readSight(ctx))?.place;
+			const reached = place && (await this.#reach(place, machine, ctx));
+			if (!reached || !(await hasWorked(reached, ["/bin/mkdir", "-p", folder], ctx))) {
+				throw new Error("The folder could not be made");
+			}
+			return reached.home;
+		}, context);
+	}
+
+	/** Those that were free at the last look, and that nobody claimed since. */
+	async #free(ctx: ServerCtx) {
+		const free = this.#last.shown.sandboxes.filter(({ state }) => state === "free");
+		const found = await Promise.all(
+			free.map(async ({ name }) => ((await claimOf(name, ctx)) === undefined ? this.#named(name) : [])),
+		);
+		return found.flat();
 	}
 
 	/** One machine for this sandbox. */
@@ -220,11 +245,13 @@ export class SandboxKeeper {
 	/** Whether this command worked there. It throws if the machine can't be reached. */
 	#run(place: WorkspaceId, { machine }: SeenSandbox, command: readonly string[], context: Context): Promise<boolean> {
 		return this.#host.root(async (ctx) => {
-			const things = await ctx.get(Things, {});
-			const reached = await reachMachine(things, this.#options.machines(), place, machine, ctx);
-			const result = await reached?.env.exec(command, undefined, ctx);
-			return result?.ok === true && result.value.exitCode === 0;
+			const reached = await this.#reach(place, machine, ctx);
+			return reached !== undefined && hasWorked(reached, command, ctx);
 		}, context);
+	}
+
+	async #reach(place: WorkspaceId, machine: MachineId, ctx: ServerCtx): Promise<MachineHost | undefined> {
+		return reachMachine(await ctx.get(Things, {}), this.#options.machines(), place, machine, ctx);
 	}
 
 	async #tell(shown: Shown, keys: Keys): Promise<void> {
@@ -249,6 +276,11 @@ export class SandboxKeeper {
 		const signals = [this.#options.signal, AbortSignal.timeout(ms), ...others];
 		return withAbortSignal(AbortSignal.any(signals), BACKGROUND_CONTEXT);
 	}
+}
+
+async function hasWorked({ env }: MachineHost, command: readonly string[], ctx: ServerCtx): Promise<boolean> {
+	const result = await env.exec(command, undefined, ctx);
+	return result.ok && result.value.exitCode === 0;
 }
 
 /** The session that claimed this sandbox. */
