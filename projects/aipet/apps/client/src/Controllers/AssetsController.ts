@@ -387,7 +387,7 @@ export class AssetsController {
             ground.receiveShadows = true;
 
             const grassMat = new StandardMaterial("grass", this._game.scene);
-            grassMat.diffuseColor = new Color3(0.35, 0.6, 0.25);
+            grassMat.diffuseColor = new Color3(1, 0, 0);
             grassMat.specularColor = new Color3(0, 0, 0);
             ground.material = grassMat;
 
