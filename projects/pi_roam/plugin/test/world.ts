@@ -45,6 +45,16 @@ export async function automations(): Promise<string> {
 	return target;
 }
 
+/** The dictation plugin as the image has it: with its icons beside it, and without its tools for agents. */
+export async function dictation(): Promise<string> {
+	const target = join(await newFolder(), "whisper-dictation");
+	const plugin = join(SOURCE, "node_modules/@andornaut/pi-roam-whisper-dictation");
+	const icons = "node_modules/@earendil-works/elanor-icons-react";
+	await cp(plugin, target, { recursive: true, filter: (path) => path !== join(plugin, "worker.ts") });
+	await cp(join(SOURCE, icons), join(target, icons), { recursive: true });
+	return target;
+}
+
 export const piOf = async (ctx: Ctx<PiRoamPrincipal>) => (await ctx.get(Things, {})).pi({}, ctx);
 
 /** The only board there is. */

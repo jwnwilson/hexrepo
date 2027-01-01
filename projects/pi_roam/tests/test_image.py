@@ -39,6 +39,18 @@ def test_tests_the_automations_plugin_that_the_image_has() -> None:
     assert f"pi-roam-automation.git#{tested} " in DOCKERFILE
 
 
+def test_tests_the_dictation_plugin_that_the_image_has() -> None:
+    package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
+    name = "@andornaut/pi-roam-whisper-dictation"
+    tested = package["devDependencies"][name].rsplit("/", 1)[-1]
+
+    assert f"pi-roam-whisper-dictation.git#{tested} " in DOCKERFILE
+
+
+def test_agents_get_no_tool_to_redirect_the_microphone() -> None:
+    assert "rm /opt/pi-plugins/whisper-dictation/worker.ts" in DOCKERFILE
+
+
 def test_installs_the_official_package() -> None:
     # The package called plain "pi-roam" is somebody else's
     assert re.search(

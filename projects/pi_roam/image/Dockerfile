@@ -52,6 +52,15 @@ COPY --chmod=644 openhands/apps/task-board/extension.js \
 # before you raise the commit. Root's too, like the plugin above.
 ADD https://github.com/badlogic/pi-roam-automation.git#c67028500948c8c5cafb14057df8142e53a0e43c \
   /opt/pi-plugins/automation
+# The dictation button, by somebody else too. It sends what you say to our Whisper.
+# Without the tools that let an agent send it elsewhere, and with the icons that it
+# needs, which are Pi Roam's own.
+ADD https://github.com/andornaut/pi-roam-whisper-dictation.git#3afe2f06e1ca10863636ba2aa6c3daa4aa623283 \
+  /opt/pi-plugins/whisper-dictation
+RUN rm /opt/pi-plugins/whisper-dictation/worker.ts \
+  && mkdir -p /opt/pi-plugins/whisper-dictation/node_modules/@earendil-works \
+  && cp -r "$(npm root -g)/@earendil-works/pi-roam/node_modules/@earendil-works/elanor-icons-react" \
+    /opt/pi-plugins/whisper-dictation/node_modules/@earendil-works/
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.
