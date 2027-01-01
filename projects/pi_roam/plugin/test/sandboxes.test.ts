@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, it, mock } from "node:test";
+import { after, afterEach, before, beforeEach, it, mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	admin,
@@ -45,12 +45,13 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { type Sandbox, SandboxesKind, SandboxesKindV2 } from "../contract.ts";
+import { type PoolSettings, type Sandbox, SandboxesKind, SandboxesKindV2, SandboxesKindV3 } from "../contract.ts";
 import { QUIET_MS } from "../occupancy.ts";
 import { Sandboxes } from "../sandboxes.ts";
 import { sessionFor } from "../sessions.ts";
 import { ConversationStore, SandboxStore } from "../store.ts";
 import { RUN, type RunCommand } from "./machines/server.ts";
+import { StandInManager } from "./stand-in-manager.ts";
 import { chooseModel, eventually, installed, piOf, type World, worldOn } from "./world.ts";
 
 const MACHINES = fileURLToPath(new URL("machines", import.meta.url));
@@ -59,7 +60,9 @@ const SECOND = 1000;
 const LOOK = 30 * SECOND;
 const T0 = Date.now();
 const BY = { kind: "manual" } as const;
+const SETTINGS: PoolSettings = { number: 2, memoryGb: 4, cpus: 4 };
 
+const manager = new StandInManager();
 let world: World;
 /** Where the sandboxes are. */
 let top: WorkspaceId;
@@ -99,7 +102,10 @@ const status = async () =>
 	JSON.parse(await readFile(statusFile(), "utf8")).sandboxes as { name: string; state: string; publicKey: string }[];
 const states = async () => Object.fromEntries((await status()).map(({ name, state }) => [name, state]));
 
+before(() => manager.start());
+after(() => manager.stop());
 beforeEach(async () => {
+	Object.assign(manager, { settings: SETTINGS, memory: new Map(), changes: [], isDown: false });
 	cleans = [];
 	lost = new Set();
 	check = 0;
@@ -200,6 +206,36 @@ const waitingFor = (principal: PiRoamPrincipal, workspace: WorkspaceId) =>
 		{ principal },
 	);
 
+/** Uses the owner's buttons, as this person. */
+const manage = <T>(
+	principal: PiRoamPrincipal,
+	act: (held: NonNullable<Awaited<ReturnType<typeof managed>>>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+) =>
+	world.server.host.root(
+		async (ctx) => {
+			const held = await managed(ctx);
+			assert.ok(held);
+			return act(held, ctx);
+		},
+		context,
+		{ principal },
+	);
+const managed = async (ctx: Ctx<PiRoamPrincipal>) =>
+	withTicks(await ctx.get(SandboxesKind.contract, { workspace: top, thing: item as never }), "manage");
+const configure = (change: Partial<PoolSettings>, principal: PiRoamPrincipal = boss) =>
+	manage(principal, (held, ctx) => held.configure({ ...SETTINGS, ...change }, ctx));
+const restart = (name: string, principal: PiRoamPrincipal = boss) =>
+	manage(principal, (held, ctx) => held.restart({ name }, ctx));
+const poolFor = (principal: PiRoamPrincipal, workspace = top) =>
+	world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKind.contract, { workspace, thing: item as never });
+			return until(withTicks(held, "read")!.pool, () => true, ctx);
+		},
+		context,
+		{ principal },
+	);
+
 /** Presses Free it, as this person. */
 const free = (principal: PiRoamPrincipal, name: string, used: WorkspaceId, workspace = top) =>
 	world.server.host.root(
@@ -239,6 +275,7 @@ async function looksUntil(at: number, expected: Record<string, string>): Promise
 }
 
 it("finds the sandboxes by their address", async () => {
+	manager.settings = { ...SETTINGS, number: 13 };
 	for (const host of ["sandbox-0.sandbox", "sandbox-12.sandbox"]) await machine(host);
 	for (const host of [
 		"sandbox-01.sandbox",
@@ -259,6 +296,7 @@ it("finds the sandboxes by their address", async () => {
 });
 
 it("counts every agent of a session", async () => {
+	manager.settings = { ...SETTINGS, number: 4 };
 	const [own, second, helper] = [
 		await machine("sandbox-0.sandbox"),
 		await machine("sandbox-1.sandbox"),
@@ -695,6 +733,16 @@ it("still answers a page from before this version", async () => {
 	);
 
 	assert.deepEqual(sandboxes[0]?.sessions, [{ id, name: "First" }]);
+
+	const since = await world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKindV3.contract, { workspace: top, thing: item as never });
+			return (await until(withTicks(held, "read")!.sandboxes, () => true, ctx))[0]?.sessions[0]?.since;
+		},
+		context,
+		{ principal: boss },
+	);
+	assert.ok(since);
 });
 
 it("lets only the owner free a sandbox", async () => {
@@ -711,6 +759,9 @@ it("lets only the owner free a sandbox", async () => {
 	const party = { kind: "person", person: friend.person } as const;
 	await things.setRole({ workspace: top, party, role: admin, source: BY, by: BY } as never, context);
 	assert.deepEqual(await free(friend, "sandbox-0", holder), { error: "not_allowed" });
+	assert.deepEqual(await restart("sandbox-0", friend), { error: "not_allowed" });
+	assert.deepEqual(await configure({ number: 1 }, friend), { error: "not_allowed" });
+	assert.deepEqual(manager.changes, []);
 
 	// Or nothing would be looked at: see "a friend can add machines"
 	await things.unsetRole({ workspace: top, party }, context);
@@ -999,3 +1050,83 @@ async function toolResults(workspace: WorkspaceId): Promise<readonly string[]> {
 		{ principal: boss },
 	);
 }
+
+it("restarts a free sandbox for a new size at once, and one in use when it is free", async () => {
+	const [used] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	const holder = await session(used);
+	await look(0);
+
+	assert.deepEqual(await configure({ memoryGb: 6 }), { ok: true });
+	const change = `PUT /settings ${JSON.stringify({ ...SETTINGS, memoryGb: 6 })}`;
+	await eventually(async () => assert.deepEqual(manager.changes, [change, "POST /sandboxes/sandbox-1/restart"]));
+	// Nobody gets it until it has restarted
+	await eventually(async () => assert.deepEqual(await states(), { "sandbox-0": "in_use", "sandbox-1": "cleaning" }));
+	const now = await looksUntil(LOOK, { "sandbox-0": "in_use", "sandbox-1": "free" });
+	assert.deepEqual(
+		(await poolFor(boss))?.sandboxes.map(({ memoryGb }) => memoryGb),
+		[4, 6],
+	);
+
+	await archive(holder);
+	await looksUntil(now + QUIET_MS, { "sandbox-0": "free", "sandbox-1": "free" });
+	await eventually(async () => assert.equal(manager.changes.at(-1), "POST /sandboxes/sandbox-0/restart"));
+	assert.equal(manager.changes.length, 3);
+});
+
+it("keeps a session's sandbox for it while the owner restarts that", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const [holder, other] = [await session(on), await session(on)];
+	await claim(on, holder);
+
+	assert.deepEqual(await restart("sandbox-0"), { ok: true });
+
+	assert.deepEqual(manager.changes, ["POST /sandboxes/sandbox-0/restart"]);
+	assert.deepEqual(await claim(on, holder), { granted: true });
+	assert.equal((await claim(on, other)).granted, false);
+	assert.deepEqual(cleans, []);
+});
+
+it("never switches off a sandbox that is in use", async () => {
+	const [first, second] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	// It never asked, and came after the last look
+	const holder = await session(second);
+
+	assert.deepEqual(await configure({ number: 1 }), { error: "in_use" });
+	assert.deepEqual(manager.changes, []);
+	assert.deepEqual(await claim(second, holder), { granted: true });
+	assert.deepEqual(await claim(first, await session(first)), { granted: true });
+});
+
+it("gives nobody a sandbox that is switched off, until it is back", async () => {
+	const on = await machine("sandbox-1.sandbox");
+	await look(0);
+
+	assert.deepEqual(await configure({ number: 1 }), { ok: true });
+
+	const asking = await session(on);
+	assert.equal((await claim(on, asking)).granted, false);
+	// It still answers for a moment, and that doesn't count
+	await look(LOOK);
+	await look(2 * LOOK);
+	assert.equal((await claim(on, asking)).granted, false);
+
+	assert.deepEqual(await configure({ number: 2 }), { ok: true });
+	await eventually(async () => {
+		await look(3 * LOOK);
+		assert.deepEqual(await claim(on, asking), { granted: true });
+	});
+});
+
+it("says so when the sandbox manager doesn't answer, and still shows the sandboxes", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	manager.isDown = true;
+	await look(0);
+
+	assert.equal(await poolFor(boss), null);
+	assert.deepEqual(await states(), { "sandbox-0": "free" });
+	assert.deepEqual(await restart("sandbox-0"), { error: "unavailable" });
+	assert.deepEqual(await configure({ memoryGb: 6 }), { error: "unavailable" });
+	// It was only kept for the restart
+	await looksUntil(LOOK, { "sandbox-0": "free" });
+	assert.deepEqual(await claim(on, await session(on)), { granted: true });
+});

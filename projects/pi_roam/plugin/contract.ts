@@ -8,6 +8,7 @@ import {
 	lit,
 	method,
 	nul,
+	num,
 	obj,
 	oneOf,
 	Server,
@@ -161,7 +162,7 @@ const Freed = union([obj({ ok: lit(true) }), obj({ error: oneOf("not_allowed", "
 export type Freed = Static<typeof Freed>;
 
 /** Lets the owner take a sandbox from a session, and shows who waits for one. */
-export const SandboxesKind = SandboxesKindV2.evolve(
+export const SandboxesKindV3 = SandboxesKindV2.evolve(
 	(edit) =>
 		edit
 			.state("sandboxes", arr(Sandbox))
@@ -171,5 +172,47 @@ export const SandboxesKind = SandboxesKindV2.evolve(
 			.addMethod("free", obj({ name: str(), session: WorkspaceId }), Freed)
 			.addTick("manage", { label: messages.message("manageSandboxes"), gives: ["free"] }),
 	{ for: { manage: "people" }, atLeast: { manage: admin } },
+);
+
+const MEASURED = union([int(), nul()]);
+const SETTINGS = { number: int(), memoryGb: int(), cpus: int() };
+/** How many sandboxes there are, and what each may use. Who sets them checks the limits. */
+export const PoolSettings = obj(SETTINGS);
+export type PoolSettings = Static<typeof PoolSettings>;
+/** What the sandbox manager says. */
+export const Pool = obj({
+	settings: PoolSettings,
+	nodeMemoryGb: num(),
+	/** What everything else there uses. */
+	otherMemoryGb: num(),
+	sandboxes: arr(
+		obj({
+			name: str(),
+			isReady: bool(),
+			/** Or it gets the new size when it restarts. */
+			isUpToDate: bool(),
+			/** Its own limit now. */
+			memoryGb: MEASURED,
+			memoryUsedMb: MEASURED,
+			/** Its containers, which have a limit of their own. */
+			dockerMemoryUsedMb: MEASURED,
+		}),
+	),
+});
+export type Pool = Static<typeof Pool>;
+export type PoolSandbox = Pool["sandboxes"][number];
+
+export const Managed = union([obj({ ok: lit(true) }), obj({ error: oneOf("not_allowed", "in_use", "unavailable") })]);
+export type Managed = Static<typeof Managed>;
+
+/** Shows what the sandboxes use, and lets the owner restart and resize them. */
+export const SandboxesKind = SandboxesKindV3.evolve((edit) =>
+	edit
+		/** Nothing while the sandbox manager doesn't answer. */
+		.addState("pool", union([Pool, nul()]))
+		.changeTick("read", { gives: ["sandboxes", "waiting", "pool"] })
+		.addMethod("restart", obj({ name: str() }), Managed)
+		.addMethod("configure", PoolSettings, Managed)
+		.changeTick("manage", { gives: ["free", "restart", "configure"] }),
 );
 export const SandboxesView = tasksPlugin.view("sandboxes");

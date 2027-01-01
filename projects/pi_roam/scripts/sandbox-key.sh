@@ -8,11 +8,8 @@ NAMESPACE=pi-roam
 PUBLIC_KEY='^(ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43})( [A-Za-z0-9@._-]+)?$'
 
 cd "$(dirname "$0")/.."
-number=$(< infra/app/sandbox-count)
-if [[ ! "$number" =~ ^[1-5]$ ]]; then
-  echo "The number of sandboxes must be 1 to 5." >&2
-  exit 1
-fi
+settings=$(./scripts/sandbox-settings.sh)
+number=${settings%% *}
 
 entries=()
 missing=""

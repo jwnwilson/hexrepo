@@ -5,6 +5,7 @@
 //   Sandboxes item.
 import {
 	and,
+	arr,
 	bool,
 	EpochMs,
 	epochNow,
@@ -27,7 +28,7 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { TAKEN } from "./occupancy.ts";
+import { held, TAKEN } from "./occupancy.ts";
 import { tasksPlugin } from "./plugin.ts";
 
 const COLUMNS = {
@@ -111,6 +112,11 @@ export const SandboxStore = tasksPlugin.local("sandbox-store", {
 		wait: method(obj({ session: WorkspaceId })),
 		endWait: method(obj({ session: WorkspaceId })),
 		waits: queries(obj(WAIT_COLUMNS), { all: obj({}) }),
+		/**
+		 * Keeps these sandboxes from everybody until they restarted, and answers whether it did. All or none: not if one
+		 * has a session or its files, or is being cleaned.
+		 */
+		hold: method(obj({ names: arr(str()), now: int() }), bool()),
 		makers: queries(MakerRow, { one: obj({ thing: ThingId }) }),
 		/** Remembers who made an item. Pi Roam doesn't tell afterwards. */
 		madeBy: method(MakerRow),
@@ -205,6 +211,21 @@ function serveSandboxStore(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 			waits: self.queries(waits, { map: (row) => row }, { all: (_none: Record<never, never>) => query(WaitRows) }),
+			hold: ({ names, now }, ctx) =>
+				self.tx(async (tx) => {
+					const found = await Promise.all(
+						names.map(async (name) => ({
+							name,
+							row: await tx.get(sandboxes, { name }),
+							claim: await tx.get(claims, { name }),
+						})),
+					);
+					if (found.some(({ row, claim }) => claim !== undefined || row?.isDirty || row?.isCleaning)) return false;
+					for (const { name, row } of found) {
+						tx.put(sandboxes, { name, job: row?.job ?? "", ...held(now), quietSince: now });
+					}
+					return true;
+				}, ctx),
 			makers: self.queries(
 				makers,
 				{ map: (row) => row },

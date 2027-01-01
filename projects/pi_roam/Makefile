@@ -20,6 +20,7 @@ plugin-tools:
 test: plugin-tools
 	uv run --frozen pytest
 	cd sandbox && uv run --frozen pytest
+	cd manager && uv run --frozen pytest
 	cd plugin && npm test
 	$(TF) init -backend=false -input=false > /dev/null
 	$(TF) test
@@ -33,6 +34,9 @@ lint: plugin-tools
 	cd sandbox && uv run --frozen ruff format --check . bin/open-pr
 	cd sandbox && uv run --frozen mypy src tests
 	cd sandbox && uv run --frozen mypy bin/open-pr
+	cd manager && uv run --frozen ruff check .
+	cd manager && uv run --frozen ruff format --check .
+	cd manager && uv run --frozen mypy src tests
 	shellcheck scripts/*.sh image/notion-tasks image/sandbox/start image/sandbox/profile.sh
 	cd plugin && npm run check
 

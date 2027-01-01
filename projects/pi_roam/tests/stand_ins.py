@@ -93,13 +93,14 @@ case "$*" in
   "get node desktop-worker-01"*memory*) echo "${NODE_MEMORY-16331700Ki}" ;;
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
   "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
-  "get statefulset sandbox "*) echo "${SANDBOXES-}" ;;
-  "get "*"-l pi-roam/preview,pi-roam/preview notin ("*)
-    asked=$*
-    kept=${asked#*notin (}
-    for preview in ${PREVIEWS-}; do
-      [[ ",${kept%%)*}," == *",$preview,"* ]] || echo "deployment.apps/preview-$preview"
-    done ;;
+  "get configmap sandbox-settings "*) echo "${SETTINGS-}" ;;
+  "get statefulset sandbox "*) echo "${SANDBOX_SET-2 2 sandbox-new}" ;;
+  "get pod sandbox-"*)
+    version=sandbox-new
+    if [[ " ${OLD-} " == *" $3 "* ]] && ! grep -q "^delete pod $3 " "$here/calls"; then
+      version=sandbox-old
+    fi
+    echo "$version ${READY-True}" ;;
   "exec "*status.json*)
     # The pod's own command, on a file of the test
     script=${*: -1}
@@ -136,6 +137,7 @@ def connect(project: Path) -> Path:
     assert real, "kubectl is needed to render the manifests"
     stand_in(project, "kubectl", KUBECTL.replace("REAL_KUBECTL", real))
     stand_in(project, "dig", DIG)
+    stand_in(project, "sleep", "")
     write_env(project / ".env.roam", ROAM_ENV)
     (project / APP_KEY_FILE).write_text("key")
     return project

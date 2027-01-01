@@ -39,6 +39,9 @@ export function claimed(remembered: Remembered): Remembered {
 	return remembered.isCleaning ? remembered : { ...remembered, isDirty: true };
 }
 
+/** What is remembered of a free sandbox that is about to restart. Nobody gets it until it has. */
+export const held = cleaned;
+
 /** What is remembered of a sandbox that the owner took from its session: it is cleaned at once. */
 export const TAKEN: Remembered = { isDirty: true, quietSince: null, isCleaning: true };
 

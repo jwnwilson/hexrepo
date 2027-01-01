@@ -22,7 +22,7 @@ def github_deploys(project: Path, **env: str) -> tuple[int, str]:
 
 
 def ask_for(project: Path, number: int) -> None:
-    (project / "infra/app/sandbox-count").write_text(f"{number}\n")
+    (project / "infra/app/sandbox-defaults").write_text(f"{number} 4 4\n")
 
 
 def write_status(project: Path, *sandboxes: dict[str, Any]) -> Path:
@@ -60,7 +60,6 @@ def test_stops_before_changing_anything_without_the_previews_settings(
 
 
 def test_stops_before_changing_anything_without_the_dns_records(cluster: Path) -> None:
-    ask_for(cluster, 3)
     names = [f"sandbox-pi-{number}.jwnwilson.co.uk" for number in (1, 2, 3)]
 
     code, output = github_deploys(cluster, NO_RECORD=f"{names[0]} {names[2]}")
@@ -71,53 +70,16 @@ def test_stops_before_changing_anything_without_the_dns_records(cluster: Path) -
     assert changes(cluster) == []
 
 
-@pytest.mark.parametrize("state", ["in_use", "cleaning", "unreachable"])
-def test_stops_when_a_sandbox_it_would_remove_is_in_use(
-    cluster: Path, state: str
-) -> None:
-    write_status(cluster, *states("free", "free", state))
-
-    code, output = github_deploys(cluster, SANDBOXES="3")
-
-    assert code == 1
-    assert "sandbox-2" in output
-    assert changes(cluster) == []
-
-
-@pytest.mark.parametrize("problem", ["missing", "broken", "not listed", "old"])
-def test_stops_when_it_cant_tell(cluster: Path, problem: str) -> None:
-    listed = states("free", "free", "free")
-    path = write_status(cluster, *(listed[:2] if problem == "not listed" else listed))
-    if problem == "missing":
-        path.unlink()
-    if problem == "broken":
-        path.write_text('{"sandboxes": [{"name": "sandbox-2", "state": "fr')
-    if problem == "old":
-        # The plugin writes it every 30 seconds, so it has stopped looking
-        an_hour_ago = time.time() - 3600
-        os.utime(path, (an_hour_ago, an_hour_ago))
-
-    code, output = github_deploys(cluster, SANDBOXES="3")
-
-    assert code == 1
-    assert "sandbox-2" in output
-    assert changes(cluster) == []
-
-
 @pytest.mark.parametrize(
     "question",
     [
         "get secret preview-login",
-        "get statefulset sandbox",
-        "get deployment,service",
+        "get configmap sandbox-settings",
         "allocatable.memory",
-        "exec",
     ],
 )
 def test_stops_when_the_cluster_doesnt_answer(cluster: Path, question: str) -> None:
-    write_status(cluster, *states("free", "free", "free"))
-
-    code, _ = github_deploys(cluster, SANDBOXES="3", FAILS=question)
+    code, _ = github_deploys(cluster, FAILS=question)
 
     assert code == 1
     assert question in recorded(cluster, "calls")
@@ -132,33 +94,87 @@ def test_stops_when_dns_doesnt_answer(cluster: Path) -> None:
     assert changes(cluster) == []
 
 
-def test_removes_what_a_lower_number_leaves_over(cluster: Path) -> None:
-    """Also when the deploy that lowered it stopped before it had finished."""
-    write_status(cluster, *states("in_use", "in_use", "free"))
-    previews = "1 2 3"
+def sandbox_set(project: Path) -> tuple[int, dict[str, str]]:
+    (found,) = [
+        one["spec"]
+        for one in applied(project)
+        if (one["kind"], one["metadata"]["name"]) == ("StatefulSet", "sandbox")
+    ]
+    (agents,) = [
+        one
+        for one in found["template"]["spec"]["containers"]
+        if one["name"] == "sandbox"
+    ]
+    return found["replicas"], agents["resources"]["limits"]
 
-    stopped, _ = github_deploys(
-        cluster, SANDBOXES="3", PREVIEWS=previews, FAILS="delete "
-    )
-    code, output = github_deploys(cluster, SANDBOXES="2", PREVIEWS=previews)
 
-    assert stopped == 1
+def test_a_deploy_keeps_what_the_owner_chose(cluster: Path) -> None:
+    code, output = github_deploys(cluster, SETTINGS="sandbox-settings 3 6 2")
+
     assert code == 0, output
-    removed = "delete -n pi-roam --ignore-not-found deployment.apps/preview-3"
-    deletes = [one for one in changes(cluster) if one.startswith("delete")]
-    assert deletes == [removed] * 2
+    assert sandbox_set(cluster) == (3, {"memory": "6Gi", "cpu": "2"})
+    assert "create configmap sandbox-settings" not in recorded(cluster, "calls")
+
+
+def test_the_first_deploy_saves_the_repos_settings(cluster: Path) -> None:
+    code, output = github_deploys(cluster)
+
+    assert code == 0, output
+    assert sandbox_set(cluster) == (2, {"memory": "4Gi", "cpu": "4"})
+    assert (
+        "create configmap sandbox-settings -n pi-roam --from-literal=number=2"
+        " --from-literal=memoryGb=4 --from-literal=cpus=4"
+    ) in recorded(cluster, "calls")
+
+
+@pytest.mark.parametrize("values", ["", " 9 4 4", " 2 4", " 2 4 4 4"])
+def test_stops_when_the_saved_settings_are_wrong(cluster: Path, values: str) -> None:
+    """The repo's might remove a sandbox that is in use."""
+    code, output = github_deploys(cluster, SETTINGS=f"sandbox-settings{values}")
+
+    assert code == 1
+    assert "settings are wrong" in output
+    assert changes(cluster) == []
+
+
+def test_restarts_only_the_sandboxes_that_are_out_of_date(cluster: Path) -> None:
+    ask_for(cluster, 3)
+
+    code, output = github_deploys(cluster, OLD="sandbox-0 sandbox-2")
+
+    assert code == 0, output
+    restarted = [one.split()[2] for one in changes(cluster) if "delete pod" in one]
+    assert restarted == ["sandbox-0", "sandbox-2"]
+
+
+@pytest.mark.parametrize(
+    ("env", "said"),
+    [
+        ({"READY": "False"}, "sandbox-0 didn't start"),
+        # Kubernetes hasn't seen the change yet
+        ({"SANDBOX_SET": "3 2 sandbox-old"}, "didn't say which version"),
+        ({"FAILS": "get pod sandbox-1"}, "No answer"),
+        ({"FAILS": "delete pod", "OLD": "sandbox-1"}, "No answer"),
+    ],
+)
+def test_never_says_deployed_when_a_sandbox_isnt(
+    cluster: Path, env: dict[str, str], said: str
+) -> None:
+    code, output = github_deploys(cluster, **env)
+
+    assert code == 1
+    assert said in output
+    assert "Deployed." not in output
 
 
 def test_waits_for_everything_that_it_deploys(cluster: Path) -> None:
-    ask_for(cluster, 3)
-
     code, output = github_deploys(cluster)
 
     assert code == 0, output
     waited = re.findall(r"rollout status -n pi-roam (\S+)", recorded(cluster, "calls"))
-    previews = [f"deployment/preview-{number}" for number in (1, 2, 3)]
+    previews = [f"deployment/preview-{number}" for number in range(1, 6)]
     others = {"deployment/login", "deployment/hooks", "statefulset/roam"}
-    assert {"statefulset/sandbox", *previews, *others} == set(waited)
+    assert {"deployment/sandbox-manager", *previews, *others} == set(waited)
 
 
 @pytest.mark.parametrize(("number", "warns"), [(2, False), (3, True)])
@@ -186,13 +202,11 @@ def test_keeps_the_sandboxes_keys(cluster: Path) -> None:
 def test_the_previews_settings_are_saved_without_showing_them(
     cluster: Path, script: str
 ) -> None:
-    ask_for(cluster, 3)
-
     # A full deploy saves them itself, so it needs no earlier set-up
     code, output = run(cluster, script, PREVIEW_LOGIN="")
 
     assert code == 0, output
-    for number in (1, 2, 3):
+    for number in range(1, 6):
         address = f"https://sandbox-pi-{number}.jwnwilson.co.uk/oauth2/callback"
         assert address in output
     saved = applied(cluster)
@@ -258,6 +272,24 @@ def test_refuses_anything_that_isnt_one_public_key(cluster: Path, key: str) -> N
 def test_saves_no_keys_when_there_are_none(cluster: Path) -> None:
     """Or it would replace the ones that work."""
     write_status(cluster)
+
+    code, _ = run(cluster, "sandbox-key.sh")
+
+    assert code == 1
+    assert changes(cluster) == []
+
+
+@pytest.mark.parametrize("problem", ["missing", "broken", "old"])
+def test_saves_no_keys_when_pi_roam_doesnt_say(cluster: Path, problem: str) -> None:
+    path = write_status(cluster, *states("free", "free"))
+    if problem == "missing":
+        path.unlink()
+    if problem == "broken":
+        path.write_text('{"sandboxes": [{"name": "sandbox-0", "state": "fr')
+    if problem == "old":
+        # The plugin writes it every 30 seconds, so it has stopped looking
+        an_hour_ago = time.time() - 3600
+        os.utime(path, (an_hour_ago, an_hour_ago))
 
     code, _ = run(cluster, "sandbox-key.sh")
 

@@ -86,7 +86,8 @@ def test_only_the_agent_gets_the_kubernetes_login(
             for c in containers(pod)
             if logins & {name for name, _ in mounts(c).values()}
         }
-        assert holders == ({"roam"} if pod == roam else set())
+        # test_manager_manifests.py checks what the manager's allows
+        assert holders == ({"roam"} if pod == roam else holders & {"manager"})
 
 
 def test_every_container_has_limits(manifests: list[Manifest]) -> None:
@@ -200,8 +201,8 @@ def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
     manifests: list[Manifest],
 ) -> None:
     policy = find(manifests, "NetworkPolicy", "roam")["spec"]
-    # The last one is the sandboxes': see test_sandbox_manifests.py
-    dns, internet, kubernetes, approvals, _ = policy["egress"]
+    # test_sandbox_manifests.py and test_manager_manifests.py check the last two
+    dns, internet, kubernetes, approvals, *_ = policy["egress"]
 
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
@@ -242,7 +243,8 @@ def test_visitors_only_reach_the_login_and_the_webhooks_filter(
 
     # test_previews.py checks that a preview's service is its login, and test_hooks.py
     # what the filter lets through
-    assert services == {"login", "hooks", "preview-1", "preview-2"}
+    previews = {f"preview-{number}" for number in range(1, 6)}
+    assert services == {"login", "hooks"} | previews
     assert not [
         m
         for m in manifests
