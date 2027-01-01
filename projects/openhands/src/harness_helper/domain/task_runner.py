@@ -7,11 +7,12 @@ from datetime import datetime
 from uuid import uuid4
 
 from harness_helper.domain import prompts
+from harness_helper.domain.closing import Closer, read_last_words
 from harness_helper.domain.errors import NoSandbox, NotFound, PageGone, ServiceError
 from harness_helper.domain.interfaces import Agent, PullRequests, Store, Tasks
 from harness_helper.domain.merging import Merger
 from harness_helper.domain.models import (
-    CLOSED,
+    NOT_OPEN,
     WAITING,
     Comment,
     PullRequest,
@@ -49,6 +50,8 @@ class TaskRunner:
     def run_pass(self) -> None:
         tasks = self.board.tasks()
         is_on = self.store.is_switched_on()
+        # First, because what starts now no longer waits
+        self._show_waiting(tasks if is_on else ())
         self._work(tasks, is_on)
         # Last, because the work matters more
         if is_on:
@@ -60,6 +63,7 @@ class TaskRunner:
         # A paused server leaves merging to the one that is on
         if is_on:
             state, waiting = self._settle_reviews(state, waiting)
+            state = self._close_pulls(state, tasks)
         if state.current:
             self._continue(state, state.current)
         elif self._follow_owner(state, waiting) or not is_on:
@@ -119,7 +123,7 @@ class TaskRunner:
             task = known.get(page_id) or self.board.task(page_id)
         except PageGone:
             return False
-        is_open = task.status not in (*CLOSED, Status.TO_DO) and not task.is_archived
+        is_open = task.status not in (*NOT_OPEN, Status.TO_DO) and not task.is_archived
         return is_open and task.conversation_id == conversation
 
     def _has_free_sandbox(self) -> bool | None:
@@ -130,7 +134,36 @@ class TaskRunner:
             logger.warning("Could not check the sandboxes. %s", error)
             return None
 
-    def _say_no_room(self, task: Task) -> None:
+    def _is_sandbox_only(self, task: Task) -> bool | None:
+        """None if nobody can tell, which must not start it on the server."""
+        try:
+            return self.agent.is_sandbox_only(self._project(task.project))
+        except ServiceError as error:
+            logger.warning("Could not check a task's project. %s", error)
+            return None
+
+    def _project(self, chosen: str) -> str:
+        """Where its session goes, or empty if the tool has no projects."""
+        default = self.tool.default_project
+        return "" if default is None else chosen or default
+
+    def _show_waiting(self, tasks: Sequence[Task]) -> None:
+        """Also while another task is worked on. If nobody can tell which ones wait,
+        the owner keeps seeing those of the last pass."""
+        needs = {
+            task: task.needs_sandbox or self._is_sandbox_only(task)
+            for task in self._ready(tasks)
+        }
+        waiting = tuple(task for task, is_needed in needs.items() if is_needed)
+        has_room = self._has_free_sandbox() if waiting else True
+        if has_room is None or None in needs.values():
+            return
+        try:
+            self.agent.show_waiting(() if has_room else waiting)
+        except ServiceError as error:
+            logger.warning("Could not show which tasks wait. %s", error)
+
+    def _say_no_room(self, task: Task, reason: str) -> None:
         """Once, for as long as it waits."""
         try:
             comments = self.board.comments(task.page_id)
@@ -138,8 +171,8 @@ class TaskRunner:
             logger.warning("Could not read a task's comments. %s", error)
             return
         ours = [comment.text for comment in comments if comment.is_ours]
-        if ours[-1:] != [prompts.NO_ROOM]:
-            self._say(task.page_id, prompts.NO_ROOM)
+        if ours[-1:] != [reason]:
+            self._say(task.page_id, reason)
 
     # Tasks waiting for the owner
 
@@ -156,6 +189,16 @@ class TaskRunner:
             else:
                 kept = (*kept, task)
         return state, kept
+
+    def _close_pulls(self, state: State, tasks: Sequence[Task]) -> State:
+        """Of tasks that were closed, by the agent or the owner."""
+        on_board = {task.page_id for task in tasks}
+        current = {state.current.page_id} if state.current else set()
+        known = state.records.keys() - on_board - current
+        for page_id in Closer(self.board, self.pull_requests).close_pulls(known):
+            state = state.forget(page_id)
+            self.store.save(state)
+        return state
 
     def _is_done(self, merger: Merger, task: Task) -> bool:
         try:
@@ -299,20 +342,28 @@ class TaskRunner:
         self.store.save(started)
         self._launch(started, run)
 
-    def _next_ready(self, tasks: Sequence[Task]) -> Task | None:
-        ready = tuple(
+    def _ready(self, tasks: Sequence[Task]) -> tuple[Task, ...]:
+        return tuple(
             task
             for task in tasks
             if task.status == Status.TO_DO and is_settled(task, self.now)
         )
-        for task in ready:
-            if not task.needs_sandbox:
+
+    def _next_ready(self, tasks: Sequence[Task]) -> Task | None:
+        for task in self._ready(tasks):
+            is_sandbox_only = self._is_sandbox_only(task)
+            if is_sandbox_only is None:
+                continue
+            if not (is_sandbox_only or task.needs_sandbox):
                 return task
             has_room = self._has_free_sandbox()
             if has_room:
-                return task
+                return replace(task, needs_sandbox=True)
             if has_room is False:
-                self._say_no_room(task)
+                reason = (
+                    prompts.NO_ROOM_IN_PROJECT if is_sandbox_only else prompts.NO_ROOM
+                )
+                self._say_no_room(task, reason)
         return None
 
     def _branch(self, task: Task) -> str:
@@ -349,14 +400,12 @@ class TaskRunner:
         else:
             page = branch_name(run.page_id).rsplit("-", 1)[1]
             folder = f"{self.tool.work_folder}/{page}"
-            default = self.tool.default_project
-            project = "" if default is None else run.project or default
             self.agent.start(
                 run.conversation_id,
                 folder,
                 run.message,
                 run.title,
-                project,
+                self._project(run.project),
                 needs_sandbox=run.needs_sandbox,
             )
 
@@ -410,7 +459,7 @@ class TaskRunner:
             return None
         # Before the launch, a new task is still To Do
         is_restarted = task.status == Status.TO_DO and (run.is_launched or run.is_reply)
-        return None if task.status in CLOSED or is_restarted else task
+        return None if task.status in NOT_OPEN or is_restarted else task
 
     def _link_pull(self, task: Task) -> None:
         """As soon as the agent opened it, also as a draft, so that the owner finds it
@@ -430,18 +479,26 @@ class TaskRunner:
 
     def _deliver(self, run: Run) -> None:
         link = self.board.task(run.page_id).pull_request
+        message, is_dropped = self._last_words(run)
+        if is_dropped and run.is_reply:
+            closer = Closer(self.board, self.pull_requests)
+            status, outcome = closer.close(run.page_id, link)
+            self._say(run.page_id, message, outcome)
+            logger.info("Session %s ended as %s", run.conversation_id, status)
+            return
         pull = pull_to_work_on(self.pull_requests, run.page_id, link)
         if pull is None or not pull.is_open or pull.is_draft:
-            self._block(run)
+            # The owner has to agree first
+            self._block(run, prompts.WANTS_TO_CLOSE if is_dropped else "")
             return
         self.board.update(run.page_id, Status.IN_REVIEW, pull_request=pull.url)
-        self._say(run.page_id, self._last_message(run), prompts.HOW_TO_APPROVE)
+        self._say(run.page_id, message, prompts.HOW_TO_APPROVE)
         logger.info("Session %s finished %s", run.conversation_id, pull.url)
 
     def _block(self, run: Run, reason: str = "", has_failed: bool = False) -> None:
         self.board.update(run.page_id, Status.BLOCKED)
         logger.info("Session %s needs the owner. %s", run.conversation_id, reason)
-        message = self._last_message(run)
+        message, _ = self._last_words(run)
         # It may be about the same error
         shown = prompts.without_secrets(message) if has_failed else message
         self._say(run.page_id, reason, shown, prompts.REPLY_HERE)
@@ -449,15 +506,18 @@ class TaskRunner:
     def _link(self, run: Run) -> str:
         return f"{self.tool.conversation_url}/{run.conversation_id}"
 
-    def _last_message(self, run: Run) -> str:
+    def _last_words(self, run: Run) -> tuple[str, bool]:
+        """What to post, and whether the agent said that the task is dropped."""
         try:
             message = self.agent.last_message(run.conversation_id)
         except NotFound:
-            return ""
+            return "", False
         except ServiceError as error:
             logger.warning("Could not read the last message. %s", error)
-            return ""
-        return prompts.agent_comment(message, self._link(run), self.tool.name)
+            return "", False
+        text, is_dropped = read_last_words(message)
+        comment = prompts.agent_comment(text, self._link(run), self.tool.name)
+        return comment, is_dropped
 
     def _failure(self, run: Run) -> str:
         # A new conversation can fail before the pass that marks it as launched

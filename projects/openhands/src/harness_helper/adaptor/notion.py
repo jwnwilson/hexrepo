@@ -30,8 +30,8 @@ from harness_helper.adaptor.notion_markdown import plain, safe_link, to_markdown
 from harness_helper.adaptor.notion_people import People
 from harness_helper.domain.errors import BadRequest, NotFound, PageGone, ViewGone
 from harness_helper.domain.models import (
-    CLOSED,
     MAX_TEXT,
+    NOT_OPEN,
     SOMEONE,
     Comment,
     Message,
@@ -47,8 +47,11 @@ API_URL = "https://api.notion.com"
 API_VERSION = "2026-12-01"
 FROM_BOARD = " (board)"  # After the name of who writes on our own task board
 AGENT = "Agent"
-MAX_DONE = 10  # The latest ones are enough for a task board
+MAX_DONE = 10  # The latest ones are enough for a task board, also of Closed
 MAX_ARCHIVED = 50
+MAX_CLOSED = (
+    100  # One answer from Notion, and more than anybody closes between two passes
+)
 logger = logging.getLogger(__name__)
 
 COLUMN_TYPES = {
@@ -91,6 +94,17 @@ def _archive_rules(columns: Any, *, is_archived: bool) -> list[Any]:
 
 def _status_rule(rule: str, status: Status) -> Any:
     return {"property": STATUS, "status": {rule: status}}
+
+
+def _status_names(columns: Any) -> frozenset[str]:
+    options = columns.get(STATUS, {}).get("status", {}).get("options", [])
+    return frozenset(option["name"] for option in options)
+
+
+def _has_closed(columns: Any) -> bool:
+    """Notion refuses a rule about a status that doesn't exist. This one came later
+    than the others, so an older database may not have it."""
+    return Status.CLOSED in _status_names(columns)
 
 
 def _page(page: Any) -> Page:
@@ -206,8 +220,12 @@ class NotionBoard:
             cursor = {"start_cursor": found["next_cursor"]}
 
     def _open_pages(self) -> Iterator[Any]:
-        rules = [_status_rule("does_not_equal", status) for status in CLOSED]
         columns = self._columns()
+        rules = [
+            _status_rule("does_not_equal", status)
+            for status in NOT_OPEN
+            if status != Status.CLOSED or _has_closed(columns)
+        ]
         rules += _archive_rules(columns, is_archived=False)
         optional = (
             *id_columns(columns),
@@ -225,6 +243,19 @@ class NotionBoard:
             _task(page) for page in self._open_pages() if page["id"] in in_view
         )
 
+    def has_closed(self) -> bool:
+        return _has_closed(self._columns())
+
+    def closed(self) -> tuple[str, ...]:
+        """The IDs of the tasks closed lately. In any view, because one may hide
+        them."""
+        columns = self._columns()
+        if not _has_closed(columns):
+            return ()
+        rule = _status_rule("equals", Status.CLOSED)
+        found = self._query(rule, "last_edited_time", STATUS)
+        return tuple(page["id"] for page in islice(found, MAX_CLOSED))
+
     def in_review(self) -> tuple[Page, ...]:
         """In any view, because each agent has its own."""
         columns = self._columns()
@@ -233,21 +264,28 @@ class NotionBoard:
         found = self._query({"and": rules}, "created_time", *_asked(columns))
         return tuple(map(_page, found))
 
-    def pages(self) -> tuple[Page, ...]:
-        """The tasks in the view, but only the Done ones edited last, and none that
-        are archived."""
+    def pages(self, *, with_closed: bool = False) -> tuple[Page, ...]:
+        """The tasks in the view, but only the Done and Closed ones edited last, and
+        none that are archived."""
         in_view = frozenset(self._in_view())
         columns = self._columns()
         kept = _archive_rules(columns, is_archived=False)
-        done = {"and": [_status_rule("equals", Status.DONE), *kept]}
-        rest = {"and": [_status_rule("does_not_equal", Status.DONE), *kept]}
         asked = _asked(columns)
-        latest = self._query(done, "last_edited_time", *asked)
+        ended = (Status.DONE, *((Status.CLOSED,) if _has_closed(columns) else ()))
+
+        def latest(status: Status) -> Iterator[Any]:
+            rules = {"and": [_status_rule("equals", status), *kept]}
+            found = self._query(rules, "last_edited_time", *asked)
+            return islice((page for page in found if page["id"] in in_view), MAX_DONE)
+
+        others = [_status_rule("does_not_equal", status) for status in ended]
+        rest = self._query({"and": [*others, *kept]}, "created_time", *asked)
+        shown = (status for status in ended if with_closed or status == Status.DONE)
         found = (
-            *self._query(rest, "created_time", *asked),
-            *islice((page for page in latest if page["id"] in in_view), MAX_DONE),
+            *(page for page in rest if page["id"] in in_view),
+            *(page for status in shown for page in latest(status)),
         )
-        return tuple(_page(page) for page in found if page["id"] in in_view)
+        return tuple(map(_page, found))
 
     def archived(self) -> tuple[Page, ...]:
         """The latest ones in the view."""
@@ -473,12 +511,11 @@ class NotionBoard:
             for name, kind in COLUMN_TYPES.items()
             if columns.get(name, {}).get("type") != kind
         )
-        options = columns.get(STATUS, {}).get("status", {}).get("options", [])
-        names = {option["name"] for option in options}
+        names = _status_names(columns)
         missing = tuple(
             f"Add {status.value!r} as an option in the Status column"
             for status in Status
-            if status not in names
+            if status not in names and status != Status.CLOSED
         )
         return (*wrong, *missing, *self._view_problems())
 

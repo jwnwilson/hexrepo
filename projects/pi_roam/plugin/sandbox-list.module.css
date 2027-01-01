@@ -1,0 +1,57 @@
+.page {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	max-inline-size: 720px;
+	padding: 20px;
+	overflow-wrap: anywhere;
+}
+
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sandbox {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px 16px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 8px;
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+}
+
+.row > :last-child:not(:first-child) {
+	margin-inline-start: auto;
+}
+
+.about {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.875em;
+}
+
+.heading {
+	margin: 0 0 8px;
+	font-size: 1em;
+	font-weight: 600;
+}
+
+.problem {
+	color: var(--semantic-color-text-negative);
+}
+
+/* Takes no room until there is something to say */
+.problem:empty {
+	margin-block-start: -8px;
+}

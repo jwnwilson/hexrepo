@@ -83,15 +83,46 @@ export const SessionForks = tasksPlugin.remote("session-forks", {
 /** What a fork's transcript shows after the copied messages. */
 export const ForkNote = tasksPlugin.entry<{ readonly from: SessionId }>("fork");
 
-/** A sandbox and the sessions that use it. `address` is where its previews are. */
-export const Sandbox = obj({
+export const SandboxState = oneOf("free", "in_use", "cleaning", "unreachable");
+const SANDBOX = {
 	name: str(),
-	state: oneOf("free", "in_use", "cleaning", "unreachable"),
+	state: SandboxState,
+	/** Where its previews are. */
 	address: str(),
+};
+const SandboxV1 = obj({ ...SANDBOX, sessions: arr(obj({ id: WorkspaceId, name: str() })) });
+
+/** A session that uses a sandbox, or waits for one. */
+const SANDBOX_SESSION = {
+	id: WorkspaceId,
+	name: str(),
+	/** Its project's name, or empty if the reader may not see that. */
+	project: str(),
+	/** Who started it, or empty if that wasn't a person. */
+	by: str(),
+	/** Whether the task rules started it, for a task on the board. */
+	isTask: bool(),
+	/** Since when it uses the sandbox, or waits. 0 if nobody knows. */
+	since: int(),
+};
+export const SandboxSession = obj(SANDBOX_SESSION);
+export type SandboxSession = Static<typeof SandboxSession>;
+
+/** A sandbox and the sessions that use it. */
+export const Sandbox = obj({
+	...SANDBOX,
 	/** Only those that the reader may see. So a sandbox can be in use without any. */
-	sessions: arr(obj({ id: WorkspaceId, name: str() })),
+	sessions: arr(SandboxSession),
 });
 export type Sandbox = Static<typeof Sandbox>;
+
+/** Tasks that can't start until a sandbox is free, the next one first. `id` is the one on the board. */
+export const WaitingTasks = arr(obj({ id: str(), name: str(), since: int() }));
+export type WaitingTask = Static<typeof WaitingTasks>[number];
+
+/** Who waits for a sandbox. `others` is how many more there are that the reader may not see. */
+export const Waiting = obj({ tasks: WaitingTasks, sessions: arr(SandboxSession), others: int() });
+export type Waiting = Static<typeof Waiting>;
 
 /**
  * The sandboxes among the SSH machines of its own project. An administrator can make one, and a friend is one in the
@@ -101,28 +132,44 @@ const SandboxesKindV1 = tasksPlugin.thing("sandboxes", {
 	version: 1,
 	make: { atLeast: admin, for: "people" },
 	input: obj({}),
-	state: { sandboxes: arr(Sandbox) },
+	state: { sandboxes: arr(SandboxV1) },
 	ticks: { read: { label: messages.message("seeSandboxes"), for: "people", gives: ["sandboxes"], atLeast: viewer } },
 });
 
-/** Whether a session may use a machine. `free` are sandboxes that it could use instead. */
-export const Claimed = union([
-	obj({ granted: lit(true) }),
-	obj({
-		granted: lit(false),
-		sandbox: str(),
-		reason: oneOf("in_use", "cleaning"),
-		free: arr(obj({ name: str(), machine: MachineId })),
-	}),
-]);
+const Granted = obj({ granted: lit(true) });
+const REFUSED = { granted: lit(false), sandbox: str() };
+const FREE = { free: arr(obj({ name: str(), machine: MachineId })) };
+// Exactly as it was, or a page from before can't read it
+const ClaimedV2 = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning"), ...FREE })]);
+
+/**
+ * Whether a session may use a machine. `free` are sandboxes that it could use instead. `taken`: the owner took it from
+ * this session, which hears so once. Then `free` has it too, if it is free again.
+ */
+export const Claimed = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning", "taken"), ...FREE })]);
 export type Claimed = Static<typeof Claimed>;
 
 /** Its agents hold it too, which puts the gate in `worker.ts` on their tools. */
-export const SandboxesKind = SandboxesKindV1.evolve(
+export const SandboxesKindV2 = SandboxesKindV1.evolve(
 	(edit) =>
 		edit
-			.addMethod("claim", obj({ machine: MachineId }), Claimed)
+			.addMethod("claim", obj({ machine: MachineId }), ClaimedV2)
 			.addTick("work", { label: messages.message("workInSandboxes"), gives: ["claim"] }),
 	{ for: { work: "agents" }, atLeast: { work: viewer } },
+);
+const Freed = union([obj({ ok: lit(true) }), obj({ error: oneOf("not_allowed", "not_held", "not_stopped") })]);
+export type Freed = Static<typeof Freed>;
+
+/** Lets the owner take a sandbox from a session, and shows who waits for one. */
+export const SandboxesKind = SandboxesKindV2.evolve(
+	(edit) =>
+		edit
+			.state("sandboxes", arr(Sandbox))
+			.addState("waiting", Waiting)
+			.method("claim", obj({ machine: MachineId }), Claimed)
+			.changeTick("read", { gives: ["sandboxes", "waiting"] })
+			.addMethod("free", obj({ name: str(), session: WorkspaceId }), Freed)
+			.addTick("manage", { label: messages.message("manageSandboxes"), gives: ["free"] }),
+	{ for: { manage: "people" }, atLeast: { manage: admin } },
 );
 export const SandboxesView = tasksPlugin.view("sandboxes");

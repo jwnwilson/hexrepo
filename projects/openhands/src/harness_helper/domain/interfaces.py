@@ -1,6 +1,6 @@
 """What the rules need from the outside. The adaptors provide it."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -25,8 +25,15 @@ class Agent(Protocol):
     def status(self, conversation_id: str) -> str | None:
         """In OpenHands' words, or None if there is no such session."""
 
+    def is_sandbox_only(self, project: str) -> bool:
+        """Whether sessions in this project can't run on the server itself, as in one
+        that is shared with friends."""
+
     def has_free_sandbox(self) -> bool:
         """Whether a task that needs a sandbox can start now."""
+
+    def show_waiting(self, tasks: Sequence[Task]) -> None:
+        """Shows the owner which tasks wait for a sandbox, instead of those before."""
 
     def start(
         self,
@@ -66,6 +73,9 @@ class Tasks(Protocol):
 
     def tasks(self) -> tuple[Task, ...]: ...
 
+    def closed(self) -> tuple[str, ...]:
+        """The IDs of those that were set to Closed lately, in any view."""
+
     def task(self, page_id: str) -> Task: ...
 
     def read(self, page_id: str) -> str | None:
@@ -99,7 +109,7 @@ class Pages(Protocol):
     def offers(self, view_id: str) -> bool:
         """Whether tasks can come from this view instead."""
 
-    def pages(self) -> tuple[Page, ...]: ...
+    def pages(self, *, with_closed: bool = False) -> tuple[Page, ...]: ...
 
     def archived(self) -> tuple[Page, ...]: ...
 
@@ -185,6 +195,9 @@ class PullRequests(Protocol):
         """No longer a draft."""
 
     def merge(self, pull: PullRequest) -> None: ...
+
+    def close(self, pull: PullRequest) -> None:
+        """Without merging it."""
 
 
 class Approver(Protocol):

@@ -14,6 +14,7 @@ import {
 	editor,
 	idOf,
 	type PiRoamPrincipal,
+	participant,
 	type Reference,
 	sessionOf,
 	type ThingId,
@@ -26,9 +27,9 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { SshHost } from "@earendil-works/pi-roam/v1/ssh";
 import {
@@ -44,11 +45,11 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { SandboxesKind } from "../contract.ts";
+import { type Sandbox, SandboxesKind, SandboxesKindV2 } from "../contract.ts";
 import { QUIET_MS } from "../occupancy.ts";
 import { Sandboxes } from "../sandboxes.ts";
 import { sessionFor } from "../sessions.ts";
-import { SandboxStore } from "../store.ts";
+import { ConversationStore, SandboxStore } from "../store.ts";
 import { RUN, type RunCommand } from "./machines/server.ts";
 import { chooseModel, eventually, installed, piOf, type World, worldOn } from "./world.ts";
 
@@ -60,8 +61,10 @@ const T0 = Date.now();
 const BY = { kind: "manual" } as const;
 
 let world: World;
+/** Where the sandboxes are. */
+let top: WorkspaceId;
+/** A project that friends are invited to. */
 let shared: WorkspaceId;
-let friends: WorkspaceId;
 let item: ThingId;
 let boss: PagePerson;
 /** What the machines ran, but not the looks. */
@@ -107,9 +110,9 @@ beforeEach(async () => {
 	// The timer's own look
 	await eventually(async () => assert.deepEqual(await status(), []));
 	boss = await owner(server, context);
-	shared = await project("Shared", await world.root(piOf));
-	friends = await project("Friends", shared);
-	item = await makeItem(shared, boss);
+	top = await world.root(piOf);
+	shared = await project("aipet", top);
+	item = await makeItem(top, boss);
 });
 afterEach(() => world.close());
 
@@ -142,7 +145,7 @@ async function makeItem(workspace: WorkspaceId, principal: PagePerson): Promise<
 	return thing;
 }
 
-const machine = (host: string, workspace = shared) =>
+const machine = (host: string, workspace = top) =>
 	world.root(async (ctx) => {
 		const input = { address: { host, port: 2222, user: "pi" }, hostKeys: [], signIn: { kind: "system" as const } };
 		const { thing } = await makeThing(
@@ -154,7 +157,7 @@ const machine = (host: string, workspace = shared) =>
 		return thing as string as MachineId;
 	});
 
-const session = (on: MachineId | undefined, name = "Fix it", workspace = friends, model: ModelChoice | null = null) =>
+const session = (on: MachineId | undefined, name = "Fix it", workspace = shared, model: ModelChoice | null = null) =>
 	world.root(async (ctx) => {
 		const location =
 			on === undefined ? undefined : { kind: "folder" as const, location: { machine: on, folder: world.folder } };
@@ -163,7 +166,7 @@ const session = (on: MachineId | undefined, name = "Fix it", workspace = friends
 		return (await makeWorkspace(things, SessionWorkspace, { workspace, name, by: BY, input }, ctx)).workspace;
 	});
 
-const archive = async (workspace: WorkspaceId, archived = true, parent = friends) => {
+const archive = async (workspace: WorkspaceId, archived = true, parent = shared) => {
 	const things = await thingsStore(world.server.host, context);
 	await things.setArchived({ workspace, parent, archived }, context);
 };
@@ -180,6 +183,29 @@ const read = (principal: PiRoamPrincipal, workspace: WorkspaceId, thing = item) 
 			const reader = withTicks(held, "read");
 			assert.ok(reader);
 			return until(reader.sandboxes, () => true, ctx);
+		},
+		context,
+		{ principal },
+	);
+
+const namesIn = (sandbox?: Sandbox) => sandbox?.sessions.map(({ name }) => name);
+
+const waitingFor = (principal: PiRoamPrincipal, workspace: WorkspaceId) =>
+	world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKind.contract, { workspace, thing: item as never });
+			return until(withTicks(held, "read")!.waiting, () => true, ctx);
+		},
+		context,
+		{ principal },
+	);
+
+/** Presses Free it, as this person. */
+const free = (principal: PiRoamPrincipal, name: string, used: WorkspaceId, workspace = top) =>
+	world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKind.contract, { workspace, thing: item as never });
+			return withTicks(held, "manage")?.free({ name, session: used }, ctx);
 		},
 		context,
 		{ principal },
@@ -221,12 +247,12 @@ it("finds the sandboxes by their address", async () => {
 		"sandbox-x.sandbox",
 	])
 		await machine(host);
-	// In a project above, so it can be used here but doesn't live here
-	await machine("sandbox-7.sandbox", await world.root(piOf));
+	// In a project below, where a friend may have added it
+	await machine("sandbox-7.sandbox", shared);
 
 	await look(0);
 
-	assert.deepEqual(await read(boss, shared), [
+	assert.deepEqual(await read(boss, top), [
 		{ name: "sandbox-0", state: "free", address: "https://sandbox-pi-1.jwnwilson.co.uk", sessions: [] },
 		{ name: "sandbox-12", state: "free", address: "https://sandbox-pi-13.jwnwilson.co.uk", sessions: [] },
 	]);
@@ -262,81 +288,81 @@ it("counts every agent of a session", async () => {
 	});
 });
 
-it("looks inside projects in Friends too", async () => {
+it("looks inside projects in other projects too", async () => {
 	const on = await machine("sandbox-0.sandbox");
-	const nested = await project("Sam's", friends);
-	const id = await session(on, "Deep", await project("Deeper", nested));
+	const nested = await project("Sam's", shared);
+	await session(on, "Deep", await project("Deeper", nested));
 
 	await look(0);
 
-	const [found] = await read(boss, shared);
-	assert.deepEqual([found?.state, found?.sessions], ["in_use", [{ id, name: "Deep" }]]);
+	const [found] = await read(boss, top);
+	assert.deepEqual([found?.state, namesIn(found)], ["in_use", ["Deep"]]);
 });
 
 it("shows a session's name only to people who can see the session", async () => {
-	const friend = await person(world.server, { name: "Sam", in: [friends], role: viewer }, context);
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: viewer }, context);
 	const on = await machine("sandbox-0.sandbox");
-	const id = await session(on, "Seen");
+	await session(on, "Seen");
 	const secret = await session(on, "Secret");
 	await (await thingsStore(world.server.host, context)).setPrivate({ workspace: secret, private: true }, context);
 	await look(0);
 
-	const [mine] = await read(friend, friends);
-	assert.deepEqual([mine?.state, mine?.sessions], ["in_use", [{ id, name: "Seen" }]]);
+	const [mine] = await read(friend, shared);
+	assert.deepEqual([mine?.state, namesIn(mine)], ["in_use", ["Seen"]]);
 	const stranger = await person(world.server, { name: "Kim" }, context);
-	await refused(read(stranger, friends), "forbidden");
+	await refused(read(stranger, shared), "forbidden");
 });
 
 it("a friend can read the item, but not make, move, rename or delete one", async () => {
-	const friend = await person(world.server, { name: "Sam", in: [friends], role: editor }, context);
-	assert.deepEqual(await read(friend, friends), []);
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: editor }, context);
+	assert.deepEqual(await read(friend, shared), []);
 	const as = <T>(workspace: WorkspaceId, act: (place: Reference<typeof Workspace>, ctx: Context) => Promise<T>) =>
 		world.server.host.root(async (ctx) => act(await ctx.get(Workspace, { workspace }), ctx), context, {
 			principal: friend,
 		});
 	const made = { kind: SandboxesKind.name, name: "Mine", input: {} };
 
-	// In Shared, where it lives, Pi Roam gives them no way to do any of it
-	assert.equal(await as(shared, async (place) => withTicks(place, "make") ?? withTicks(place, "move")), undefined);
+	// At the top, where it lives, Pi Roam gives them no way to do any of it
+	assert.equal(await as(top, async (place) => withTicks(place, "make") ?? withTicks(place, "move")), undefined);
 	await refused(
-		as(friends, async (place, ctx) => withTicks(place, "make")!.makeThing(made, ctx)),
+		as(shared, async (place, ctx) => withTicks(place, "make")!.makeThing(made, ctx)),
 		"forbidden",
 	);
 	// Nothing done from Friends reaches it either
 	await refused(
-		as(friends, async (place, ctx) => withTicks(place, "move")!.removeThing({ thing: item }, ctx)),
+		as(shared, async (place, ctx) => withTicks(place, "move")!.removeThing({ thing: item }, ctx)),
 		"invalid",
 	);
 	await refused(
-		as(friends, async (place, ctx) => withTicks(place, "move")!.moveThing({ thing: item, from: shared }, ctx)),
+		as(shared, async (place, ctx) => withTicks(place, "move")!.moveThing({ thing: item, from: top }, ctx)),
 		"invalid",
 	);
 	const renamed = { thing: item, name: "Mine" };
 	await refused(
-		as(friends, async (place, ctx) => withTicks(place, "rename")!.renameThing(renamed, ctx)),
+		as(shared, async (place, ctx) => withTicks(place, "rename")!.renameThing(renamed, ctx)),
 		"invalid",
 	);
 	const home = await (await thingsStore(world.server.host, context)).placeOf(item, context);
-	assert.equal(home?.workspace, shared);
+	assert.equal(home?.workspace, top);
 });
 
 it("ignores an item that the owner didn't make", async () => {
 	const things = await thingsStore(world.server.host, context);
-	const friend = await person(world.server, { name: "Sam", in: [shared], role: admin }, context);
-	const theirs = await makeItem(shared, friend);
+	const friend = await person(world.server, { name: "Sam", in: [top], role: admin }, context);
+	const theirs = await makeItem(top, friend);
 	// So that who made it is all that is wrong with it
-	await things.unsetRole({ workspace: shared, party: { kind: "person", person: friend.person } }, context);
-	await things.remove({ workspace: shared, thing: item }, context);
+	await things.unsetRole({ workspace: top, party: { kind: "person", person: friend.person } }, context);
+	await things.remove({ workspace: top, thing: item }, context);
 	await machine("sandbox-0.sandbox");
 
 	await look(0);
 
 	assert.deepEqual(await status(), []);
-	assert.deepEqual(await read(boss, shared, theirs), []);
+	assert.deepEqual(await read(boss, top, theirs), []);
 });
 
 it("ignores a friend's machine with the same address", async () => {
-	const theirs = await machine("sandbox-0.sandbox", friends);
+	const theirs = await machine("sandbox-0.sandbox", shared);
 	await machine("sandbox-0.sandbox");
 	await due(theirs);
 	await look(DUE);
@@ -346,7 +372,7 @@ it("ignores a friend's machine with the same address", async () => {
 
 it("ignores an item in a project where a friend can add machines", async () => {
 	await machine("sandbox-0.sandbox");
-	await person(world.server, { name: "Sam", in: [shared], role: editor }, context);
+	await person(world.server, { name: "Sam", in: [top], role: editor }, context);
 	await look(0);
 	assert.deepEqual(await status(), []);
 });
@@ -435,7 +461,7 @@ it("cleans one at a time, and never twice at once", async () => {
 	for (const on of [slow, quick]) await session(on);
 	await look(0);
 	const things = await thingsStore(world.server.host, context);
-	for (const { workspace } of await things.children(friends, context)) await archive(workspace);
+	for (const { workspace } of await things.children(shared, context)) await archive(workspace);
 	await look(LOOK);
 
 	await look(DUE);
@@ -615,6 +641,177 @@ it("gives a sandbox to a waiting session only once it is cleaned", async () => {
 	assert.equal(cleans.length, 1);
 });
 
+const takeBack = (name: string, session: WorkspaceId) =>
+	world.root(async (ctx) => (await ctx.get(Sandboxes, {})).takeBack({ name, session }, ctx));
+
+it("takes a sandbox from a session at once, and doesn't give it back by itself", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const [holder, other] = [await session(on, "First"), await session(undefined, "Second")];
+	await claim(on, holder);
+	await look(0);
+	assert.equal(await takeBack("sandbox-0", other), "not_held");
+
+	// Two quick presses
+	const answers = await Promise.all([takeBack("sandbox-0", holder), takeBack("sandbox-0", holder)]);
+	assert.deepEqual(answers.sort(), ["not_held", "released"]);
+
+	// It hears of it once, then waits like any other
+	assert.deepEqual(await claim(on, holder), { ...TAKEN, reason: "taken", free: [] });
+	assert.deepEqual(await claim(on, holder), { ...TAKEN, reason: "cleaning", free: [] });
+	// Without the ten minutes, and without another look being asked for
+	await eventually(async () => assert.deepEqual(cleans, [{ machine: on, name: "first" }]));
+	world = await world.restart();
+	const now = await looksUntil(LOOK, { "sandbox-0": "free" });
+	await look(now + LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "free" });
+
+	// Its agent may still ask for it
+	assert.deepEqual(await claim(on, holder), { granted: true });
+	await look(now + 2 * LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+
+	// One that asks only after the cleaning hears that its files moved, and that it may start again
+	assert.equal(await takeBack("sandbox-0", holder), "released");
+	await eventually(async () => assert.equal((await states())["sandbox-0"], "cleaning"));
+	await looksUntil(now + 3 * LOOK, { "sandbox-0": "free" });
+	const again = { ...TAKEN, reason: "taken", free: [{ name: "sandbox-0", machine: on }] };
+	assert.deepEqual(await claim(on, holder), again);
+	assert.deepEqual((await waitingFor(boss, top)).sessions, []);
+	assert.deepEqual(await claim(on, holder), { granted: true });
+});
+
+it("still answers a page from before this version", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const id = await session(on, "First");
+	await look(0);
+
+	const sandboxes = await world.server.host.root(
+		async (ctx) => {
+			const held = await ctx.get(SandboxesKindV2.contract, { workspace: top, thing: item as never });
+			return until(withTicks(held, "read")!.sandboxes, () => true, ctx);
+		},
+		context,
+		{ principal: boss },
+	);
+
+	assert.deepEqual(sandboxes[0]?.sessions, [{ id, name: "First" }]);
+});
+
+it("lets only the owner free a sandbox", async () => {
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: admin }, context);
+	const on = await machine("sandbox-0.sandbox");
+	const [holder, other] = [await session(on), await session(on)];
+	await claim(on, holder);
+	await look(0);
+
+	// In a project of theirs, a friend isn't even offered it
+	assert.equal(await free(friend, "sandbox-0", holder, shared), undefined);
+	// One that became an administrator here is, but may not
+	const things = await thingsStore(world.server.host, context);
+	const party = { kind: "person", person: friend.person } as const;
+	await things.setRole({ workspace: top, party, role: admin, source: BY, by: BY } as never, context);
+	assert.deepEqual(await free(friend, "sandbox-0", holder), { error: "not_allowed" });
+
+	// Or nothing would be looked at: see "a friend can add machines"
+	await things.unsetRole({ workspace: top, party }, context);
+
+	assert.deepEqual(await free(boss, "sandbox-0", other), { error: "not_held" });
+	// Nobody ever wrote in this session, so no agent of it ever ran
+	assert.deepEqual(await free(boss, "sandbox-0", holder), { ok: true });
+	assert.deepEqual(await free(boss, "sandbox-0", holder), { error: "not_held" });
+	await eventually(async () => assert.equal(cleans.length, 1));
+});
+
+it("stops the agent before it frees its sandbox", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	await look(0);
+	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = async (machine, command, signal) => {
+		if (command[0] === "/bin/mkdir") await mkdir(command.at(-1)!, { recursive: true });
+		return run(machine, command, signal);
+	};
+	await chooseModel(world, [callAnswer("bash", { command: "sleep 30" }), "Done."]);
+	assert.deepEqual(await world.ask(start("c1")), { ok: null });
+	const id = await sessionOfTask("c1");
+	assert.deepEqual(await world.ask({ ask: "status", conversation: "c1" }), { ok: "running" });
+	const before: unknown[] = [];
+	clean = async () => {
+		before.push(await world.ask({ ask: "status", conversation: "c1" }));
+		return 0;
+	};
+
+	assert.deepEqual(await free(boss, "sandbox-0", id), { ok: true });
+
+	await eventually(async () => assert.deepEqual(before, [{ ok: "paused" }]));
+	assert.equal((await claim(on, id)).granted, false);
+});
+
+it("says who uses a sandbox, since when, and for what", async () => {
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: editor }, context);
+	const [one, two] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	const start = (who: typeof friend, on: MachineId, name: string) =>
+		world.root(async (ctx) => {
+			const location = { kind: "folder" as const, location: { machine: on, folder: world.folder } };
+			const by = { kind: "person", person: who.person } as const;
+			const made = { workspace: shared, name, by, input: { location, model: null } };
+			return (await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, made, ctx)).workspace;
+		});
+	const theirs = await start(friend, one, "Sam's");
+	const mine = await start(boss, await machine("sandbox-2.sandbox"), "Mine");
+	const task = await session(two, "HEX-1");
+	const row = { conversation: "c1", session: sessionOf(task), request: "", digest: "", sentAt: 0, delivered: true };
+	await world.root(async (ctx) =>
+		(await ctx.get(ConversationStore, {})).save({ ...row, started: true } as never, ctx),
+	);
+	const before = Date.now();
+	await look(0);
+
+	const sessions = (await read(friend, shared)).flatMap((sandbox) => sandbox.sessions);
+
+	const hidden = sessions.map(({ since, ...shown }) => ({ ...shown, isKnown: since >= before }));
+	assert.deepEqual(hidden, [
+		{ id: theirs, name: "Sam's", project: "aipet", by: "Sam", isTask: false, isKnown: true },
+		{ id: task, name: "HEX-1", project: "aipet", by: "", isTask: true, isKnown: true },
+		{ id: mine, name: "Mine", project: "aipet", by: boss.name, isTask: false, isKnown: true },
+	]);
+});
+
+it("shows who waits until they get a sandbox", async () => {
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: editor }, context);
+	const on = await machine("sandbox-0.sandbox");
+	const [holder, seen, secret] = [await session(on, "First"), await session(on, "Seen"), await session(on, "Secret")];
+	await (await thingsStore(world.server.host, context)).setPrivate({ workspace: secret, private: true }, context);
+	await claim(on, holder);
+	await look(0);
+	const waiting = { ask: "waiting", conversation: "" };
+	const task = { id: "p1", name: "HEX-2", since: 5 };
+	assert.deepEqual(await world.ask({ ...waiting, tasks: JSON.stringify([task]) }), { ok: null });
+	assert.deepEqual(await world.ask({ ...waiting, tasks: '[{"id":1}]' }), { error: "failed" });
+	for (const one of [seen, seen, secret]) assert.equal((await claim(on, one)).granted, false);
+	await look(LOOK);
+	const shownTo = async (who: PiRoamPrincipal, where: WorkspaceId) => {
+		const { tasks, sessions, others } = await waitingFor(who, where);
+		return { tasks, sessions: sessions.map(({ name }) => name), others };
+	};
+
+	assert.deepEqual(await shownTo(boss, top), { tasks: [task], sessions: ["Seen", "Secret"], others: 0 });
+	assert.deepEqual(await shownTo(friend, shared), { tasks: [], sessions: ["Seen"], others: 2 });
+
+	await archive(secret);
+	await machine("sandbox-1.sandbox").then((other) => claim(other, seen));
+	await world.ask({ ...waiting, tasks: "[]" });
+	await look(2 * LOOK);
+	assert.deepEqual(await shownTo(boss, top), { tasks: [], sessions: [], others: 0 });
+
+	// Nobody writes in it any more
+	const gaveUp = await session(on, "Gave up");
+	await look(3 * LOOK);
+	await claim(on, gaveUp);
+	await look(4 * LOOK);
+	assert.deepEqual((await shownTo(boss, top)).sessions, ["Gave up"]);
+	await look(25 * 60 * 60 * SECOND);
+	assert.deepEqual((await shownTo(boss, top)).sessions, []);
+});
+
 it("finishes a cleaning that the version before claims began", async () => {
 	const on = await machine("sandbox-0.sandbox");
 	const row = { name: "sandbox-0", isDirty: true, quietSince: 0, isCleaning: true, job: "old" };
@@ -669,7 +866,7 @@ it("stops an agent in a sandbox that another session uses, until it moves to a f
 	const provider = await chooseModel(world, script);
 	await claim(on, await session(on, "First"));
 	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
-	const second = await session(on, "Second", friends, model);
+	const second = await session(on, "Second", shared, model);
 	await look(0);
 
 	const results = await toolResults(second);
@@ -687,6 +884,12 @@ const start = (conversation: string) => {
 const hasFree = () => world.ask({ ask: "free_sandbox", conversation: "" });
 const sessionOfTask = (conversation: string) =>
 	world.root(async (ctx) => (await sessionFor(conversation, ctx)) as string as WorkspaceId);
+
+const parentOf = (workspace: WorkspaceId) =>
+	world.root(async (ctx) => {
+		const { info } = await ctx.get(Workspace, { workspace });
+		return (await until(info, () => true, ctx)).parent;
+	});
 
 it("runs a task in a free sandbox of its own, and gives it back", async () => {
 	const [used, on] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
@@ -712,13 +915,8 @@ it("runs a task in a free sandbox of its own, and gives it back", async () => {
 	assert.deepEqual(await world.ask({ ask: "last_message", conversation: "c1" }), { ok: "Done." });
 	const id = await sessionOfTask("c1");
 	assert.deepEqual(await claim(on, id), { granted: true });
-	const places = await world.root(async (ctx) => {
-		const { parent } = await until((await ctx.get(Workspace, { workspace: id })).info, () => true, ctx);
-		const { info } = await ctx.get(Workspace, { workspace: parent! });
-		return until(info, () => true, ctx);
-	});
-	// Beside Friends, so that nobody invited there sees it
-	assert.deepEqual([places.name, places.parent], ["aipet", shared]);
+	// The project that the task names, so that the friends in it see it
+	assert.equal(await parentOf(id), shared);
 	assert.deepEqual(await hasFree(), { ok: false });
 	assert.deepEqual(await world.ask(start("c2")), { error: "no_sandbox" });
 
@@ -728,6 +926,35 @@ it("runs a task in a free sandbox of its own, and gives it back", async () => {
 	await look(LOOK);
 	await look(DUE);
 	await eventually(async () => assert.deepEqual(cleans, [{ machine: on, name: "c1" }]));
+});
+
+/** Disables or enables This device in the project, as this person. */
+const setDevice = (principal: PagePerson, shown: boolean) =>
+	world.server.host.root(
+		async (ctx) => {
+			const device = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+			const place = withTicks(await ctx.get(Workspace, { workspace: shared }), "hide");
+			if (place === undefined) return false;
+			await place.hideThing({ thing: device as ThingId, shown }, ctx);
+			return true;
+		},
+		context,
+		{ principal },
+	);
+
+it("keeps the friends in a project, and its tasks, off the server", async () => {
+	const friend = await person(world.server, { name: "Sam", in: [shared], role: participant }, context);
+	const onlySandboxes = (project: string) => world.ask({ ask: "sandbox_only", conversation: "", project });
+	assert.deepEqual(await onlySandboxes("aipet"), { ok: false });
+	assert.deepEqual(await onlySandboxes("New"), { ok: false });
+
+	assert.equal(await setDevice(boss, false), true);
+
+	assert.deepEqual(await onlySandboxes("AIPET"), { ok: true });
+	assert.equal(await setDevice(friend, true), false);
+	await mkdir(start("c1").folder);
+	assert.deepEqual(await world.ask({ ...start("c1"), sandbox: "" }), { error: "failed" });
+	assert.equal(await sessionOfTask("c1"), undefined);
 });
 
 it("keeps no sandbox for a task that couldn't start", async () => {

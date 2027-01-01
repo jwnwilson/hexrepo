@@ -51,7 +51,7 @@ GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/
 
 ## Work with friends in sandboxes
 
-Friends can join your sessions and start their own, with their own login. Their sessions run in a **sandbox**: a separate pod without the server's secrets. Each sandbox has a preview address, where everyone allowed into Pi Roam sees the app change while the agent edits it.
+Sandboxes work in every project. You can invite friends to the projects you choose, and they join your sessions there with their own login. Every session in such a project runs in a **sandbox**: a separate pod without the server's secrets. Each sandbox has a preview address, where everyone allowed into Pi Roam sees the app change while the agent edits it.
 
 | Pod | Preview address |
 |---|---|
@@ -73,21 +73,30 @@ Check out the pull request's branch, then run these from this folder.
 
 Then merge. GitHub deploys it and restarts Pi Roam once. The sandboxes let nobody in until you run `make sandbox-key`, below.
 
-### Set up Pi Roam
+### Set up the sandboxes
 
-1. In Pi Roam, point at **New** in the sidebar, press **...** beside it, and choose **New project…**. Call it **Shared**, and choose the folder **Home**. No sessions will run there.
-2. Press **...** beside **Shared**, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**. Do it here, not in Friends, where a friend could undo it.
-   - **This device**, which is the server itself.
-   - **Agent to agent**, under **Agent tools**. With it on, friends' agents could give orders to the sessions that run on the server.
-3. Add each sandbox as a machine, once, and only in Shared. Press **...** beside **Shared**, then **New… > SSH host**:
+1. In Pi Roam, press **+** (**More to make**) beside **New** in the sidebar, then **New thing… > SSH host**. This puts the machine in Global, where every project can use it. Add each sandbox once:
    1. Host `sandbox-0.sandbox` (then `sandbox-1.sandbox`), port `2222`, user `pi`, and **Pi's key**.
    2. Choose **Test connection**, then **Trust this key**. The sign-in fails for now.
    3. Tick **Save anyway**, and choose **Make**.
-4. Press **...** beside **Shared**, then **New…**, and under **Things** choose **Sandboxes**. Make it yourself, because one that somebody else made does nothing. It tracks and cleans the sandboxes, and its page lists them after about 30 seconds.
-5. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Shared's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
-6. Run `make verify`. Every line must say `ok`.
-7. Press **...** beside **Shared**, then **New… > Project**. Call it **Friends**. Choose a model, and as its folder **Home** on a sandbox. New sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
-8. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
+2. Press **+** again, then **New thing… > Sandboxes**. Make it yourself, because one that somebody else made does nothing. It tracks and cleans the sandboxes, and its page lists them after about 30 seconds.
+3. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Global's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
+4. Run `make verify`. Every line must say `ok`.
+
+**If you set them up in a project called Shared before**, move them instead of making new ones. Archive every session that uses a sandbox first, and wait until **Sandboxes** says that each is free. Then press **...** beside each machine, and beside **Sandboxes**, choose **Move…**, and pick **Global**. Do step 4, and check after a minute that **Sandboxes** lists them all. Move the sessions you want to keep into your projects in Global, and move a whole project only if Global has none with its name. With two of the same name, tasks go to the older one, which may not be the one you share. Then archive Shared and Friends, and prepare each project that you share as below.
+
+### Share a project
+
+Do this for each project that you want friends in, **before you invite the first one**.
+
+1. Press **...** beside the project, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**:
+   - **This device**, which is the server itself. Every session here then has to run in a sandbox, [Notion tasks](#tasks-that-need-a-sandbox) included.
+   - **Agent to agent**, under **Agent tools**. With it on, friends could give orders to the sessions that run on the server, through the agents here.
+2. Under **Session defaults**, choose a model, and as the folder **Home** on a sandbox. Your new sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
+3. Look through the sessions that are already there. Friends can read all of them, so move or archive any they shouldn't see. Those that ran on the server can't go on here.
+4. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
+
+Anything that needs the server, such as the [weekly skills review](#weekly-skills-review), belongs in a project that you don't share.
 
 ### Let someone in, or remove them
 
@@ -95,32 +104,36 @@ To let someone in:
 
 1. Put their email address in `ALLOWED_EMAIL`, after yours, separated by a comma. `make secret NAME=ALLOWED_EMAIL` replaces the whole list, so copy all of it.
 2. Run `make deploy`.
-3. Press **...** beside **Friends**, choose **Settings**, then **Create link**. Choose the role **Editor**, and under **Options** set **Uses** to **One use**.
-4. Send them the link. To start a session, they click **Friends** in the sidebar.
+3. Press **...** beside [a project that is ready to share](#share-a-project), choose **Settings**, then **Create link**. Keep the role **Participant**, and under **Options** set **Uses** to **One use**.
+4. Send them the link. For another project, add them under **Add access** there, as a **Participant** too.
 
-**Never invite a friend to Global, Shared, or a project outside Shared.** Nothing stops you, and they could reach the server's secrets or change the machines.
+A Participant can read every session in the project that isn't private, and give its agent work. They can't start or archive sessions, so start one for them.
+
+**Never make a friend an Editor or Admin, and never invite one to Global.** Nothing stops you, but an Editor can turn **This device** back on, and then reach the server's secrets. For the same reason, refuse an agent in a shared project that asks you for the Admin role.
 
 To remove them:
 
-1. Use **Remove from this Pi**, not **Remove from here**, which leaves them the sessions that they created.
+1. Use **Remove from this Pi**, not **Remove from here**, which only takes them out of one project.
 2. Take their address out of `ALLOWED_EMAIL`.
 3. Run `make deploy`. This also closes the previews to them.
 
-A friend who signs out, or clears their browser, needs a new invite. Pi Roam may then treat them as a new person, without their earlier sessions.
+A friend who signs out, or clears their browser, needs a new invite. Pi Roam may then treat them as a new person.
 
 ### Day to day
 
 - **One session in each sandbox.** The first session in a sandbox keeps it until it is archived, or moves away, and the sandbox is cleaned. Any other agent there can't run anything. It is told to move to a free sandbox, or, if there is none, to stop and tell you. That holds for agents only: a terminal or file that a person opens isn't stopped.
-- **Which are free?** Open **Sandboxes** in the sidebar, under Shared. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under Friends.
+- **Which are free, and who uses the others?** Open **Sandboxes** in the sidebar. It shows each session, who started it or that it is a Notion task, since when, and who waits for a sandbox. People see only the names of sessions that they can open, and only you see the tasks that wait. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under the project.
+- **Take one back.** Only you can: press **Free it** in **Sandboxes**. It stops the session's agent, then [cleans](#when-a-sandbox-is-cleaned) the sandbox at once. The session stays open, but its agent can't use a sandbox again until one is free, and its files are in `~/.set-aside` on the old one. If it is a Notion task in progress, it becomes Blocked. Reply there to carry on, or set it to To Do to start again.
+- **Waiting sessions don't wake up by themselves.** Write in one when a sandbox is free. Notion tasks do start by themselves.
 - **Choose a free one.** A new session starts in the default sandbox, even if that is in use, and then its agent moves. To choose one yourself, press **Change folder** above the message box, then choose the sandbox and **Home**.
-- **You pay.** Friends' sessions are billed to your Claude key. When it reaches its spending limit, everything stops. Don't add your [ChatGPT plan](#use-a-chatgpt-plan-optional) to Shared or Friends.
-- **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge friends' pull requests yourself.
+- **You pay.** What friends ask for is billed to the model that the session uses: your Claude key, or your [ChatGPT plan](#use-a-chatgpt-plan-optional). When that reaches its limit, its sessions stop.
+- **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge their pull requests yourself.
 - **Previews run code that nobody has reviewed.** Never type a real password or key into one.
 - **After a deploy**, the sandboxes restart. Files stay and previews come back. Databases and other containers don't, until the agent starts them again.
 
 ### When a sandbox is cleaned
 
-About ten minutes after its last session is archived, a sandbox is cleaned and restarts.
+About ten minutes after its last session is archived, or at once if you press **Free it**, a sandbox is cleaned and restarts.
 
 | What | After cleaning |
 |---|---|
@@ -129,8 +142,6 @@ About ten minutes after its last session is archived, a sandbox is cleaned and r
 | Download caches and Docker images | Kept |
 
 **To bring files back**, restore the session with **Restore session…**, and ask its agent to fetch them from `~/.set-aside`. Do it within 7 days. After that, only what was pushed is left.
-
-Anyone in Friends can archive any session there, yours included. So commit and publish what matters.
 
 Cleaning protects the next job from leftovers and mistakes, not from someone who sets out to tamper with a sandbox. A later job can also read the files that were set aside. To be sure that nothing still runs, restart the pod, for example `kubectl delete pod -n pi-roam sandbox-0`. Its files, caches and Docker images stay even then.
 
@@ -152,7 +163,7 @@ The number is in [infra/app/sandbox-count](infra/app/sandbox-count), from 1 to 5
 
 1. On the pull request's branch, run `make sandbox-setup`, and add any new callback address in Auth0.
 2. Merge.
-3. In Shared, add the new SSH machine, as in [Set up Pi Roam](#set-up-pi-roam).
+3. Add the new SSH machine in Global, as in [Set up the sandboxes](#set-up-the-sandboxes).
 4. Run `make sandbox-key` from an updated `main`, then **Test connection**.
 
 **Fewer:** the highest numbers go. Archive their sessions first, and keep their machines in Pi Roam until the deploy is done. The deploy stops if a sandbox that it would remove is in use. A removed sandbox's files stay on the node.
@@ -177,13 +188,15 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 
 ### Tasks that need a sandbox
 
-Tick the optional **Sandbox** checkbox before you set a task to To Do, and it runs in one of the [sandboxes](#work-with-friends-in-sandboxes) instead of on the server. Its preview's address goes in the pull request. This needs the sandboxes set up, with a default model that works in **Shared**.
+Tick the optional **Sandbox** checkbox before you set a task to To Do, and it runs in one of the [sandboxes](#work-with-friends-in-sandboxes) instead of on the server. Its preview's address goes in the pull request. This needs the sandboxes set up.
 
-- **If none is free, the task waits** in To Do, and a comment says so. It starts by itself once one is. Tasks without the tick go ahead of it.
-- **It keeps its sandbox** while it is Blocked or In Review, so you can try the preview. It gives it back when it is merged, when you archive it, or when you move it to Done, Backlog or To Do. Cleaning starts about ten minutes later.
-- **With two sandboxes, two such tasks in review use both.** Friends then have none, until you finish one.
+A task in a [project that you share](#share-a-project) always does this, ticked or not.
+
+- **If none is free, the task waits** in To Do, and a comment says so. It starts by itself once one is. Tasks that don't need one go ahead of it.
+- **It keeps its sandbox** while it is Blocked or In Review, so you can try the preview. It gives it back when it is merged, when you archive it, or when you move it to Done, Closed, Backlog or To Do. Cleaning starts about ten minutes later.
+- **With two sandboxes, two such tasks in review use both.** Nothing else can start in a shared project until you finish one.
 - **Starting again** with To Do begins a new session in a clean sandbox, on the same branch. Anything that wasn't published is [set aside](#when-a-sandbox-is-cleaned).
-- **Its session is in Shared**, in a project named like the task's, and not with the sessions of other tasks. Friends who are only invited to **Friends** don't see it, but can open its preview.
+- **Its session is in [the task's project](#projects)**, like any other task's. Friends in that project can follow it and give its agent work.
 - The agent there holds none of the server's secrets, and publishes with `open-pr`.
 
 Each task is billed to the Claude key. Pi Roam starts up to 10 a day, on top of OpenHands' 10.
@@ -282,7 +295,7 @@ A service such as Datadog or GitHub can call a web address when something happen
 
 [Set up the sandboxes](#work-with-friends-in-sandboxes) first. **Never let a webhook's agent work on This device:** whoever can write in an alert can try to mislead it, and there it can read the server's secrets.
 
-1. Press **...** beside **Shared**, then **New… > Project**. Call it **Alerts**, and don't invite anybody to it.
+1. Press **+** (**More to make**) beside **New**, then **New project…**. Call it **Alerts**, and don't invite anybody to it. In its settings, disable **This device** and **Agent to agent**, as in [Share a project](#share-a-project).
 2. Open **Automations**, then **New automation**, and choose **Alerts**.
 3. Fill it in:
    - **Start from:** Webhook.
@@ -295,9 +308,9 @@ A service such as Datadog or GitHub can call a web address when something happen
    - **Most runs an hour:** 3. Every run is billed to the Claude key.
    - **Seconds between runs:** 0. Otherwise a second alert within 10 seconds is lost.
 4. Open the automation and choose **Make a secret**. Copy it now, because it is shown once.
-5. Give the service the **Address** and the secret:
+5. Give the service the address and the secret. The page may show an address at `radius.earendil.com`, which is Pi's own relay. Use yours instead, with the same last part: `https://roam.jwnwilson.co.uk/x/superdao.automations/hook/<last part>`.
    - **Secret token:** send it as the header `Authorization: Bearer <secret>`.
-   - **GitHub signature:** in the repository on GitHub, open **Settings > Webhooks > Add webhook**. Paste the **Address** as the **Payload URL** and the secret as **Secret**, and choose the content type `application/json`. GitHub then signs each call itself.
+   - **GitHub signature:** in the repository on GitHub, open **Settings > Webhooks > Add webhook**. Paste the address as the **Payload URL** and the secret as **Secret**, and choose the content type `application/json`. GitHub then signs each call itself.
 6. Send a test, and look under **Runs**.
 
 ```text
@@ -321,6 +334,35 @@ Good to know:
 - **To stop one,** switch it off. If a secret leaks, choose **Replace the secret**.
 - **A friend who can edit a project** can make one there, and its runs are billed to you.
 - **Everybody's calls share one limit,** about five a second. Over it, callers get 503, and most services try again.
+
+### Look into failed deploys
+
+An agent can look into each failed run on `main` of a workflow that deploys. [deploy_alerts.yaml](../../.github/workflows/deploy_alerts.yaml) calls the webhook. Don't add a webhook in GitHub's settings for this: GitHub also reports every run that starts or passes, which would use up the hourly limit.
+
+1. Make an automation as above, with **Proof** set to **Secret token** and **Only these events** set to `deploy_failed`. Choose **Make a secret**, and copy it.
+2. Give both to GitHub. Each command asks for the value, so that it doesn't stay in your shell's history:
+
+   ```bash
+   gh secret set ALERTS_URL --env production
+   ```
+
+   ```bash
+   gh secret set ALERTS_SECRET --env production
+   ```
+
+Until both are set, nothing is sent. A run that was cancelled, or that made way for a newer version, isn't reported. One that ran out of time is. If Pi Roam can't be reached for about ten minutes, such as when its own deploy broke it, the **Deploy Alerts** run fails instead. It also fails if the automation doesn't start an agent.
+
+## Draw on a whiteboard
+
+**Whiteboards** in the sidebar opens your [Excalidraw](https://github.com/excalidraw/excalidraw) boards, like the **Whiteboard** app in OpenHands. This is the plugin [Whiteboard](https://github.com/Yassimba/loom/tree/main/extensions/whiteboard) by Yassimba.
+
+- **To start one,** choose **Whiteboards**, then **New whiteboard**. It opens a new session with an empty board. In a session that you already have, press **Whiteboard** at the top right.
+- **Agents can draw too.** Ask for it: "Draw our plan on the whiteboard." They see what you selected, so "make this one blue" works. They see pen drawings and images only while somebody has the board open.
+- **Everybody in a session shares its board,** and sees changes at once. In [a shared project](#share-a-project), a Participant can draw on it.
+- **Agents can suggest new sessions** for the items on a board. Nothing starts until you press **Start**, and a Participant can't. Read each task first, because anybody who can draw can change it. Each session costs as much as one you start yourself.
+- **In a [sandbox](#day-to-day), each of these sessions needs its own,** the one with the board too, and keeps it until you archive it. So don't start more than there are free sandboxes. The agents of the others stop at once, and can't draw either.
+- **Boards live in Pi Roam's own data,** which has no backups, and go when their session is deleted. The **☰** menu on the board saves it as a file, which Excalidraw and OpenHands' app can open.
+- **Nothing goes to Excalidraw's own servers.** The plugin brings its own copy, and Pi Roam's page blocks other sites. So some of Excalidraw's fonts, its public libraries and embedded videos don't work.
 
 ## Fork a session
 
@@ -370,8 +412,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) and [dictation](#dictate-a-message) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard) and [dictation](#dictate-a-message) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 

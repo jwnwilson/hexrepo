@@ -78,6 +78,12 @@ check "loads the task plugin" \
   "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
 check "loads the Automations plugin" \
   "pi-roam plugin list | grep -E 'superdao.automations +required'"
+check "loads the Whiteboard plugin" \
+  "pi-roam plugin list | grep -E 'yassimba.whiteboard +required'"
+# Its script is a file that the plugin brings, named after its contents
+check "serves Excalidraw itself" \
+  "path=\$(grep -o '/x/yassimba[^\"]*' /opt/pi-plugins/whiteboard/vendor/address.ts) &&
+    curl -fs --compressed -H 'Host: pi.example.com' http://127.0.0.1:8799\$path | grep -q 'excalidraw 0.18.1'"
 check "loads the dictation plugin" \
   "pi-roam plugin list | grep -E 'andornaut.whisper-dictation +required'"
 check "gives agents no tool to redirect the microphone" \

@@ -26,7 +26,7 @@ def test_source_images_are_pinned() -> None:
 def test_other_peoples_code_is_pinned() -> None:
     # A plugin runs with all of Pi Roam's access, and a branch or tag can change
     sources = re.findall(r"^ADD ([^\\\n]+)", DOCKERFILE, re.MULTILINE)
-    code = r"https://github\.com/\S+\.git#[0-9a-f]{40}(:\w+)? "
+    code = r"https://github\.com/\S+\.git#[0-9a-f]{40}(:[\w/]+)? "
     # The model, by its content
     model = (
         r"--chmod=644 --checksum=sha256:[0-9a-f]{64} "

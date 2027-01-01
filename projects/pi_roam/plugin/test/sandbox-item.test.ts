@@ -26,7 +26,7 @@ it("the owner can make the item from the project's menu", async () => {
 		await browser.evaluate(`${isNew}.click()`);
 		await browser.click(`[data-things-make="${SandboxesKind.name}"]`);
 
-		const empty = "Add the sandboxes as SSH machines in this project.";
+		const empty = "Add the sandboxes as SSH machines here.";
 		await browser.wait(`document.querySelector("main")?.textContent.includes(${JSON.stringify(empty)})`);
 		assert.match(await browser.evaluate<string>("location.pathname"), /\/t\//);
 		assert.deepEqual(browser.errors, []);

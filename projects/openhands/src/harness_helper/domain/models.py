@@ -28,9 +28,10 @@ class Status(StrEnum):
     BLOCKED = "Blocked"
     IN_REVIEW = "In Review"
     DONE = "Done"
+    CLOSED = "Closed"  # Won't be done
 
 
-CLOSED = (Status.BACKLOG, Status.DONE)
+NOT_OPEN = (Status.BACKLOG, Status.DONE, Status.CLOSED)  # No agent works on them
 WAITING = (Status.BLOCKED, Status.IN_REVIEW)  # For the owner
 
 

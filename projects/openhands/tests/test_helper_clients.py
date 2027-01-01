@@ -155,6 +155,7 @@ def test_lists_only_the_open_tasks_in_the_view() -> None:
         "and": [
             {"property": "Status", "status": {"does_not_equal": "Backlog"}},
             {"property": "Status", "status": {"does_not_equal": "Done"}},
+            {"property": "Status", "status": {"does_not_equal": "Closed"}},
         ]
     }
     assert query["sorts"] == [{"timestamp": "created_time", "direction": "ascending"}]
@@ -628,6 +629,14 @@ def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
     assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
 
 
+def test_closes_a_pull_request_without_merging(tmp_path: Path) -> None:
+    pull_requests, sent = github(tmp_path)
+
+    pull_requests.close(PULL)
+
+    assert sent == [("PATCH", "/repos/me/hexrepo/pulls/9", {"state": "closed"})]
+
+
 @pytest.mark.parametrize(
     "answer", [{"data": {}}, {"errors": [{"type": "FORBIDDEN"}], "data": None}]
 )
@@ -804,3 +813,13 @@ def test_an_odd_failure_is_a_service_error(answer: Any) -> None:
 
     with pytest.raises(ServiceError, match="unexpected"):
         OpenHandsAgent(http).failure("c-1", datetime(2027, 1, 5, tzinfo=UTC))
+
+
+def test_an_older_board_without_closed_still_passes_the_check() -> None:
+    """Or a paused server couldn't be resumed."""
+    notion = fake_notion.FakeNotion()
+    notion.add(1, "To Do")
+    notion.has_closed = False
+
+    assert notion.board().problems() == ()
+    assert notion.board().has_closed() is False

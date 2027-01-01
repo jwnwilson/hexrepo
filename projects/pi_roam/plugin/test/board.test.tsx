@@ -18,7 +18,7 @@ it("shows OpenHands' board, with links inside Pi Roam", async () => {
 	page.render(<BoardPage address={address} ask={ask} task={null} memory={newMemory()} />);
 
 	assert.equal((await findCard(page)).getAttribute("href"), "/board/a");
-	assert.deepEqual(asked, [{ do: "list" }]);
+	assert.deepEqual(asked, [{ do: "list", closed: false }]);
 });
 
 it("keeps what was typed while the owner looks at the board", async () => {

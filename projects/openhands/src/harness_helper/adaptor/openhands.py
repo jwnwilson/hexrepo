@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -10,6 +11,7 @@ import httpx
 from harness.agent_profile import PROFILES
 from harness_helper.adaptor.http import call
 from harness_helper.domain.errors import Busy, Full, NotFound, ServiceError
+from harness_helper.domain.models import Task
 
 # Replies that only the OpenHands chat shows. See infra/agent/CLAUDE.md.
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
@@ -50,10 +52,17 @@ class OpenHandsAgent:
             return None
         return str(session["execution_status"])
 
+    def is_sandbox_only(self, project: str) -> bool:
+        """Never, because it has no projects of its own."""
+        return False
+
     def has_free_sandbox(self) -> bool:
         """Always, because its agents start sandboxes themselves, and a new one
         replaces the oldest."""
         return True
+
+    def show_waiting(self, tasks: Sequence[Task]) -> None:
+        """Nothing to do, because none ever waits."""
 
     def release(self, conversation_id: str) -> None:
         """Nothing to do, for the same reason."""

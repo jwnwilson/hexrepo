@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "yassimba.whiteboard",
+	"version": "0.1.0",
+	"title": "Whiteboard for tests",
+	"description": "The Whiteboard plugin's entry in the sidebar, without the rest."
+}

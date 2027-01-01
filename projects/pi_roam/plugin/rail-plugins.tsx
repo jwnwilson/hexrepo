@@ -1,5 +1,5 @@
 // The plugins' entries in the coding app's sidebar, together above the sessions, with a line below them. Pi Roam lists
-// the board among the sessions, and the Automations plugin puts itself below them. Neither can be moved, so both are
+// the board among the sessions, and the other plugins put themselves elsewhere. None can be moved, so all are
 // drawn here, and hidden there only while they show here: a new version that names them differently shows them twice
 // rather than not at all.
 import { SideNavigation } from "@earendil-works/elanor-react";
@@ -18,6 +18,7 @@ type RailProps = { readonly root: WorkspaceId; readonly model: RailModel };
 const OTHERS = [
 	// Only the one that isn't in our own group
 	{ name: "superdao.automations.open", drawn: "[data-coding-rail-actions] > [data-automations-rail]" },
+	{ name: "yassimba.whiteboard.boards", drawn: '[data-coding-rail-actions] > [title="Whiteboards"]' },
 ] as const;
 
 /** Below Search (2). */
