@@ -9,6 +9,7 @@ SANDBOX=$NAME-sandbox
 PUBLISHER=$NAME-github
 NO_CONTAINERS=$NAME-docker
 HOOKS=$NAME-hooks
+HOOKS_USER=65532
 VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket")
 
 OWNER=owner@example.com
@@ -82,7 +83,7 @@ check "refuses a webhook without its secret" \
 nginx=$(sed -nE '/name: nginx$/,/newTag/s/^ *new(Name|Tag): //p' \
   "$(dirname "$0")/../infra/app/kustomization.yaml" | paste -s -d : -)
 docker run -d --name "$HOOKS" --add-host "roam:$address" --read-only --cap-drop ALL \
-  --security-opt no-new-privileges --user 65532:65532 --tmpfs /tmp:uid=65532 \
+  --security-opt no-new-privileges --user "$HOOKS_USER" --tmpfs "/tmp:uid=$HOOKS_USER" \
   -v "$(cd "$(dirname "$0")/../infra/app" && pwd)/hooks.conf:/etc/nginx/nginx.conf:ro" \
   "$nginx" > /dev/null
 hooks=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$HOOKS")
