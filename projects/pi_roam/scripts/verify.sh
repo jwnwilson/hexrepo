@@ -63,14 +63,23 @@ is_blocked() { # address, port. GitHub first, to prove the network itself works
 }
 # In curl, 7 is "refused" and 28 is "timed out". Pi Roam answers 403 to a pod
 # name, so only a failed connection counts.
-# shellcheck disable=SC2016 # The pod expands these, not this script
-unreachable='{ curl -s -m 5 http://roam.pi-roam:8799/; code=$?; [ $code = 7 ] || [ $code = 28 ]; }'
 ingress_only_reaches_the_login() {
   ../raspberry_kube/scripts/check-ingress-access.sh "login.$NAMESPACE:4180" roam.pi-roam:8799
 }
-openhands_cannot_reach_it() {
+openhands_cannot_reach() { # host:port
   kubectl exec -n openhands canvas-0 -c canvas -- sh -c \
-    "curl -fsS -m 10 -o /dev/null https://api.github.com && $unreachable"
+    "curl -fsS -m 10 -o /dev/null https://api.github.com &&
+      { curl -s -m 5 http://$1/; code=\$?; [ \$code = 7 ] || [ \$code = 28 ]; }"
+}
+# Only a refusal or no answer passes. It has no curl or shell tools, but it has Python
+whisper_has_no_internet() {
+  kubectl exec -n "$NAMESPACE" deployment/whisper -c whisper -- /usr/src/.venv/bin/python3 -c '
+import socket, sys
+try:
+    socket.create_connection(("1.1.1.1", 443), 5)
+except (TimeoutError, ConnectionRefusedError):
+    sys.exit(0)
+sys.exit(1)'
 }
 
 # With the right name and email, from the containers that the agent starts. That
@@ -144,7 +153,10 @@ done
 check "Pi Roam accepts its public name" answers "$ui_host" 200
 check "Pi Roam refuses other names" answers other.example 403
 check "the ingress only reaches the login" ingress_only_reaches_the_login
-check "OpenHands cannot reach Pi Roam" openhands_cannot_reach_it
+check "OpenHands cannot reach Pi Roam" openhands_cannot_reach roam.pi-roam:8799
+check "Pi Roam reaches Whisper" in_pod roam "timeout 5 bash -c '</dev/tcp/whisper/10300'"
+check "OpenHands cannot reach Whisper" openhands_cannot_reach whisper.pi-roam:10300
+check "Whisper cannot reach the internet" whisper_has_no_internet
 # OpenHands is deployed separately, and may still have the version without it
 if [[ $(kubectl get service board -n openhands -o jsonpath='{.spec.ports[*].port}') == *8011* ]]; then
   check "the Approve button reaches the service that approves" in_pod roam \

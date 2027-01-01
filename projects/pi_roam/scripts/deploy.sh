@@ -107,6 +107,7 @@ fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/sandbox --timeout="$ROLLOUT_TIMEOUT"
+kubectl rollout status -n "$NAMESPACE" deployment/whisper --timeout="$ROLLOUT_TIMEOUT"
 for number in ${previews//,/ }; do
   kubectl rollout status -n "$NAMESPACE" "deployment/preview-$number" --timeout="$ROLLOUT_TIMEOUT"
 done

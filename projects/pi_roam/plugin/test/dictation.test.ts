@@ -89,19 +89,23 @@ async function openDraft() {
 	return browser;
 }
 
-async function dictate(browser: OpenedPage["browser"]): Promise<void> {
-	await browser.click(DICTATE);
+/** Records for long enough that the recorder has something. */
+async function record(browser: OpenedPage["browser"], start: string): Promise<void> {
+	await browser.evaluate(MICROPHONE);
+	await browser.click(start);
 	await browser.wait(exists(STOP));
-	// Long enough for the recorder to have something
 	await new Promise((resolve) => setTimeout(resolve, 600));
 	await browser.click(STOP);
 }
 
-it("puts what was said in the message box, after what was typed", async () => {
+it("puts what was said after what was typed, also once the microphone was refused", async () => {
 	const browser = await openDraft();
-	await browser.evaluate(MICROPHONE);
+	await browser.evaluate(REFUSED);
+	await browser.click(DICTATE);
+	await browser.wait(exists(RETRY));
+	assert.match(await browser.evaluate<string>(problem), /Permission denied/);
 
-	await dictate(browser);
+	await record(browser, RETRY);
 
 	await browser.wait(`${draft} === "Hello open a pull request"`);
 	assert.ok(whisper.received() > 0);
@@ -110,28 +114,14 @@ it("puts what was said in the message box, after what was typed", async () => {
 
 it("keeps the draft and says so when Whisper doesn't answer", async () => {
 	const browser = await openDraft();
-	await browser.evaluate(MICROPHONE);
 	await whisper.close();
 
-	await dictate(browser);
+	await record(browser, DICTATE);
 
 	await browser.wait(exists(RETRY));
 	// Not a problem with the recording, which comes first
 	assert.match(await browser.evaluate<string>(problem), /ECONNREFUSED|failed|refused/i);
 	assert.equal(await browser.evaluate(draft), "Hello");
-});
-
-it("works again after the microphone was refused", async () => {
-	const browser = await openDraft();
-	await browser.evaluate(REFUSED);
-
-	await browser.click(DICTATE);
-	await browser.wait(exists(RETRY));
-	assert.match(await browser.evaluate<string>(problem), /Permission denied/);
-
-	await browser.evaluate(MICROPHONE);
-	await browser.click(RETRY);
-	await browser.wait(exists(STOP));
 });
 
 it("lets a friend with one project dictate, but not see where the sound goes", async () => {

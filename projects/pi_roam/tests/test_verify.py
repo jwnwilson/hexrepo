@@ -73,6 +73,9 @@ def test_checks_each_sandbox(checked: Path, number: int) -> None:
             {"BROKEN": "exec -n pi-roam sandbox-2 -c docker"},
             "sandbox-2 holds none of the server's secrets",
         ),
+        ({"BROKEN": "/dev/tcp/whisper/10300"}, "Pi Roam reaches Whisper"),
+        ({"BROKEN": "whisper.pi-roam:10300"}, "OpenHands cannot reach Whisper"),
+        ({"BROKEN": "deployment/whisper"}, "Whisper cannot reach the internet"),
         # Without its address, a check that expects no answer would always pass
         ({"BROKEN": "get pod sandbox-1"}, "Can't look up sandbox-1's address"),
     ],

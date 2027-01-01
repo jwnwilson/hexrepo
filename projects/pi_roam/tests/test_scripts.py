@@ -89,6 +89,13 @@ def test_deploy_applies_everything_and_shows_no_secret(cluster: Path) -> None:
     assert ROAM_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
 
 
+def test_deploy_waits_for_whisper(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh", FAILS="deployment/whisper")
+
+    assert code == 1
+    assert "Deployed." not in output
+
+
 def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
     run(cluster, "deploy.sh")
 
@@ -192,7 +199,7 @@ def test_deploy_keeps_the_running_image_unless_given_another(
 
     assert code == 0, output
     # Pi Roam's, and two containers in each sandbox
-    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"] * 3
+    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"] * 4
 
 
 @pytest.mark.parametrize(
