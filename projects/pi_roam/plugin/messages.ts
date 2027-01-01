@@ -17,6 +17,7 @@ export const messages = tasksPlugin.messages({
 		forkedFrom: "Open the original",
 		sandboxes: "Sandboxes",
 		seeSandboxes: "See the sandboxes",
+		workInSandboxes: "Work in the sandboxes",
 		noSandboxes: "Add the sandboxes as SSH machines in this project.",
 		free: "Free",
 		inUse: "In use",

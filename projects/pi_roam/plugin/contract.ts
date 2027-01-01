@@ -5,6 +5,7 @@ import {
 	arr,
 	bool,
 	int,
+	lit,
 	method,
 	nul,
 	obj,
@@ -19,6 +20,7 @@ import {
 	viewer,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
@@ -95,11 +97,32 @@ export type Sandbox = Static<typeof Sandbox>;
  * The sandboxes among the SSH machines of its own project. An administrator can make one, and a friend is one in the
  * projects that they make. So `sandboxes.ts` uses only the owner's, and any other stays empty.
  */
-export const SandboxesKind = tasksPlugin.thing("sandboxes", {
+const SandboxesKindV1 = tasksPlugin.thing("sandboxes", {
 	version: 1,
 	make: { atLeast: admin, for: "people" },
 	input: obj({}),
 	state: { sandboxes: arr(Sandbox) },
 	ticks: { read: { label: messages.message("seeSandboxes"), for: "people", gives: ["sandboxes"], atLeast: viewer } },
 });
+
+/** Whether a session may use a machine. `free` are sandboxes that it could use instead. */
+export const Claimed = union([
+	obj({ granted: lit(true) }),
+	obj({
+		granted: lit(false),
+		sandbox: str(),
+		reason: oneOf("in_use", "cleaning"),
+		free: arr(obj({ name: str(), machine: MachineId })),
+	}),
+]);
+export type Claimed = Static<typeof Claimed>;
+
+/** Its agents hold it too, which puts the gate in `worker.ts` on their tools. */
+export const SandboxesKind = SandboxesKindV1.evolve(
+	(edit) =>
+		edit
+			.addMethod("claim", obj({ machine: MachineId }), Claimed)
+			.addTick("work", { label: messages.message("workInSandboxes"), gives: ["claim"] }),
+	{ for: { work: "agents" }, atLeast: { work: viewer } },
+);
 export const SandboxesView = tasksPlugin.view("sandboxes");

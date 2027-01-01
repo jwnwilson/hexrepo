@@ -1,16 +1,61 @@
-// Runs on every session's worker: reads and writes its history for the server, and limits its agents' tools.
-import { allow, type Context, constant, contribute, defineFacet, deny, until } from "@earendil-works/pi-roam/v1";
-import { conversationId } from "@earendil-works/pi-roam/v1/harness";
+// Runs on every session's worker: reads and writes its history for the server, and limits its agents: which tools they
+// have, and that they stay out of a sandbox that another session uses.
+import {
+	allow,
+	type Context,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	reportError,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { chord, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import {
+	HarnessPlugins,
+	SessionHarness,
+	SessionSettings,
+	thingHarness,
+} from "@earendil-works/pi-roam/v1/worker/harness";
 import { AUTOMATION_GATE } from "./automation-gate.ts";
-import { SessionHistory } from "./contract.ts";
+import { SandboxesKind, SessionHistory } from "./contract.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
 import { tasksPlugin } from "./plugin.ts";
+import { NOT_KNOWN, refusal, usesMachine } from "./sandbox-gate.ts";
 
 export default defineFacet((host) => {
 	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
 		self.contribute(HarnessPlugins, [AUTOMATION_GATE]);
+		return {};
+	});
+	// Only for sessions in a project with the sandboxes, because only their agents hold the item
+	contribute(host, tasksPlugin.id("sandbox-gate"), (self) => {
+		const harness = self.registry(SessionHarness);
+		thingHarness(self, SandboxesKind, (things) => {
+			const [item] = things.flatMap(({ ref }) => withTicks(ref, "work") ?? []);
+			if (item === undefined) return {};
+			const beforeTool = hook(ToolTask, {
+				beforeTool: async ({ name }, { conversationId: id }, context) => {
+					if (!usesMachine(name)) return undefined;
+					try {
+						if (harness.value === undefined) throw new Error("The session isn't open");
+						const location = await harness.value.location(conversationKey(id), context);
+						if (location === undefined) return undefined;
+						const { machine } = location;
+						const answer = await chord((ctx) => item.claim({ machine }, ctx), context);
+						return answer.granted ? undefined : { block: refusal(answer) };
+					} catch (error) {
+						context.abortSignal?.throwIfAborted();
+						reportError("Agent tasks: could not ask for a sandbox", error, context);
+						return { block: NOT_KNOWN };
+					}
+				},
+			});
+			return { hooks: [beforeTool] };
+		});
 		return {};
 	});
 	host.serve(

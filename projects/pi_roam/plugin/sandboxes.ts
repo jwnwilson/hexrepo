@@ -18,12 +18,13 @@ import {
 	type ThingId,
 	until,
 	type Watchable,
-	type WorkspaceId,
+	WorkspaceId,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
-import { type Sandbox, SandboxesKind } from "./contract.ts";
+import { Claimed, type Sandbox, SandboxesKind } from "./contract.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { NOTHING, SandboxKeeper, type Shown } from "./sandbox-keeper.ts";
 import { Items, Sessions } from "./sandbox-sight.ts";
@@ -42,6 +43,8 @@ export const Sandboxes = tasksPlugin.local("sandboxes-keeper", {
 	members: {
 		/** Looks once, and starts what is due. It never waits for a `clean`. */
 		look: method(obj({ now: int() })),
+		/** Asked before an agent of this session uses a machine. It gives a free sandbox to the first that asks. */
+		claim: method(obj({ machine: MachineId, session: WorkspaceId }), Claimed),
 	},
 });
 
@@ -71,10 +74,19 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 				await keeper.look(now);
 				return null;
 			},
+			claim: ({ machine, session }, ctx) => keeper.claim(machine, session, ctx),
 		};
 	});
 	thingServer(host, SandboxesKind, {
-		implement: ({ thing, caller, self }) => ({ sandboxes: () => sandboxesFor(thing, caller, self) }),
+		implement: ({ thing, caller, self }) => ({
+			sandboxes: () => sandboxesFor(thing, caller, self),
+			claim: async ({ machine }, ctx) => {
+				// Never happens: only agents get it
+				if (caller.kind !== "agent") throw new Error("Only an agent may claim a sandbox");
+				const session = caller.session as string as WorkspaceId;
+				return (await ctx.get(Sandboxes, {})).claim({ machine, session }, ctx);
+			},
+		}),
 		made: async ({ thing, by }, ctx) => {
 			if (by.kind === "person") await (await ctx.get(SandboxStore, {})).madeBy({ thing, person: by.person }, ctx);
 		},

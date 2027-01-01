@@ -1,0 +1,21 @@
+// What an agent hears about a sandbox that it can't use.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { refusal, usesMachine } from "../sandbox-gate.ts";
+
+const TAKEN = { granted: false, sandbox: "sandbox-0", reason: "in_use" } as const;
+
+it("asks about every tool but those that only reach Pi Roam", () => {
+	const asked = ["bash", "read", "write", "edit", "terminal", "a_new_tool"];
+	assert.deepEqual(asked.filter(usesMachine), asked);
+	// Or a refused agent couldn't move to another sandbox
+	const free = ["codemode", "pi__sessions__session__configure", "pi__things__workspace__things"];
+	assert.deepEqual(free.filter(usesMachine), []);
+});
+
+it("names a free sandbox, or says to stop", () => {
+	const moves = refusal({ ...TAKEN, free: [{ name: "sandbox-1", machine: "m1" as never }] });
+	assert.match(moves, /Another session is using sandbox-0.*sandbox-1 is free.*"machine":"m1"/);
+	const stops = refusal({ ...TAKEN, reason: "cleaning", free: [] });
+	assert.match(stops, /sandbox-0 is being cleaned.*no other sandbox is free. Stop here/);
+});

@@ -110,9 +110,9 @@ A friend who signs out, or clears their browser, needs a new invite. Pi Roam may
 
 ### Day to day
 
-- **One job in each sandbox.** A sandbox is in use while a session that isn't archived works in it. Nothing stops a second session there, and both then share the files and the preview.
+- **One session in each sandbox.** The first session in a sandbox keeps it until it is archived, or moves away, and the sandbox is cleaned. Any other agent there can't run anything. It is told to move to a free sandbox, or, if there is none, to stop and tell you. That holds for agents only: a terminal or file that a person opens isn't stopped.
 - **Which are free?** Open **Sandboxes** in the sidebar, under Shared. Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under Friends.
-- **Choose a free one.** A new session starts in the default sandbox, even if that is in use. To use another, press **Change folder** above the message box, then choose the sandbox and **Home**.
+- **Choose a free one.** A new session starts in the default sandbox, even if that is in use, and then its agent moves. To choose one yourself, press **Change folder** above the message box, then choose the sandbox and **Home**.
 - **You pay.** Friends' sessions are billed to your Claude key. When it reaches its spending limit, everything stops. Don't add your [ChatGPT plan](#use-a-chatgpt-plan-optional) to Shared or Friends.
 - **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge friends' pull requests yourself.
 - **Previews run code that nobody has reviewed.** Never type a real password or key into one.
@@ -259,7 +259,7 @@ The sidebar can show two entries called **Automations**. The one with a number a
    - **Only these events:** the names to act on, such as `Triggered`. The plugin reads the name from `type` in the message, or from GitHub's header.
    - **Instructions:** what to do, such as those below.
    - **Runs in:** A new session each time.
-   - **Folder:** **Home** on a sandbox that nobody else uses. [Cleaning](#when-a-sandbox-is-cleaned) moves any other folder away, and then every alert fails. The sandbox counts as in use until you archive the session.
+   - **Folder:** **Home** on a sandbox that nobody else uses. [Cleaning](#when-a-sandbox-is-cleaned) moves any other folder away, and then every alert fails.
    - **Tools:** All. With **Read only**, the agent can't run commands, so it can't fix anything.
    - **Most runs an hour:** 3. Every run is billed to the Claude key.
    - **Seconds between runs:** 0. Otherwise a second alert within 10 seconds is lost.
@@ -283,6 +283,7 @@ Good to know:
 
 - **Only these calls go round the Auth0 login.** A small filter, `infra/app/hooks.conf`, passes on `POST` to `/x/superdao.automations/hook/...` and nothing else. The plugin then checks the secret.
 - **The same message twice starts one agent.** So include something that changes with each incident, such as its number.
+- **Archive each alert's session when you are done with it.** Until then it [keeps its sandbox](#day-to-day). The next alert's agent moves to a free one, or stops if there is none, and that alert isn't worked on.
 - **Alerts over the hourly limit are dropped,** but stay in the list of runs.
 - **To stop everything,** use **Pause all** on the **All** tab of **Automations**. To stop one, switch it off. If a secret leaks, choose **Replace the secret**.
 - **Agents can't make, change or run these automations,** only people can. An agent can still rename or delete one that is inside its own session, so make them in a project. A friend who can edit a project can make one there, and its runs are billed to you.
