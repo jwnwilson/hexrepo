@@ -125,7 +125,7 @@ export class SandboxKeeper {
 			const sandboxes = await Promise.all(
 				found.sandboxes.map(async (sandbox) => {
 					const holder = (await claimOf(sandbox.name, ctx)) ?? (await claimForOldest(sandbox, ctx));
-					const sessions = sandbox.sessions.filter(({ id }) => holder === undefined || id === holder);
+					const sessions = sandbox.sessions.filter(({ id }) => id === holder);
 					return { ...sandbox, sessions };
 				}),
 			);

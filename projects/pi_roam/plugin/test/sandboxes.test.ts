@@ -614,6 +614,16 @@ it("gives a sandbox to a waiting session only once it is cleaned", async () => {
 	assert.equal(cleans.length, 1);
 });
 
+it("finishes a cleaning that the version before claims began", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const row = { name: "sandbox-0", isDirty: true, quietSince: 0, isCleaning: true, job: "old" };
+	await world.root(async (ctx) => (await ctx.get(SandboxStore, {})).save(row, ctx));
+	const waiting = await session(on);
+	await look(0);
+	assert.deepEqual(await claim(on, waiting), { ...TAKEN, reason: "cleaning", free: [] });
+	await eventually(async () => assert.equal(cleans.length, 1));
+});
+
 it("gives a sandbox back to a session that is restored in time", async () => {
 	const on = await machine("sandbox-0.sandbox");
 	const [holder, waiting] = [await session(on), await session(on)];
@@ -652,7 +662,7 @@ it("stops an agent in a sandbox that another session uses, until it moves to a f
 	const script = [
 		callAnswer("bash", { command: "true" }),
 		callAnswer("codemode", { code: `return await tools.${configure}(${JSON.stringify(move)})` }),
-		callAnswer("bash", { command: "true" }),
+		callAnswer("bash", { command: "echo ran-$((40 + 2))" }),
 		"Done.",
 	];
 	const provider = await chooseModel(world, script);
@@ -664,7 +674,8 @@ it("stops an agent in a sandbox that another session uses, until it moves to a f
 	const results = await toolResults(second);
 
 	assert.match(results[0]!, /Another session is using sandbox-0.*sandbox-1 is free/);
-	assert.doesNotMatch(results[2]!, /Another session/);
+	// Worked out by the shell, so only a command that ran says it
+	assert.match(results[2]!, /ran-42/);
 	assert.deepEqual(await claim(other, await session(other, "Third")), { ...TAKEN, sandbox: "sandbox-1", free: [] });
 });
 
