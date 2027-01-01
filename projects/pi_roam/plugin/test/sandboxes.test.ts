@@ -15,9 +15,11 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	type Reference,
+	sessionOf,
 	type ThingId,
 	ThingsList,
 	until,
+	uuidv7,
 	viewer,
 	Workspace,
 	type WorkspaceId,
@@ -25,17 +27,29 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { SshHost } from "@earendil-works/pi-roam/v1/ssh";
-import { owner, type PagePerson, person, refused, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import {
+	callAnswer,
+	ids,
+	owner,
+	type PagePerson,
+	person,
+	refused,
+	TEST_MODEL_PROVIDER,
+	testServer,
+	thingsStore,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { SandboxesKind } from "../contract.ts";
 import { QUIET_MS } from "../occupancy.ts";
 import { Sandboxes } from "../sandboxes.ts";
 import { SandboxStore } from "../store.ts";
 import { RUN, type RunCommand } from "./machines/server.ts";
-import { eventually, installed, piOf, type World, worldOn } from "./world.ts";
+import { chooseModel, eventually, installed, piOf, type World, worldOn } from "./world.ts";
 
 const MACHINES = fileURLToPath(new URL("machines", import.meta.url));
 const CLEAN = "/opt/sandbox/bin/clean";
@@ -87,7 +101,7 @@ beforeEach(async () => {
 	check = 0;
 	clean = async () => 0;
 	(globalThis as unknown as Record<symbol, RunCommand>)[RUN] = run;
-	const server = await testServer({ plugins: [await withoutTimer(), MACHINES] }, context);
+	const server = await testServer({ plugins: [await withoutTimer(), MACHINES, TEST_MODEL_PROVIDER] }, context);
 	world = worldOn(server, await mkdtemp(join(tmpdir(), "sandboxes-")));
 	// The timer's own look
 	await eventually(async () => assert.deepEqual(await status(), []));
@@ -139,11 +153,11 @@ const machine = (host: string, workspace = shared) =>
 		return thing as string as MachineId;
 	});
 
-const session = (on: MachineId | undefined, name = "Fix it", workspace = friends) =>
+const session = (on: MachineId | undefined, name = "Fix it", workspace = friends, model: ModelChoice | null = null) =>
 	world.root(async (ctx) => {
 		const location =
 			on === undefined ? undefined : { kind: "folder" as const, location: { machine: on, folder: world.folder } };
-		const input = { ...(location === undefined ? {} : { location }), model: null };
+		const input = { ...(location === undefined ? {} : { location }), model };
 		const things = await ctx.get(Things, {});
 		return (await makeWorkspace(things, SessionWorkspace, { workspace, name, by: BY, input }, ctx)).workspace;
 	});
@@ -524,3 +538,131 @@ type HostStore = {
 	readonly hosts: { get(machine: string, context: Context): Promise<object> };
 	set(args: { readonly thing: string; readonly host: object }, context: Context): Promise<null>;
 };
+
+const claim = (on: MachineId, by: WorkspaceId) =>
+	world.root(async (ctx) => (await ctx.get(Sandboxes, {})).claim({ machine: on, session: by }, ctx));
+const TAKEN = { granted: false, sandbox: "sandbox-0", reason: "in_use" } as const;
+
+it("lets one session at a time use a sandbox, and tells the others which are free", async () => {
+	const [on, other] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	const [first, second] = [await session(on, "First"), await session(on, "Second")];
+	const same = await machine("sandbox-0.sandbox");
+	await look(0);
+
+	// Together, as two agents would
+	const answers = await Promise.all([claim(on, first), claim(on, second)]);
+	assert.equal(answers.filter(({ granted }) => granted).length, 1);
+	const [holder, waiting] = answers[0]!.granted ? [first, second] : [second, first];
+
+	assert.deepEqual(await claim(on, holder), { granted: true });
+	const free = [{ name: "sandbox-1", machine: other }];
+	assert.deepEqual(await claim(on, waiting), { ...TAKEN, free });
+	// Also by its other name
+	assert.deepEqual(await claim(same, waiting), { ...TAKEN, free });
+	assert.deepEqual(await claim(other, waiting), { granted: true });
+	const third = await session(on, "Third");
+	assert.deepEqual(await claim(on, third), { ...TAKEN, free: [] });
+	world = await world.restart();
+	assert.deepEqual(await claim(on, holder), { granted: true });
+	assert.equal((await claim(on, third)).granted, false);
+});
+
+it("gives a sandbox to a waiting session only once it is cleaned", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const [holder, waiting] = [await session(on, "First"), await session(on, "Second")];
+	await claim(on, holder);
+	await look(0);
+	await archive(holder);
+	await look(LOOK);
+	assert.deepEqual(await claim(on, waiting), { ...TAKEN, free: [] });
+
+	// The waiting session doesn't keep it from being cleaned
+	await look(DUE);
+	assert.deepEqual(await claim(on, waiting), { ...TAKEN, reason: "cleaning", free: [] });
+	assert.deepEqual(await claim(on, holder), { ...TAKEN, reason: "cleaning", free: [] });
+	await eventually(async () => assert.deepEqual(cleans, [{ machine: on, name: "first" }]));
+	let now = DUE;
+	await eventually(async () => {
+		now += LOOK;
+		await look(now);
+		assert.deepEqual(await claim(on, waiting), { granted: true });
+	});
+	await look(now + LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+	assert.equal(cleans.length, 1);
+});
+
+it("gives a sandbox back to a session that is restored in time", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const [holder, waiting] = [await session(on), await session(on)];
+	await claim(on, holder);
+	await archive(holder);
+	await look(0);
+	await archive(holder, false);
+	assert.deepEqual(await claim(on, holder), { granted: true });
+	await look(QUIET_MS);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+	assert.equal((await claim(on, waiting)).granted, false);
+});
+
+it("cleans a sandbox whose session came and went between two looks", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	await look(0);
+	const quick = await session(on);
+	await claim(on, quick);
+	await archive(quick);
+	await look(LOOK);
+	assert.deepEqual(await states(), { "sandbox-0": "in_use" });
+	await look(DUE);
+	await eventually(async () => assert.equal(cleans.length, 1));
+});
+
+it("leaves other machines alone", async () => {
+	const on = await machine("build.example.com");
+	const [first, second] = [await session(on), await session(on)];
+	assert.deepEqual([await claim(on, first), await claim(on, second)], [{ granted: true }, { granted: true }]);
+});
+
+it("stops an agent in a sandbox that another session uses, until it moves to a free one", async () => {
+	const [on, other] = [await machine("sandbox-0.sandbox"), await machine("sandbox-1.sandbox")];
+	const configure = "pi__sessions__session__configure";
+	const move = { location: { machine: other, folder: world.folder } };
+	const script = [
+		callAnswer("bash", { command: "true" }),
+		callAnswer("codemode", { code: `return await tools.${configure}(${JSON.stringify(move)})` }),
+		callAnswer("bash", { command: "true" }),
+		"Done.",
+	];
+	const provider = await chooseModel(world, script);
+	await claim(on, await session(on, "First"));
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	const second = await session(on, "Second", friends, model);
+	await look(0);
+
+	const results = await toolResults(second);
+
+	assert.match(results[0]!, /Another session is using sandbox-0.*sandbox-1 is free/);
+	assert.doesNotMatch(results[2]!, /Another session/);
+	assert.deepEqual(await claim(other, await session(other, "Third")), { ...TAKEN, sandbox: "sandbox-1", free: [] });
+});
+
+/** What its tools answered, once the model in `session` was sent a message and said "Done.". */
+async function toolResults(workspace: WorkspaceId): Promise<readonly string[]> {
+	const textOf = (content: unknown) => (content as { text?: string }[]).map(({ text = "" }) => text).join("");
+	return world.server.host.root(
+		async (ctx) => {
+			const agent = await agentOf(workspace, ctx);
+			const main = await until(agent.main, (key) => key !== null, ctx);
+			const feed = await ctx.get(AgentConversation, { session: sessionOf(workspace), conversation: main! });
+			await withTicks(feed, "send")!.submit({ parts: ["Go."], whenBusy: "steer", requestId: uuidv7() }, ctx);
+			const messages = (view: unknown) =>
+				(view as ConversationView | null)?.entries.flatMap(({ model }) => model?.[0] ?? []) ?? [];
+			const isDone = (view: unknown) =>
+				messages(view).some(({ role, content }) => role === "assistant" && textOf(content) === "Done.");
+			const view = await until(withTicks(feed, "read")!.view, isDone, within("the answer", ctx));
+			return messages(view).flatMap(({ role, content }) => (role === "toolResult" ? [textOf(content)] : []));
+		},
+		context,
+		{ principal: boss },
+	);
+}

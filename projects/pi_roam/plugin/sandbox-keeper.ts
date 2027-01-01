@@ -14,12 +14,13 @@ import {
 	type WorkspaceId,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { Sandbox } from "./contract.ts";
-import { cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
+import { type Claimed, Sandbox } from "./contract.ts";
+import { claimed, cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
 import { readSight, type SeenSandbox, type Sight } from "./sandbox-sight.ts";
-import type { ServerHost } from "./sessions.ts";
+import type { ServerCtx, ServerHost } from "./sessions.ts";
 import { type SandboxRow, SandboxStore } from "./store.ts";
 
 /** A full path, and never through a shell, where the job's own `~/.profile` could replace it. */
@@ -54,6 +55,8 @@ type Outcome = "cleaned" | "failed" | "used";
 /** A `clean` under way, or one that ended since the last look. */
 type Run = { readonly stop: AbortController; readonly outcome?: Outcome };
 type Decided = { readonly sandbox: SeenSandbox; readonly row: SandboxRow; readonly next: Next };
+/** Which sandbox each machine is. */
+type Places = ReadonlyMap<MachineId, string>;
 type Keys = ReadonlyMap<string, string | null>;
 
 export class SandboxKeeper {
@@ -61,6 +64,7 @@ export class SandboxKeeper {
 	readonly #runs = new Map<string, Run>();
 	#last: { readonly shown: Shown; readonly keys: Keys } = { shown: NOTHING, keys: new Map() };
 	#looking: Promise<void> = Promise.resolve();
+	#places: Places = new Map();
 
 	constructor(options: KeeperOptions) {
 		this.#options = options;
@@ -80,8 +84,54 @@ export class SandboxKeeper {
 		return this.#looking;
 	}
 
+	/** Whether this session may use this machine now. It throws if it can't tell. */
+	async claim(machine: MachineId, session: WorkspaceId, context: Context): Promise<Claimed> {
+		// A machine that was added since the last look, or isn't a sandbox
+		if (!this.#places.has(machine)) await this.#see(this.#within(READ_LIMIT_MS));
+		const name = this.#places.get(machine);
+		if (name === undefined) return { granted: true };
+		return this.#host.root(async (ctx) => {
+			const store = await ctx.get(SandboxStore, {});
+			const answer = await store.claim({ name, session }, ctx);
+			if (answer === "granted") return { granted: true };
+			const free = await Promise.all(
+				this.#last.shown.sandboxes
+					.filter((one) => one.state === "free" && one.name !== name)
+					.map(async (one) => ((await claimOf(one.name, ctx)) === undefined ? this.#named(one.name) : [])),
+			);
+			return { granted: false, sandbox: name, reason: answer, free: free.flat() };
+		}, context);
+	}
+
+	/** One machine for this sandbox. */
+	#named(name: string) {
+		return [...this.#places]
+			.filter(([, place]) => place === name)
+			.slice(0, 1)
+			.map(([machine]) => ({ name, machine }));
+	}
+
+	/** What there is now. Only the session that claimed a sandbox uses it: others there wait until it is cleaned. */
+	async #see(context: Context): Promise<Sight | undefined> {
+		const sight = await this.#host.root(async (ctx) => {
+			const found = await readSight(ctx);
+			if (found === undefined) return undefined;
+			const sandboxes = await Promise.all(
+				found.sandboxes.map(async (sandbox) => {
+					const holder = await claimOf(sandbox.name, ctx);
+					const sessions = sandbox.sessions.filter(({ id }) => holder === undefined || id === holder);
+					return { ...sandbox, sessions };
+				}),
+			);
+			return { ...found, sandboxes };
+		}, context);
+		const places = sight?.sandboxes.flatMap(({ name, machines }) => machines.map((one) => [one, name] as const));
+		this.#places = new Map(places);
+		return sight;
+	}
+
 	async #lookOnce(now: number): Promise<void> {
-		const sight = await this.#host.root(readSight, this.#within(READ_LIMIT_MS));
+		const sight = await this.#see(this.#within(READ_LIMIT_MS));
 		if (sight === undefined) return this.#tell({ ...NOTHING, at: now }, new Map());
 		// First, because the rest can take seconds
 		for (const { name, sessions } of sight.sandboxes) if (sessions.length > 0) this.#runs.get(name)?.stop.abort();
@@ -94,23 +144,30 @@ export class SandboxKeeper {
 	async #decide(place: WorkspaceId, sandbox: SeenSandbox, now: number): Promise<Decided> {
 		const { name, sessions } = sandbox;
 		const run = this.#runs.get(name);
-		const found = await this.#host.root(async (ctx) => {
+		const { row: found, isClaimed } = await this.#host.root(async (ctx) => {
 			const store = await ctx.get(SandboxStore, {});
-			return (await store.sandboxes.one.page({ name }, 1, ctx)).items[0];
+			const row = (await store.sandboxes.one.page({ name }, 1, ctx)).items[0];
+			return { row, isClaimed: (await claimOf(name, ctx)) !== undefined };
 		}, this.#within(READ_LIMIT_MS));
-		const before = learned(found ?? NEW, run, now);
-		const decided = next(await this.#see(place, sandbox, before, now), before, now);
+		const remembered = learned(found ?? NEW, run, now);
+		const before = isClaimed ? claimed(remembered) : remembered;
+		const decided = next(await this.#ask(place, sandbox, before, now), before, now);
 		const row = { name, ...decided.remember, job: sessions.at(-1)?.name ?? found?.job ?? "" };
 		// Before anybody hears of it, so that a restart never forgets that it is dirty
 		if (!isDeepStrictEqual(row, found)) {
 			const limited = this.#within(READ_LIMIT_MS);
-			await this.#host.root(async (ctx) => (await ctx.get(SandboxStore, {})).save(row, ctx), limited);
+			await this.#host.root(async (ctx) => {
+				const store = await ctx.get(SandboxStore, {});
+				// First, while nobody can claim it: after the save, this could be the next session's claim
+				if (decided.state === "free") await store.unclaim({ name }, ctx);
+				return store.save(row, ctx);
+			}, limited);
 		}
 		if (run?.outcome !== undefined) this.#runs.delete(name);
 		return { sandbox, row, next: decided };
 	}
 
-	async #see(place: WorkspaceId, sandbox: SeenSandbox, before: Remembered, now: number): Promise<Seen> {
+	async #ask(place: WorkspaceId, sandbox: SeenSandbox, before: Remembered, now: number): Promise<Seen> {
 		const sessions = sandbox.sessions.map(({ id }) => id);
 		const run = this.#runs.get(sandbox.name);
 		// Its `clean` still runs there, and may leave it too busy to answer
@@ -145,7 +202,7 @@ export class SandboxKeeper {
 
 	async #clean({ place }: Sight, { sandbox, row }: Decided, stop: AbortSignal): Promise<Outcome> {
 		// Again, because a session may have come back since the look
-		const now = await this.#host.root(readSight, this.#within(READ_LIMIT_MS, stop));
+		const now = await this.#see(this.#within(READ_LIMIT_MS, stop));
 		const same = now?.sandboxes.find(({ name }) => name === sandbox.name);
 		if (now?.place !== place || same?.machine !== sandbox.machine) return "failed";
 		if (same.sessions.length > 0) return "used";
@@ -186,6 +243,12 @@ export class SandboxKeeper {
 		const signals = [this.#options.signal, AbortSignal.timeout(ms), ...others];
 		return withAbortSignal(AbortSignal.any(signals), BACKGROUND_CONTEXT);
 	}
+}
+
+/** The session that claimed this sandbox. */
+async function claimOf(name: string, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
+	const store = await ctx.get(SandboxStore, {});
+	return (await store.claims.one.page({ name }, 1, ctx)).items[0]?.session;
 }
 
 /** What is remembered, with what a `clean` that ended since then changes about it. */
