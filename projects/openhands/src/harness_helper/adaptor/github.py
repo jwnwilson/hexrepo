@@ -162,6 +162,10 @@ class GitHubPullRequests:
         if self._call("POST", "/graphql", json=body).get("errors"):
             raise Refused(f"GitHub would not mark {pull.url} as ready")
 
+    def close(self, pull: PullRequest) -> None:
+        path = f"{self._path}/pulls/{pull.number}"
+        self._call("PATCH", path, json={"state": "closed"})
+
     def merge(self, pull: PullRequest) -> None:
         # With the commit named, GitHub refuses if anything was pushed since
         body = {"sha": pull.head, "merge_method": "squash"}

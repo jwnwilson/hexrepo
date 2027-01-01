@@ -40,6 +40,7 @@ configMapGenerator:
       - ../../../src/harness_helper/domain/__init__.py
       - ../../../src/harness_helper/domain/approval_desk.py
       - ../../../src/harness_helper/domain/approvals.py
+      - ../../../src/harness_helper/domain/closing.py
       - ../../../src/harness_helper/domain/errors.py
       - ../../../src/harness_helper/domain/interfaces.py
       - ../../../src/harness_helper/domain/merging.py

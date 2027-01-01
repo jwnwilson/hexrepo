@@ -70,6 +70,63 @@ def test_shows_only_the_latest_done_tasks_of_the_view() -> None:
     assert [card["title"] for card in done] == [str(n) for n in range(12, 2, -1)]
 
 
+def test_hides_closed_tasks_unless_asked() -> None:
+    notion = FakeNotion()
+    notion.add(1, "To Do", "open")
+    for number in range(2, 14):
+        edited = NOW + timedelta(hours=number)
+        notion.add(number, "Closed", str(number), edited=edited)
+    notion.add(20, "Closed", "other tool", is_in_view=False)
+
+    hidden = ask(notion, do="list")["ok"]["columns"]
+    *rest, closed = ask(notion, do="list", closed=True)["ok"]["columns"]
+
+    assert [column["title"] for column in hidden][-1] == "Done"
+    assert [card["title"] for column in hidden for card in column["cards"]] == ["open"]
+    assert rest == hidden
+    assert (closed["title"], closed["drop"]) == ("Closed", "Closed")
+    assert [card["title"] for card in closed["cards"]] == [
+        str(number) for number in range(13, 3, -1)
+    ]
+    assert {card["note"] for card in closed["cards"]} == {""}
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_works_before_notion_has_the_status_closed(closed: bool) -> None:
+    notion = FakeNotion()
+    notion.has_closed = False
+    page_id = notion.add(1, "To Do", "open")
+
+    columns = ask(notion, do="list", closed=closed)["ok"]["columns"]
+
+    assert [card["title"] for column in columns for card in column["cards"]] == ["open"]
+    assert [task.page_id for task in notion.board().tasks()] == [page_id]
+    assert notion.board().closed() == ()
+
+
+@pytest.mark.parametrize("do", ["save", "move"])
+def test_says_how_to_get_the_status_closed(do: str) -> None:
+    notion = FakeNotion()
+    notion.has_closed = False
+    page_id = notion.add(1, "To Do")
+    version = opened(notion, page_id)["version"]
+    move: dict[str, Any] = {"from": "To Do", "to": "Closed"}
+
+    answer = ask(notion, do=do, id=page_id, version=version, status="Closed", **move)
+
+    assert answer["error"] == "invalid"
+    assert "Add Closed as an option" in answer["message"]
+
+
+def test_finds_closed_tasks_in_any_view() -> None:
+    notion = FakeNotion()
+    notion.add(1, "Done")
+    page_id = notion.add(2, "Closed", is_in_view=False)
+
+    assert notion.board().closed() == (page_id,)
+    assert notion.board().tasks() == ()
+
+
 @pytest.mark.parametrize(
     ("status", "minutes", "pull", "note"),
     [
@@ -365,8 +422,8 @@ def test_moves_a_card_unless_it_already_moved() -> None:
 @pytest.mark.parametrize(
     ("status", "statuses"),
     [
-        ("Blocked", ["Blocked", "Backlog", "To Do", "In Review", "Done"]),
-        ("To Do", ["To Do", "Backlog", "In Review", "Done"]),
+        ("Blocked", ["Blocked", "Backlog", "To Do", "In Review", "Done", "Closed"]),
+        ("To Do", ["To Do", "Backlog", "In Review", "Done", "Closed"]),
     ],
 )
 def test_offers_only_statuses_the_owner_may_set(

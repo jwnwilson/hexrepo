@@ -19,6 +19,8 @@ Do the five steps in order. Fix what you find without asking, unless the fix cha
 
 If the owner said not to push, do steps 2 to 4 and stop there.
 
+**If the owner drops the task,** stop here. Stop what you started for it, and leave the code as it is: don't undo it or push an empty change. On a task that OpenHands or Pi Roam gave you, say what you cleaned up and end your message with `<!-- task: closed -->` on a line of its own. The task is then set to Closed and its pull request is closed, without any rights of yours. For other work, close the pull request with `gh pr close`, and set the task to **Closed** if you can edit it. Never do either unless the owner asks.
+
 ## 2. Cut the tests down
 
 Read every test you added or changed. Keep a test only if you can name the bug it would catch that no other test does.

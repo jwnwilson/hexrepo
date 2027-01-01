@@ -28,6 +28,11 @@ If the task names a branch, such as `agent/notion-...`, work on that one instead
 Instead of `publish-media.sh`, run `open-pr media <file>...`. It prints the
 Markdown for each image. They are public at once.
 
+## If the owner drops the task
+
+You can't close a pull request or change a task's status, and don't need to. Do what
+the message from the task says about closing it, and both are done for you.
+
 ## Show your work from the start
 
 If a task asks you to start a sandbox, this live preview is what it means.

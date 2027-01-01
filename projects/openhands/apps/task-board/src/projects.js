@@ -2,6 +2,7 @@
 
 import { askFor } from "./ask.js";
 import { button, drawer, element, labelled, quiet } from "./dom.js";
+import { remember, remembered } from "./stored.js";
 
 const KEY = "task-board.project"; // In this browser, so that it lasts
 const ALL = ""; // No project has this name
@@ -16,31 +17,14 @@ const WORDS = {
 
 const isSame = (one, other) => one.toLowerCase() === other.toLowerCase();
 
-/** A browser can refuse to store anything. Then the choice lasts until the page is left. */
-function remembered() {
-  try {
-    return document.defaultView.localStorage.getItem(KEY) ?? ALL;
-  } catch {
-    return ALL;
-  }
-}
-
-function remember(name) {
-  try {
-    document.defaultView.localStorage.setItem(KEY, name);
-  } catch {
-    // It still filters
-  }
-}
-
 /** `choose` is told that another project was picked. `save` resolves to what the server answered about a new default. */
 export function projectBar(root, choose, save) {
   let projects = null;
-  let picked = remembered();
+  let picked = remembered(KEY) ?? ALL;
   const filter = element("select");
   filter.addEventListener("change", () => {
     picked = filter.value;
-    remember(picked);
+    remember(KEY, picked);
     choose();
   });
   const current = element("span");

@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from harness_helper.adaptor.files import FileStore
-from harness_helper.domain.errors import Full, NotFound, Refused
+from harness_helper.domain.errors import BadRequest, Full, NotFound, Refused
 from harness_helper.domain.interfaces import Agent
 from harness_helper.domain.models import (
-    CLOSED,
+    NOT_OPEN,
     Checks,
     Comment,
     PullRequest,
@@ -67,6 +67,8 @@ class World:
     approved: bool = False
     check_result: Checks = Checks.PASSED
     merged: list[str] = field(default_factory=list)
+    closed_pulls: list[int] = field(default_factory=list)
+    refuses: set[Status] = field(default_factory=set)  # Notion has no such status
     stopped: list[str] = field(default_factory=list)
     started: list[tuple[str, str]] = field(default_factory=list)
     projects: list[str] = field(default_factory=list)  # Of what was started
@@ -108,7 +110,14 @@ class World:
         return tuple(
             task
             for task in self.tasks_by_id.values()
-            if task.status not in CLOSED and not task.is_archived
+            if task.status not in NOT_OPEN and not task.is_archived
+        )
+
+    def closed(self) -> tuple[str, ...]:
+        return tuple(
+            page_id
+            for page_id, task in self.tasks_by_id.items()
+            if task.status == Status.CLOSED
         )
 
     def task(self, page_id: str) -> Task:
@@ -122,6 +131,9 @@ class World:
     def comments(self, page_id: str) -> tuple[Comment, ...]:
         self._check(page_id)
         return tuple(self.comment_list) if page_id in self.comments_on else ()
+
+    def has_closed(self) -> bool:
+        return Status.CLOSED not in self.refuses
 
     def reads_names(self) -> bool:
         return self.can_read_names
@@ -138,6 +150,8 @@ class World:
         conversation: str | None = None,
     ) -> None:
         self._before("update")
+        if status in self.refuses:
+            raise BadRequest("Notion answered 400")
         self.set_status(page_id, status)
         if conversation:
             conversation_id = conversation.rsplit("/", 1)[1]
@@ -278,6 +292,13 @@ class World:
         else:
             self.pull = merged
         self._after("merge")
+
+    def close(self, pull: PullRequest) -> None:
+        self._before("close")
+        assert pull == self.pull
+        assert pull.is_open
+        self.closed_pulls.append(pull.number)
+        self.pull = replace(pull, is_open=False)
 
     def _receive(self, conversation_id: str, text: str, runs: bool = True) -> None:
         if runs:

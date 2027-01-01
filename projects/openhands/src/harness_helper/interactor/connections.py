@@ -21,6 +21,10 @@ NO_NAMES = (
     "Messages show Someone instead of names. To show them, allow the Notion connection "
     "to read user information."
 )
+NO_CLOSED = (
+    "Tasks can't be closed yet. To allow it, add Closed as an option in the Status "
+    "column."
+)
 TIMEOUT_SECONDS = 60
 
 logger = logging.getLogger("harness_helper")
@@ -82,6 +86,8 @@ def check(
     logger.info("Connected to Notion, %s and %s", tool.name, pull_requests.repository())
     if not board.reads_names():
         logger.info(NO_NAMES)
+    if not board.has_closed():
+        logger.info(NO_CLOSED)
     tasks = board.tasks()
     ready = [task for task in tasks if task.status == Status.TO_DO]
     for task in ready:

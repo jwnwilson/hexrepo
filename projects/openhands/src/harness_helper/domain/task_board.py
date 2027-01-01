@@ -34,6 +34,7 @@ from harness_helper.domain.models import (
     Status,
 )
 from harness_helper.domain.projects import MAX_PROJECT, Projects, tidy
+from harness_helper.domain.prompts import NO_CLOSED_STATUS
 from harness_helper.domain.pulls import clean_link
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
 from harness_helper.domain.view import view_id_in
@@ -42,7 +43,7 @@ MAX_TITLE = 200
 MAX_PAGE_TEXT = 50_000
 MAX_VERSION = 100
 MAX_LINK = 2_000
-MAY_SET = (Status.BACKLOG, Status.TO_DO, Status.IN_REVIEW, Status.DONE)
+MAY_SET = (Status.BACKLOG, Status.TO_DO, Status.IN_REVIEW, Status.DONE, Status.CLOSED)
 
 NEEDS_YOU = "Needs you"
 # Each column's name, its statuses, and what dropping a card there sets
@@ -53,6 +54,8 @@ COLUMNS: tuple[tuple[str, tuple[Status, ...], Status | None], ...] = (
     (NEEDS_YOU, (Status.BLOCKED, Status.IN_REVIEW), None),
     ("Done", (Status.DONE,), Status.DONE),
 )
+# Only when asked for
+CLOSED_COLUMN = ("Closed", (Status.CLOSED,), Status.CLOSED)
 SIGNED_FILE = "X-Amz-"  # In the address of a file that Notion stores
 SOON = "The agent carries on within a minute, unless it's busy or tasks are paused."
 REPLY_HINTS: dict[str, str] = {
@@ -65,7 +68,8 @@ NO_REPLY = "Set the status to To Do to start the agent."
 STATUS_HINTS: dict[str, str] = {
     Status.BACKLOG: "No agent starts on it",
     Status.TO_DO: "An agent starts on it",
-    Status.DONE: "Closes the task",
+    Status.DONE: "Finishes the task",
+    Status.CLOSED: "Won't be done. Closes its pull request",
 }
 NO_DESK = "Approve the pull request on GitHub."
 NO_OFFER = "Can't tell right now what can be approved. You can approve on GitHub."
@@ -198,7 +202,7 @@ def _answer(
         raise Invalid("The request is not an object.")
     match request.get("do"):
         case "list":
-            return _list(board, progress, now, projects)
+            return _list(board, progress, now, projects, request.get("closed") is True)
         case "read":
             return _show(board, _open(board, _page_id(request)))
         case "save":
@@ -295,8 +299,10 @@ def _list(
     progress: Progress,
     now: datetime,
     projects: DefaultProject | None,
+    with_closed: bool,
 ) -> Json:
-    pages = board.pages()
+    pages = board.pages(with_closed=with_closed)
+    shown_columns = (*COLUMNS, CLOSED_COLUMN) if with_closed else COLUMNS
     known_projects = (
         Projects((page.project for page in pages), projects.default())
         if projects
@@ -312,7 +318,7 @@ def _list(
             return shown
         return {**shown, "project": known_projects.of(page.project)}
 
-    known = {status for _, statuses, _ in COLUMNS for status in statuses}
+    known = {status for _, statuses, _ in shown_columns for status in statuses}
     return {
         "isOn": is_on,
         "notice": LIMIT_REACHED if held_back else "" if is_on else PAUSED,
@@ -328,7 +334,7 @@ def _list(
                     + (_others(pages, known) if name == NEEDS_YOU else ())
                 ],
             }
-            for name, statuses, drop in COLUMNS
+            for name, statuses, drop in shown_columns
         ],
     }
 
@@ -347,7 +353,7 @@ def _in_order(
         for page in sorted(
             (page for page in pages if page.status == status),
             key=lambda page: page.edited_at,
-            reverse=status == Status.DONE,
+            reverse=status in (Status.DONE, Status.CLOSED),
         )
     )
 
@@ -379,7 +385,7 @@ def _note(page: Page, now: datetime) -> str:
         case Status.IN_PROGRESS:
             minutes = max(0, int((now - page.edited_at).total_seconds() // 60))
             return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h"
-        case Status.TO_DO | Status.BACKLOG | Status.DONE:
+        case Status.TO_DO | Status.BACKLOG | Status.DONE | Status.CLOSED:
             return ""
     return page.status or "No status"
 
@@ -470,7 +476,11 @@ def _save(board: Pages, request: dict[str, Any]) -> Json:
     # never starts an agent on the old text
     if text is not None and text != old.text:
         new = _replace_text(board, old, text)
-    board.edit(page_id, title=title, status=status, pull_request=link)
+    try:
+        board.edit(page_id, title=title, status=status, pull_request=link)
+    except BadRequest:
+        _explain_refusal(status)
+        raise
     # Not from the view again, because the task may just have left it
     page = replace(
         old.page,
@@ -499,8 +509,18 @@ def _move(board: Pages, request: dict[str, Any]) -> Json:
         raise Changed(_show(board, _opened(board, page)), NOT_MOVED)
     if page.is_archived:
         raise Invalid(RESTORE_FIRST)
-    board.edit(page_id, status=status)
+    try:
+        board.edit(page_id, status=status)
+    except BadRequest:
+        _explain_refusal(status)
+        raise
     return {}
+
+
+def _explain_refusal(status: Status | None) -> None:
+    """An older database may not have this status yet."""
+    if status == Status.CLOSED:
+        raise Invalid(NO_CLOSED_STATUS) from None
 
 
 def _reply(board: Pages, request: dict[str, Any], email: str | None) -> Json:

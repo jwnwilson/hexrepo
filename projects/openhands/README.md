@@ -104,7 +104,8 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 | In Progress | Server | The agent is working |
 | Blocked | Server | It needs your answer, or something failed. A comment usually says which, with the error if the agent stopped with one |
 | In Review | Server | The pull request is ready for you |
-| Done | Server | Merged. Set it yourself to drop a task, or if you merged while the agent was working |
+| Done | Server | Merged. Set it yourself if you merged while the agent was working |
+| Closed | You, or the agent when you ask it to | Won't be done. Its pull request is closed without merging |
 
 **To set it up:**
 
@@ -113,7 +114,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
    | Column | Type |
    |---|---|
    | Name | Title |
-   | Status | Status, with the six options above |
+   | Status | Status, with the seven options above. If your database is from before **Closed**, add that option to use it |
    | Pull request | URL |
    | Conversation | URL |
    | Archived | Checkbox. Optional, to archive tasks |
@@ -140,8 +141,9 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
 - **Approving:** choose **Approve** on the task board, also while the task is Blocked, or comment **approve** on the task in Notion, once you have [set that up](#approve-on-the-task), or approve on GitHub. Your approval is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. On GitHub, open the pull request, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
 - **Finding the pull request:** the task links to it within about 30 seconds after the agent opens it, also while it is a draft.
+- **Dropping a task:** tell the agent in a comment, such as "Close this task, I don't want it". It cleans up, then the task becomes **Closed** and its pull request is closed without merging. Or set **Closed** yourself: that stops the agent, and the pull request is closed within about a minute, if an agent on that server worked on the task. The branch stays. A pull request that you linked from another branch stays open. An agent can't do this in the first turn of a new task: it has to ask you.
 - **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
-- **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes.
+- **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes. Pull requests of closed tasks are closed after you resume.
 
 **Before you turn it on:**
 
@@ -319,7 +321,8 @@ It works only with the server version it was tested with, and refuses to fork on
 
 **Agent tasks**, in OpenHands' menu, shows your Notion tasks as a board. Both servers have one, and it needs [the Notion settings](#8-start-tasks-from-notion-optional).
 
-- **Move a task:** drag it to **To Do**, **Backlog** or **Done**. A phone shows one column at a time, with tabs to choose, so drag it to a tab, or open the task and choose its status. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
+- **Move a task:** drag it to **To Do**, **Backlog** or **Done**, or to **Closed** while that is shown. A phone shows one column at a time, with tabs to choose, so drag it to a tab, or open the task and choose its status. A task in **To Do** is picked up by an agent. **Done** shows the latest 10.
+- **Closed tasks are hidden.** Choose **Show closed** to see the latest 10 in a column of their own. Your browser remembers the choice.
 - **Edit a task or reply to the agent:** click it. It opens over the board, or in full screen if you prefer. Each task has its own address, so you can share or bookmark it. Your reply also appears as a comment in Notion, with your name, where Markdown signs such as `**` stay visible.
 - **Markdown and images:** descriptions and messages are shown as Markdown. Notion's own blocks, such as callouts, toggles and tables, are shown too, without their colours. **Edit** shows the text as Notion sends it, with tags such as `<code>`. **Add an image** takes the `https` link of an image, not a file. If a description holds an image that was uploaded to Notion, the board shows it, but you can only edit that text in Notion. Images load from their own site when you open a task, so that site can see your visit.
 - **Change the pull request:** open the task and choose **Change pull request**, or **Add a pull request**. See [which pull request a task uses](#which-pull-request-a-task-uses).
