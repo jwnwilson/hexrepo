@@ -83,7 +83,7 @@ Then merge. GitHub deploys it and restarts Pi Roam once. The sandboxes let nobod
 3. Wait a minute, then run `make sandbox-key` from an updated `main`. It lets Pi Roam sign in to the sandboxes. A minute later, open each machine, in Global's **Settings** under **Machines**, and choose **Test connection**. Every line must have a tick.
 4. Run `make verify`. Every line must say `ok`.
 
-**If you set them up in a project called Shared before**, move them instead of making new ones. Archive every session that uses a sandbox first, and wait until **Sandboxes** says that each is free. Then press **...** beside each machine, and beside **Sandboxes**, choose **Move…**, and pick **Global**. Do step 4, and check after a minute that **Sandboxes** lists them all. Move what you want to keep out of Shared and Friends, prepare each project as below, then archive those two.
+**If you set them up in a project called Shared before**, move them instead of making new ones. Archive every session that uses a sandbox first, and wait until **Sandboxes** says that each is free. Then press **...** beside each machine, and beside **Sandboxes**, choose **Move…**, and pick **Global**. Do step 4, and check after a minute that **Sandboxes** lists them all. Move the sessions you want to keep into your projects in Global, and move a whole project only if Global has none with its name. With two of the same name, tasks go to the older one, which may not be the one you share. Then archive Shared and Friends, and prepare each project that you share as below.
 
 ### Share a project
 
@@ -109,7 +109,7 @@ To let someone in:
 
 A Participant can read every session in the project that isn't private, and give its agent work. They can't start or archive sessions, so start one for them.
 
-**Never make a friend an Editor or Admin, and never invite one to Global.** Nothing stops you, but an Editor can turn **This device** back on, and then reach the server's secrets.
+**Never make a friend an Editor or Admin, and never invite one to Global.** Nothing stops you, but an Editor can turn **This device** back on, and then reach the server's secrets. For the same reason, refuse an agent in a shared project that asks you for the Admin role.
 
 To remove them:
 
