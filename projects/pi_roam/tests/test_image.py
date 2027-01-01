@@ -28,7 +28,7 @@ def test_other_peoples_code_is_pinned() -> None:
     assert sources
     for source in sources:
         assert re.fullmatch(
-            r"https://github\.com/\S+\.git#[0-9a-f]{40}(:\w+)?", source
+            r"https://github\.com/\S+\.git#[0-9a-f]{40}(:[\w/]+)?", source
         ), source
 
 

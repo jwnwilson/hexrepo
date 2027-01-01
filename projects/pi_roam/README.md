@@ -337,6 +337,18 @@ An agent can look into each failed run on `main` of a workflow that deploys. [de
 
 Until both are set, nothing is sent. A run that was cancelled, or that made way for a newer version, isn't reported. One that ran out of time is. If Pi Roam can't be reached for about ten minutes, such as when its own deploy broke it, the **Deploy Alerts** run fails instead. It also fails if the automation doesn't start an agent.
 
+## Draw on a whiteboard
+
+**Whiteboards** in the sidebar opens your [Excalidraw](https://github.com/excalidraw/excalidraw) boards, like the **Whiteboard** app in OpenHands. This is the plugin [Whiteboard](https://github.com/Yassimba/loom/tree/main/extensions/whiteboard) by Yassimba.
+
+- **To start one,** choose **Whiteboards**, then **New whiteboard**. It opens a new session with an empty board. In a session that you already have, press **Whiteboard** at the top right.
+- **Agents can draw too.** Ask for it: "Draw our plan on the whiteboard." They see what you selected, so "make this one blue" works. They see pen drawings and images only while somebody has the board open.
+- **Everybody in a session shares its board,** and sees changes at once. In [a shared project](#share-a-project), a Participant can draw on it.
+- **Agents can suggest new sessions** for the items on a board. Nothing starts until you press **Start**, and a Participant can't. Read each task first, because anybody who can draw can change it. Each session costs as much as one you start yourself.
+- **In a [sandbox](#day-to-day), each of these sessions needs its own,** the one with the board too, and keeps it until you archive it. So don't start more than there are free sandboxes. The agents of the others stop at once, and can't draw either.
+- **Boards live in Pi Roam's own data,** which has no backups, and go when their session is deleted. The **☰** menu on the board saves it as a file, which Excalidraw and OpenHands' app can open.
+- **Nothing goes to Excalidraw's own servers.** The plugin brings its own copy, and Pi Roam's page blocks other sites. So some of Excalidraw's fonts, its public libraries and embedded videos don't work.
+
 ## Fork a session
 
 Press **Fork from here** under any finished answer to try something else from that point. It opens a new session, "<name> (fork)", with the chat up to that answer. Both then go on separately.
@@ -385,8 +397,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) is somebody else's, fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) and [Whiteboard](#draw-on-a-whiteboard) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 
