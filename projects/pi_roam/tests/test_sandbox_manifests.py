@@ -210,7 +210,7 @@ def test_memory_and_disk_are_limited(sandbox: Manifest) -> None:
         c["name"]: c["resources"]["limits"]["memory"] for c in sandbox["containers"]
     }
 
-    assert limits == {"sandbox": "2Gi", "docker": "1536Mi", "github": "512Mi"}
+    assert limits == {"sandbox": "4Gi", "docker": "1536Mi", "github": "512Mi"}
     data, _ = mounts(container(sandbox, "github"))["/data"]
     assert volume(sandbox, data)["emptyDir"] == {"sizeLimit": "4Gi"}
     # Or one big file there would fill the node's disk, which every pod shares

@@ -88,7 +88,7 @@ spec:
           securityContext: *locked
           resources:
             requests: {cpu: 100m, memory: 256Mi}
-            limits: {cpu: "4", memory: 2Gi}
+            limits: {cpu: "4", memory: 4Gi} # A game's dev server and tests need over 2
           volumeMounts:
             - {name: state, mountPath: /home/pi, subPath: home}
             # Outside the home folder, which is emptied after each job
