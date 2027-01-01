@@ -318,6 +318,23 @@ Good to know:
 - **A friend who can edit a project** can make one there, and its runs are billed to you.
 - **Everybody's calls share one limit,** about five a second. Over it, callers get 503, and most services try again.
 
+### Look into failed deploys
+
+An agent can look into each failed run on `main` of a workflow that deploys. [deploy_alerts.yaml](../../.github/workflows/deploy_alerts.yaml) calls the webhook. Don't add a webhook in GitHub's settings for this: GitHub also reports every run that starts or passes, which would use up the hourly limit.
+
+1. Make an automation as above, with **Proof** set to **Secret token** and **Only these events** set to `deploy_failed`. Choose **Make a secret**, and copy it.
+2. Give both to GitHub. Each command asks for the value, so that it doesn't stay in your shell's history:
+
+   ```bash
+   gh secret set ALERTS_URL --env production
+   ```
+
+   ```bash
+   gh secret set ALERTS_SECRET --env production
+   ```
+
+Until both are set, nothing is sent. A run that was cancelled, or that made way for a newer version, isn't reported. If Pi Roam can't be reached for about ten minutes, such as when its own deploy broke it, the **Deploy Alerts** run fails instead.
+
 ## Fork a session
 
 Press **Fork from here** under any finished answer to try something else from that point. It opens a new session, "<name> (fork)", with the chat up to that answer. Both then go on separately.
