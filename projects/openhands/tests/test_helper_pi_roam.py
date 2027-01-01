@@ -16,7 +16,7 @@ from helper_world import NOW, PULL, Service, World
 
 from harness_helper.adaptor.files import ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
-from harness_helper.domain.errors import NotFound, ServiceError
+from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
 from harness_helper.domain.models import Status
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN
 from harness_helper.interactor import connections, pi_roam
@@ -51,7 +51,9 @@ def test_asks_one_question_per_line() -> None:
     plugin = Plugin(lambda _: {"ok": None})
     text = "Fix the footer\nand add 🎉"
 
-    agent_with(plugin).start("c-1", "/tasks/p1", text, "Footer", "aipet")
+    agent_with(plugin).start(
+        "c-1", "/tasks/p1", text, "Footer", "aipet", needs_sandbox=True
+    )
 
     (line,) = plugin.lines
     assert line.count("\n") == 1
@@ -63,6 +65,7 @@ def test_asks_one_question_per_line() -> None:
         "text": text,
         "title": "Footer",
         "project": "aipet",
+        "sandbox": "yes",
     }
 
 
@@ -106,6 +109,22 @@ def test_half_an_emoji_does_not_break_what_comes_next() -> None:
     assert agent.failure("c-1", None) == "Bad ?"
 
 
+def test_asks_about_sandboxes() -> None:
+    plugin = Plugin(lambda question: {"ok": question["ask"] == "free_sandbox" or None})
+
+    assert agent_with(plugin).has_free_sandbox() is True
+    agent_with(plugin).release("c-1")
+
+    assert json.loads(plugin.lines[1]) == {"ask": "release", "conversation": "c-1"}
+
+
+def test_says_when_the_sandbox_is_taken() -> None:
+    agent = PiRoamAgent(StringIO('{"error": "no_sandbox"}\n'), StringIO())
+
+    with pytest.raises(NoSandbox):
+        agent.start("c-1", "/tasks/p1", "Go", "Footer", "aipet", needs_sandbox=True)
+
+
 def test_an_unknown_session_is_not_found() -> None:
     agent = PiRoamAgent(StringIO('{"error": "not_found"}\n'), StringIO())
 
@@ -136,7 +155,8 @@ def answer_from(world: World, question: Question) -> object:
     match question["ask"]:
         case "start":
             names = ("folder", "text", "title", "project")
-            world.start(conversation, *(values[name] for name in names))
+            where = {"needs_sandbox": values["sandbox"] == "yes"}
+            world.start(conversation, *(values[name] for name in names), **where)
             return {"ok": None}
         case "has_message":
             since = datetime.fromisoformat(values["since"])

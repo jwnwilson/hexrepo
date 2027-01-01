@@ -77,13 +77,11 @@ check "has the agent's tools" \
 check "loads the task plugin" \
   "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
 check "loads the Automations plugin" \
-  "pi-roam plugin list | grep -E 'badlogic.automation +required'"
+  "pi-roam plugin list | grep -E 'superdao.automations +required'"
 check "loads the dictation plugin" \
   "pi-roam plugin list | grep -E 'andornaut.whisper-dictation +required'"
 check "gives agents no tool to redirect the microphone" \
   "test ! -e /opt/pi-plugins/whisper-dictation/worker.ts"
-check "loads the webhooks plugin" \
-  "pi-roam plugin list | grep -E 'superdao.automations +required'"
 check "refuses a webhook without its secret" \
   "curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/x/superdao.automations/hook/none | grep -qx 401"
 # The same filter as on the cluster, in front of this Pi Roam

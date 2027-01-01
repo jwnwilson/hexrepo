@@ -9,13 +9,16 @@ import {
 	type FacetHost,
 	int,
 	method,
+	nul,
 	obj,
 	type PiRoamPrincipal,
 	type Reference,
 	type Self,
+	str,
 	TARGET_NAMES_CHUNK,
 	TargetNames,
 	type ThingId,
+	union,
 	until,
 	type Watchable,
 	WorkspaceId,
@@ -45,6 +48,10 @@ export const Sandboxes = tasksPlugin.local("sandboxes-keeper", {
 		look: method(obj({ now: int() })),
 		/** Asked before an agent of this session uses a machine. It gives a free sandbox to the first that asks. */
 		claim: method(obj({ machine: MachineId, session: WorkspaceId }), Claimed),
+		/** A sandbox that nobody uses, and the project with its machine. For a task, which then claims it. */
+		free: method(obj({}), union([obj({ place: WorkspaceId, machine: MachineId }), nul()])),
+		/** Answers with the sandbox's home folder. */
+		makeFolder: method(obj({ machine: MachineId, folder: str() }), str()),
 	},
 });
 
@@ -75,6 +82,8 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 				return null;
 			},
 			claim: ({ machine, session }, ctx) => keeper.claim(machine, session, ctx),
+			free: async (_none, ctx) => (await keeper.free(ctx)) ?? null,
+			makeFolder: ({ machine, folder }, ctx) => keeper.makeFolder(machine, folder, ctx),
 		};
 	});
 	thingServer(host, SandboxesKind, {

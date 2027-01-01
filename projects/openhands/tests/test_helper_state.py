@@ -10,7 +10,15 @@ from harness_helper.domain.models import Run
 from harness_helper.domain.state import KEEP_STARTS_FOR, Record, State
 
 NOW = datetime(2027, 1, 5, 12, 0, tzinfo=UTC)
-RUN = Run("page", "Fix “it” 🐛", "c-1", NOW, is_launched=False, message="Do “it”")
+RUN = Run(
+    "page",
+    "Fix “it” 🐛",
+    "c-1",
+    NOW,
+    is_launched=False,
+    message="Do “it”",
+    needs_sandbox=True,
+)
 RECORD = Record(seen=("a", "b"), digest="1f")
 
 
@@ -27,6 +35,7 @@ def test_remembers_a_run_across_restarts(tmp_path: Path) -> None:
     assert state.current == RUN
     assert state.starts == (NOW,)
     assert state.records == {"page": RECORD}
+    assert state.sandboxes == {"c-1": "page"}
 
 
 def test_the_board_can_read_it_as_another_user_in_the_group(tmp_path: Path) -> None:

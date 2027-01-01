@@ -17,7 +17,7 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |
 | `fork.tsx`, `fork.module.css` | Show **Fork from here** under each answer, and the line in a fork that leads back |
 | `forks.ts` | Makes the fork: checks who asks, has Pi Roam make a session like the original as that person, and has the history copied |
-| `automation-gate.ts` | Stops agents from using the webhooks plugin's automations |
+| `automation-gate.ts` | Stops agents from using the Automations plugin |
 | `history.ts`, `worker.ts` | Read and write a session's history, inside that session's own process |
 | `styles.ts` | Adds styles in a way that Pi Roam allows |
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |

@@ -55,6 +55,7 @@ class World:
     received: list[tuple[str, str, datetime]] = field(default_factory=list)
     now: datetime = NOW
     is_full: bool = False
+    has_room: bool = True  # Whether a sandbox is free
     can_read_names: bool = True
     bad_tasks: set[str] = field(default_factory=set)
     comments_on: set[str] = field(default_factory=lambda: {"p1"})
@@ -68,6 +69,7 @@ class World:
     stopped: list[str] = field(default_factory=list)
     started: list[tuple[str, str]] = field(default_factory=list)
     projects: list[str] = field(default_factory=list)  # Of what was started
+    in_sandbox: list[str] = field(default_factory=list)  # Conversations
     names_given: list[tuple[str, str]] = field(default_factory=list)
     says: str = "Which footer?"
     failed_because: str = ""
@@ -102,7 +104,11 @@ class World:
 
     def tasks(self) -> tuple[Task, ...]:
         self._before("tasks")
-        return tuple(t for t in self.tasks_by_id.values() if t.status not in CLOSED)
+        return tuple(
+            task
+            for task in self.tasks_by_id.values()
+            if task.status not in CLOSED and not task.is_archived
+        )
 
     def task(self, page_id: str) -> Task:
         self._before("task")
@@ -164,10 +170,29 @@ class World:
         self._check(conversation_id)
         return self.sessions.get(conversation_id)
 
+    def has_free_sandbox(self) -> bool:
+        self._before("has_free_sandbox")
+        return self.has_room
+
+    def release(self, conversation_id: str) -> None:
+        self._before("release")
+        if self.sessions.pop(conversation_id, None) is None:
+            raise NotFound("No such session")
+        self.in_sandbox.remove(conversation_id)
+
     def start(
-        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+        self,
+        conversation_id: str,
+        folder: str,
+        prompt: str,
+        title: str,
+        project: str,
+        *,
+        needs_sandbox: bool = False,
     ) -> None:
         self._before("start")
+        if needs_sandbox:
+            self.in_sandbox.append(conversation_id)
         assert conversation_id not in self.sessions
         self.started.append((folder, title))
         self.projects.append(project)

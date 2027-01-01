@@ -130,6 +130,10 @@ def _decode(content: str) -> State:
             for page_id, known in saved.get("records", {}).items()
         },
         names={str(key): str(name) for key, name in saved.get("names", {}).items()},
+        sandboxes={
+            str(conversation): str(page_id)
+            for conversation, page_id in saved.get("sandboxes", {}).items()
+        },
     )
 
 
@@ -143,6 +147,7 @@ def _decode_run(run: Any) -> Run:
         message=str(run.get("message", "")),
         is_reply=bool(run.get("is_reply", False)),
         project=str(run.get("project", "")),
+        needs_sandbox=bool(run.get("needs_sandbox", False)),
     )
 
 

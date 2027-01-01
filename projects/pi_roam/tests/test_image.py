@@ -41,7 +41,6 @@ def test_other_peoples_code_is_pinned() -> None:
 @pytest.mark.parametrize(
     ("name", "folder"),
     [
-        ("pi-roam-automation", ""),
         ("pi-roam-plugins", ":automations"),
         ("@andornaut/pi-roam-whisper-dictation", ""),
     ],
