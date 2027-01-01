@@ -264,7 +264,9 @@ The sidebar can show two entries called **Automations**. The one with a number a
    - **Most runs an hour:** 3. Every run is billed to the Claude key.
    - **Seconds between runs:** 0. Otherwise a second alert within 10 seconds is lost.
 4. Open the automation and choose **Make a secret**. Copy it now, because it is shown once.
-5. Give the service the **Address**, and the secret as the header `Authorization: Bearer <secret>`.
+5. Give the service the **Address** and the secret:
+   - **Secret token:** send it as the header `Authorization: Bearer <secret>`.
+   - **GitHub signature:** in the repository on GitHub, open **Settings > Webhooks > Add webhook**. Paste the **Address** as the **Payload URL** and the secret as **Secret**, and choose the content type `application/json`. GitHub then signs each call itself.
 6. Send a test, and look under **Runs**.
 
 ```text
