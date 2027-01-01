@@ -40,12 +40,17 @@ import { tasksPlugin } from "./plugin.ts";
 import { Sandboxes } from "./sandboxes.ts";
 import { ConversationStore, type Row } from "./store.ts";
 
-export type Answer = { readonly ok: string | boolean | null } | { readonly error: "not_found" | "failed" };
+export type Answer =
+	| { readonly ok: string | boolean | null }
+	| { readonly error: "not_found" | "no_sandbox" | "failed" };
 
 export type ServerCtx = Ctx<PiRoamPrincipal>;
 export type ServerHost = Pick<Host<PiRoamPrincipal>, "root">;
 type Fields = Readonly<Record<string, string>>;
 type Kind = { readonly needs: readonly string[]; answer(fields: Fields, ctx: ServerCtx): Promise<Answer> };
+
+/** None is free, or someone else was first. The task waits for another. */
+class NoSandbox extends Error {}
 
 const DONE: Answer = { ok: null };
 const NOT_FOUND: Answer = { error: "not_found" };
@@ -99,6 +104,7 @@ export async function answerQuestion(question: unknown, host: ServerHost, contex
 		const limited = withAbortSignal(AbortSignal.timeout(ANSWER_LIMIT_MS), context);
 		return await host.root((ctx) => kind.answer(fields as Fields, ctx), limited);
 	} catch (error) {
+		if (error instanceof NoSandbox) return { error: "no_sandbox" };
 		reportError(`Agent tasks: could not answer "${ask}"`, error, context);
 		return FAILED;
 	}
@@ -193,7 +199,7 @@ async function hasFreeSandbox(_fields: Fields, ctx: ServerCtx): Promise<Answer> 
 async function makeInSandbox(folder: string, title: string, project: string, ctx: ServerCtx): Promise<SessionId> {
 	const sandboxes = await ctx.get(Sandboxes, {});
 	const free = await sandboxes.free({}, ctx);
-	if (free === null) throw new Error("No sandbox is free");
+	if (free === null) throw new NoSandbox();
 	const { place: shared, machine } = free;
 	// First, because Pi Roam only takes a folder that is there
 	const home = await sandboxes.makeFolder({ machine, folder }, ctx);
@@ -202,7 +208,7 @@ async function makeInSandbox(folder: string, title: string, project: string, ctx
 	const session = await makeSession(place, { machine, folder }, title, ctx);
 	try {
 		const answer = await sandboxes.claim({ machine, session: session as string as WorkspaceId }, ctx);
-		if (!answer.granted) throw new Error("Another session took the sandbox");
+		if (!answer.granted) throw new NoSandbox();
 		return session;
 	} catch (error) {
 		// Or it would keep the sandbox, and nobody would know of it

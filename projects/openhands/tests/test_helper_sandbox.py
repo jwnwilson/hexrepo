@@ -1,13 +1,14 @@
 """Only a task that asks for a sandbox gets one."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from fake_notion import FakeNotion
 from helper_world import PULL, Service, World
 
-from harness_helper.domain.errors import ServiceError
+from harness_helper.domain.errors import NoSandbox, ServiceError
 from harness_helper.domain.models import Status
 from harness_helper.domain.prompts import NO_ROOM
 
@@ -69,6 +70,28 @@ def test_other_tasks_go_ahead(world: World, service: Service, can_tell: bool) ->
     assert (NO_ROOM in world.our_comments) is can_tell
 
 
+def test_reads_whether_it_is_archived() -> None:
+    notion = FakeNotion()
+    page = notion.add(1, "Blocked", is_archived=True)
+
+    assert notion.board().task(page).is_archived
+
+
+def test_waits_again_if_someone_takes_the_sandbox_first(
+    world: World, service: Service
+) -> None:
+    world.add("p1", needs_sandbox=True)
+    world.fail = {"start": NoSandbox("taken")}
+    service.run()
+    assert world.status_of("p1") == Status.TO_DO
+
+    world.fail = {}
+    world.has_room = False
+    service.run()
+    assert (world.status_of("p1"), world.status_of("p2")) == ("To Do", "In Progress")
+    assert NO_ROOM in world.our_comments
+
+
 @pytest.fixture
 def in_review(world: World, service: Service) -> World:
     """One task with a sandbox, whose pull request waits for the owner."""
@@ -103,8 +126,11 @@ def test_gives_the_sandbox_back_once_it_is_merged(
     [
         lambda world: world.set_status("p1", Status.BACKLOG),
         lambda world: world.add("p1", Status.BLOCKED),  # Without its conversation
+        lambda world: world.tasks_by_id.update(
+            p1=replace(world.tasks_by_id["p1"], is_archived=True)
+        ),
     ],
-    ids=["put away", "another conversation"],
+    ids=["put away", "another conversation", "archived"],
 )
 def test_gives_the_sandbox_back_when_the_owner_drops_it(
     in_review: World, service: Service, change: Callable[[World], None]

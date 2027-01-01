@@ -61,5 +61,12 @@ class State:
         run = replace(self.current, is_launched=True, started_at=now)
         return replace(self, current=run)
 
+    def undo_start(self) -> "State":
+        """As if the current new task never started, also for the daily limit."""
+        if self.current is None:
+            return self
+        undone = replace(self, current=None, starts=self.starts[:-1])
+        return undone.release(self.current.conversation_id)
+
     def finish(self) -> "State":
         return replace(self, current=None)

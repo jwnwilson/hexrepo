@@ -720,7 +720,7 @@ it("runs a task in a free sandbox of its own, and gives it back", async () => {
 	// Beside Friends, so that nobody invited there sees it
 	assert.deepEqual([places.name, places.parent], ["aipet", shared]);
 	assert.deepEqual(await hasFree(), { ok: false });
-	assert.deepEqual(await world.ask(start("c2")), { error: "failed" });
+	assert.deepEqual(await world.ask(start("c2")), { error: "no_sandbox" });
 
 	await look(SECOND);
 	assert.deepEqual(await world.ask({ ask: "release", conversation: "c1" }), { ok: null });
@@ -743,7 +743,7 @@ it("keeps no sandbox for a task that couldn't start", async () => {
 		return 0;
 	};
 
-	assert.deepEqual(await world.ask(start("c1")), { error: "failed" });
+	assert.deepEqual(await world.ask(start("c1")), { error: "no_sandbox" });
 
 	assert.equal(await sessionOfTask("c1"), undefined);
 	await archive(friend!);

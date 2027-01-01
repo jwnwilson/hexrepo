@@ -16,7 +16,7 @@ from helper_world import NOW, PULL, Service, World
 
 from harness_helper.adaptor.files import ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
-from harness_helper.domain.errors import NotFound, ServiceError
+from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
 from harness_helper.domain.models import Status
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN
 from harness_helper.interactor import connections, pi_roam
@@ -116,6 +116,13 @@ def test_asks_about_sandboxes() -> None:
     agent_with(plugin).release("c-1")
 
     assert json.loads(plugin.lines[1]) == {"ask": "release", "conversation": "c-1"}
+
+
+def test_says_when_the_sandbox_is_taken() -> None:
+    agent = PiRoamAgent(StringIO('{"error": "no_sandbox"}\n'), StringIO())
+
+    with pytest.raises(NoSandbox):
+        agent.start("c-1", "/tasks/p1", "Go", "Footer", "aipet", needs_sandbox=True)
 
 
 def test_an_unknown_session_is_not_found() -> None:

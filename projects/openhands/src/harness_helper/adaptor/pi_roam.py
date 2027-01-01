@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from typing import TextIO
 
-from harness_helper.domain.errors import NotFound, ServiceError
+from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
 
 
 class PiRoamAgent:
@@ -28,6 +28,8 @@ class PiRoamAgent:
                 return value
             case {"error": "not_found"}:
                 raise NotFound("Pi Roam has no such session")
+            case {"error": "no_sandbox"}:
+                raise NoSandbox("No sandbox is free")
         raise ServiceError(f"Pi Roam could not answer: {question}")
 
     def status(self, conversation_id: str) -> str | None:

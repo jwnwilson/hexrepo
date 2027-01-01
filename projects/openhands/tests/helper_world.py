@@ -104,7 +104,11 @@ class World:
 
     def tasks(self) -> tuple[Task, ...]:
         self._before("tasks")
-        return tuple(t for t in self.tasks_by_id.values() if t.status not in CLOSED)
+        return tuple(
+            task
+            for task in self.tasks_by_id.values()
+            if task.status not in CLOSED and not task.is_archived
+        )
 
     def task(self, page_id: str) -> Task:
         self._before("task")

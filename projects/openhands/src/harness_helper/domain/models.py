@@ -46,6 +46,7 @@ class Task:
     conversation: str | None = None  # The same
     project: str = ""
     needs_sandbox: bool = False
+    is_archived: bool = False
 
     @property
     def name(self) -> str:

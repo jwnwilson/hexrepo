@@ -7,7 +7,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from harness_helper.domain import prompts
-from harness_helper.domain.errors import NotFound, PageGone, ServiceError
+from harness_helper.domain.errors import NoSandbox, NotFound, PageGone, ServiceError
 from harness_helper.domain.interfaces import Agent, PullRequests, Store, Tasks
 from harness_helper.domain.merging import Merger
 from harness_helper.domain.models import (
@@ -119,7 +119,7 @@ class TaskRunner:
             task = known.get(page_id) or self.board.task(page_id)
         except PageGone:
             return False
-        is_open = task.status not in (*CLOSED, Status.TO_DO)
+        is_open = task.status not in (*CLOSED, Status.TO_DO) and not task.is_archived
         return is_open and task.conversation_id == conversation
 
     def _has_free_sandbox(self) -> bool | None:
@@ -333,6 +333,17 @@ class TaskRunner:
     def _launch(self, state: State, run: Run) -> None:
         link = self._link(run)
         self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
+        try:
+            self._start_or_send(run)
+        except NoSandbox:
+            logger.info("Session %s has to wait for a sandbox", run.conversation_id)
+            self.board.update(run.page_id, Status.TO_DO)
+            self.store.save(state.undo_start())
+            return
+        self.store.save(state.mark_launched(self.now))
+        logger.info("Started a turn in session %s", run.conversation_id)
+
+    def _start_or_send(self, run: Run) -> None:
         if run.is_reply:
             self._send(run)
         else:
@@ -348,8 +359,6 @@ class TaskRunner:
                 project,
                 needs_sandbox=run.needs_sandbox,
             )
-        self.store.save(state.mark_launched(self.now))
-        logger.info("Started a turn in session %s", run.conversation_id)
 
     def _send(self, run: Run) -> None:
         if self._was_sent(run):
