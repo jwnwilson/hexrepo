@@ -51,6 +51,8 @@ import { type ClaimRow, type Released, type SandboxRow, SandboxStore } from "./s
 const CLEAN = "/opt/sandbox/bin/clean";
 const CLEAN_LIMIT_MS = 60 * 60_000;
 const READ_LIMIT_MS = 20_000;
+/** After this, one that isn't back has a problem. */
+const RESTART_MAX_MS = 5 * 60_000;
 const REACH_LIMIT_MS = 10_000;
 const CHECK_LIMIT_MS = 20_000;
 const JOB_MAX = 60;
@@ -112,6 +114,8 @@ type Keys = ReadonlyMap<string, string | null>;
 export class SandboxKeeper {
 	readonly #options: KeeperOptions;
 	readonly #runs = new Map<string, Run>();
+	/** When the owner last restarted each. */
+	readonly #restarts = new Map<string, number>();
 	#last: { readonly shown: Shown; readonly keys: Keys } = { shown: NOTHING, keys: new Map() };
 	#looking: Promise<void> = Promise.resolve();
 	#places: Places = new Map();
@@ -185,6 +189,7 @@ export class SandboxKeeper {
 			// Nobody else may have it meanwhile. One in use isn't held, and needs no hold
 			await this.#hold([name]);
 			await this.#options.manager.restart(name, this.#options.signal);
+			this.#restarts.set(name, Date.now());
 			return { ok: true };
 		});
 	}
@@ -315,7 +320,7 @@ export class SandboxKeeper {
 		);
 		const keys = new Map(sight.sandboxes.map(({ name, publicKey }) => [name, publicKey]));
 		const sessions = await this.#describe(decided, sight, now);
-		const restarting = decided.filter((one) => restarts(one, pool)).map(({ sandbox }) => sandbox.name);
+		const restarting = decided.filter((one) => this.#isRestarting(one, pool, now)).map(({ sandbox }) => sandbox.name);
 		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool, restarting }, keys);
 		for (const one of decided) if (one.next.shouldClean) this.#startCleaning(sight, one);
 	}
@@ -341,6 +346,15 @@ export class SandboxKeeper {
 			this.#options.log(`Could not restart ${name}: ${typeOf(error)}`);
 		}
 		return { ...decided, next: { ...decided.next, state: "cleaning", remember: held(Date.now()) } };
+	}
+
+	/** One that a session uses isn't kept from anybody, so then only the manager knows that it isn't back. */
+	#isRestarting({ sandbox: { name }, next: { state, remember } }: Decided, pool: Pool | null, now: number): boolean {
+		if (isRestarting(remember)) return true;
+		// Or one that is down would seem to restart for as long as it is
+		const isRecent = now - (this.#restarts.get(name) ?? Number.NEGATIVE_INFINITY) < RESTART_MAX_MS;
+		const isBack = pool?.sandboxes.find((one) => one.name === name)?.isReady ?? true;
+		return isRecent && !isBack && state !== "free";
 	}
 
 	/** Who uses the sandboxes and who waits for one, for people to read. */
@@ -504,11 +518,6 @@ async function hasWorked({ env }: MachineHost, command: readonly string[], ctx: 
 async function claimOf(name: string, ctx: ServerCtx): Promise<ClaimRow | undefined> {
 	const store = await ctx.get(SandboxStore, {});
 	return (await store.claims.one.page({ name }, 1, ctx)).items[0];
-}
-
-/** Also one that a session uses, which isn't kept from anybody: only the manager knows that it isn't back. */
-function restarts({ sandbox, next: { remember } }: Decided, pool: Pool | null): boolean {
-	return isRestarting(remember) || (pool?.sandboxes.some((one) => one.name === sandbox.name && !one.isReady) ?? false);
 }
 
 /** Whether it is kept from everybody until it has restarted. */

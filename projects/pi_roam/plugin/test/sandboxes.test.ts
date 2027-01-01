@@ -1110,13 +1110,22 @@ it("tells a restart from a clean-up", async () => {
 	await look(1);
 	assert.deepEqual([(await states())["sandbox-1"], await restarting()], ["cleaning", ["sandbox-1"]]);
 
-	// One in use, which only the manager knows of
+	// One that is down, though nobody restarted it
 	manager.starting = ["sandbox-0"];
 	await look(2);
+	assert.deepEqual(await restarting(), ["sandbox-1"]);
+
+	// One in use, which only the manager knows of
+	assert.deepEqual(await restart("sandbox-0"), { ok: true });
+	await look(3);
 	assert.deepEqual((await restarting()).toSorted(), ["sandbox-0", "sandbox-1"]);
 
-	manager.starting = [];
+	// Free as soon as it answers, even if the manager is slower
+	manager.starting = ["sandbox-0", "sandbox-1"];
 	await looksUntil(3 * LOOK, { "sandbox-0": "in_use", "sandbox-1": "free" });
+	assert.deepEqual(await restarting(), ["sandbox-0"]);
+	// It never came back
+	await look(20 * LOOK);
 	assert.deepEqual(await restarting(), []);
 });
 
