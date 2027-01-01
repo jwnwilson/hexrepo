@@ -34,6 +34,7 @@ from harness_helper.domain.models import (
     Status,
 )
 from harness_helper.domain.projects import MAX_PROJECT, Projects, tidy
+from harness_helper.domain.prompts import NO_CLOSED_STATUS
 from harness_helper.domain.pulls import clean_link
 from harness_helper.domain.rules import MAX_TASKS_PER_DAY, may_start
 from harness_helper.domain.view import view_id_in
@@ -475,7 +476,11 @@ def _save(board: Pages, request: dict[str, Any]) -> Json:
     # never starts an agent on the old text
     if text is not None and text != old.text:
         new = _replace_text(board, old, text)
-    board.edit(page_id, title=title, status=status, pull_request=link)
+    try:
+        board.edit(page_id, title=title, status=status, pull_request=link)
+    except BadRequest:
+        _explain_refusal(status)
+        raise
     # Not from the view again, because the task may just have left it
     page = replace(
         old.page,
@@ -504,8 +509,18 @@ def _move(board: Pages, request: dict[str, Any]) -> Json:
         raise Changed(_show(board, _opened(board, page)), NOT_MOVED)
     if page.is_archived:
         raise Invalid(RESTORE_FIRST)
-    board.edit(page_id, status=status)
+    try:
+        board.edit(page_id, status=status)
+    except BadRequest:
+        _explain_refusal(status)
+        raise
     return {}
+
+
+def _explain_refusal(status: Status | None) -> None:
+    """An older database may not have this status yet."""
+    if status == Status.CLOSED:
+        raise Invalid(NO_CLOSED_STATUS) from None
 
 
 def _reply(board: Pages, request: dict[str, Any], email: str | None) -> Json:

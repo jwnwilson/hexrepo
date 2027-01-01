@@ -274,6 +274,9 @@ class FakeNotion:
 
     def _page(self, method: str, page_id: str, body: Any) -> httpx.Response:
         columns = self.pages[page_id]["properties"]
+        status = body.get("properties", {}).get("Status", {}).get("status", {})
+        if status.get("name") == "Closed" and not self.has_closed:
+            return _answer(400)
         for name, value in body.get("properties", {}).items():
             if name == "title":
                 columns["Name"]["title"] = [text(value["title"][0]["text"]["content"])]

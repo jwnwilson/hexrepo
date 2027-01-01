@@ -114,7 +114,7 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
    | Column | Type |
    |---|---|
    | Name | Title |
-   | Status | Status, with the seven options above |
+   | Status | Status, with the seven options above. If your database is from before **Closed**, add that option to use it |
    | Pull request | URL |
    | Conversation | URL |
    | Archived | Checkbox. Optional, to archive tasks |
@@ -141,9 +141,9 @@ Add a task to one Notion view, and an agent starts on it. It asks you a question
 - **Changing the task:** the agent gets your new text with your next reply. An edit alone doesn't wake it.
 - **Approving:** choose **Approve** on the task board, also while the task is Blocked, or comment **approve** on the task in Notion, once you have [set that up](#approve-on-the-task), or approve on GitHub. Your approval is final. The server merges that exact commit once its checks pass, even if you also left a comment, so reply first if you still want changes. On GitHub, open the pull request, go to the **Files changed** tab, choose **Review changes** (GitHub may call it **Submit review**), select **Approve** and submit.
 - **Finding the pull request:** the task links to it within about 30 seconds after the agent opens it, also while it is a draft.
-- **Dropping a task:** tell the agent in a comment, such as "Close this task, I don't want it". It cleans up, then the task becomes **Closed** and its pull request is closed without merging. Or set **Closed** yourself: that stops the agent, and the pull request is closed within about a minute, if an agent on that server worked on the task. The branch stays. A pull request that you linked from another branch stays open. An agent can't close a task that you didn't ask it to: it has to wait for your reply.
+- **Dropping a task:** tell the agent in a comment, such as "Close this task, I don't want it". It cleans up, then the task becomes **Closed** and its pull request is closed without merging. Or set **Closed** yourself: that stops the agent, and the pull request is closed within about a minute, if an agent on that server worked on the task. The branch stays. A pull request that you linked from another branch stays open. An agent can't do this in the first turn of a new task: it has to ask you.
 - **Starting again:** set the task to To Do. That begins a new conversation on the same branch.
-- **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes.
+- **Pausing:** `make notion-pause` stops new tasks, replies and merges. The current turn finishes. Pull requests of closed tasks are closed after you resume.
 
 **Before you turn it on:**
 

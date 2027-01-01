@@ -813,3 +813,13 @@ def test_an_odd_failure_is_a_service_error(answer: Any) -> None:
 
     with pytest.raises(ServiceError, match="unexpected"):
         OpenHandsAgent(http).failure("c-1", datetime(2027, 1, 5, tzinfo=UTC))
+
+
+def test_an_older_board_without_closed_still_passes_the_check() -> None:
+    """Or a paused server couldn't be resumed."""
+    notion = fake_notion.FakeNotion()
+    notion.add(1, "To Do")
+    notion.has_closed = False
+
+    assert notion.board().problems() == ()
+    assert notion.board().has_closed() is False

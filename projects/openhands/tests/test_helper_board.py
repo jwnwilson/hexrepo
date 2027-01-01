@@ -104,6 +104,20 @@ def test_works_before_notion_has_the_status_closed(closed: bool) -> None:
     assert notion.board().closed() == ()
 
 
+@pytest.mark.parametrize("do", ["save", "move"])
+def test_says_how_to_get_the_status_closed(do: str) -> None:
+    notion = FakeNotion()
+    notion.has_closed = False
+    page_id = notion.add(1, "To Do")
+    version = opened(notion, page_id)["version"]
+    move: dict[str, Any] = {"from": "To Do", "to": "Closed"}
+
+    answer = ask(notion, do=do, id=page_id, version=version, status="Closed", **move)
+
+    assert answer["error"] == "invalid"
+    assert "Add Closed as an option" in answer["message"]
+
+
 def test_finds_closed_tasks_in_any_view() -> None:
     notion = FakeNotion()
     notion.add(1, "Done")

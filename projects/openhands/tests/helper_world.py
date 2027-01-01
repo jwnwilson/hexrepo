@@ -132,6 +132,9 @@ class World:
         self._check(page_id)
         return tuple(self.comment_list) if page_id in self.comments_on else ()
 
+    def has_closed(self) -> bool:
+        return Status.CLOSED not in self.refuses
+
     def reads_names(self) -> bool:
         return self.can_read_names
 

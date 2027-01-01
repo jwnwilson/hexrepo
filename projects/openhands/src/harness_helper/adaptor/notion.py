@@ -49,7 +49,9 @@ FROM_BOARD = " (board)"  # After the name of who writes on our own task board
 AGENT = "Agent"
 MAX_DONE = 10  # The latest ones are enough for a task board, also of Closed
 MAX_ARCHIVED = 50
-MAX_CLOSED = 50  # More than anybody closes between two passes
+MAX_CLOSED = (
+    100  # One answer from Notion, and more than anybody closes between two passes
+)
 logger = logging.getLogger(__name__)
 
 COLUMN_TYPES = {
@@ -240,6 +242,9 @@ class NotionBoard:
         return tuple(
             _task(page) for page in self._open_pages() if page["id"] in in_view
         )
+
+    def has_closed(self) -> bool:
+        return _has_closed(self._columns())
 
     def closed(self) -> tuple[str, ...]:
         """The IDs of the tasks closed lately. In any view, because one may hide
@@ -510,7 +515,7 @@ class NotionBoard:
         missing = tuple(
             f"Add {status.value!r} as an option in the Status column"
             for status in Status
-            if status not in names
+            if status not in names and status != Status.CLOSED
         )
         return (*wrong, *missing, *self._view_problems())
 
