@@ -53,7 +53,10 @@ class Runner:
         (self.folder / "jobs.json").write_text(json.dumps({"jobs": jobs}))
         (step,) = JOB["steps"]
         settings = {"ALERTS_URL": "https://roam.test/hook", "ALERTS_SECRET": "made-up"}
-        path = {"PATH": f"{self.folder}:{os.environ['PATH']}", "FOLDER": str(self.folder)}
+        path = {
+            "PATH": f"{self.folder}:{os.environ['PATH']}",
+            "FOLDER": str(self.folder),
+        }
         return subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
             env={**os.environ, **RUN, **settings, **path, **env},
