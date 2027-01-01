@@ -246,13 +246,15 @@ Choose a Claude model for that session. A ChatGPT sign-in can expire, and then t
 
 Press the microphone in a session's message box, speak, and press it again. The text appears after what you had typed, so you can correct it before you send it. Your browser asks for the microphone the first time.
 
+- **Stay in the session until the text appears.** If you open another page first, what you said is lost, without an error.
+- **The arrow beside the stop button sends the message at once,** so you can't correct it.
 - **English only, and at most 10 minutes at a time.** It mishears some names, such as "Pi Roam".
 - **Anyone who can write in a session can use it.** Nobody pays for it.
 - **What you say stays on our cluster.** It goes through Pi Roam to our own [Whisper](https://github.com/rhasspy/wyoming-faster-whisper), in the pod `whisper`. That has no way to the internet, keeps no recordings and doesn't log what it hears.
 - **An agent on This device could send the sound elsewhere,** because it can change Pi Roam's own data. Agents have no tool for it, and those in a sandbox can't.
 - **The address of Whisper is only read from `infra/app/roam.yaml` the first time.** After that, change it in Pi Roam, in the settings of the **Whisper dictation** plugin.
 
-On our server, a short sentence takes about 2 seconds, and 9 minutes of speech about 45. This is the plugin [pi-roam-whisper-dictation](https://github.com/andornaut/pi-roam-whisper-dictation).
+On our server, a short sentence takes about 2 seconds, and 9 minutes of speech about 45. It gives up after 2 minutes, so if three or more people send long recordings at once, all of them can fail, and they have to speak again. This is the plugin [pi-roam-whisper-dictation](https://github.com/andornaut/pi-roam-whisper-dictation).
 
 ## Fork a session
 
