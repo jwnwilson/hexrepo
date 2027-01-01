@@ -4,8 +4,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
 IMAGE = Path(__file__).resolve().parents[1] / "image"
 DOCKERFILE = (IMAGE / "Dockerfile").read_text()
 
@@ -34,15 +32,11 @@ def test_other_peoples_code_is_pinned() -> None:
         ), source
 
 
-@pytest.mark.parametrize(
-    ("name", "folder"),
-    [("pi-roam-automation", ""), ("pi-roam-plugins", ":automations")],
-)
-def test_tests_the_plugins_that_the_image_has(name: str, folder: str) -> None:
+def test_tests_the_automations_plugin_that_the_image_has() -> None:
     package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
-    tested = package["devDependencies"][name].rsplit("/", 1)[-1]
+    tested = package["devDependencies"]["pi-roam-plugins"].rsplit("/", 1)[-1]
 
-    assert f"/{name}.git#{tested}{folder} " in DOCKERFILE
+    assert f"/pi-roam-plugins.git#{tested}:automations " in DOCKERFILE
 
 
 def test_installs_the_official_package() -> None:

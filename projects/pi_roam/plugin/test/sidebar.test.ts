@@ -4,18 +4,16 @@ import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type KindName, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type KindName, until } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import { DESKTOP, openPage, owner, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, openPage, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { tasksPlugin } from "../plugin.ts";
-import { sessionFor } from "../sessions.ts";
 import { LIST, TASK } from "./stand-in.ts";
-import { automations, boardIn, eventually, installed, webhooks, worldOn } from "./world.ts";
+import { automations, boardIn, eventually, installed, worldOn } from "./world.ts";
 
 const ENTRY = '[data-coding-rail] a[href*="/t/"]:not([data-automations-rail])';
-const AUTOMATIONS = "[data-automation-section]";
-const WEBHOOKS = "[data-automations-rail]";
+const AUTOMATIONS = "[data-automations-rail]";
 /** The project that holds the session. */
 const PROJECT = '[data-coding-item-of="place"]';
 
@@ -59,24 +57,9 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 	}
 });
 
-/** A session with a schedule, which is when the Automations plugin shows itself. */
-async function schedule(server: TestServer): Promise<void> {
-	const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
-	const world = worldOn(server, folder);
-	const words = { text: "Hello", title: "Footer", project: "Hexrepo" };
-	await world.ask({ ask: "start", conversation: "c1", folder: join(folder, "c1"), ...words });
-	await world.root(async (ctx) => {
-		const workspace = await sessionFor("c1", ctx);
-		assert.ok(workspace);
-		const place = withTicks(await ctx.get(Workspace, { workspace }), "make")!;
-		const kind = "badlogic.automation.schedule" as KindName;
-		await place.makeThing({ kind, name: "Check updates", input: { task: "Check", every: 1440 } }, ctx);
-	});
-}
-
 it("lists the plugins together above the projects, with a line between them", async () => {
 	await answerWithStandIn();
-	const plugins = [await installed(), await automations(), await webhooks()];
+	const plugins = [await installed(), await automations()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
 	/** The top of each one on the screen, so that a hidden one doesn't count. */
@@ -85,20 +68,26 @@ it("lists the plugins together above the projects, with a line between them", as
 			`[...document.querySelectorAll('${selector}')].filter((it) => it.checkVisibility()).map((it) => it.getBoundingClientRect().top)`,
 		);
 	try {
-		await schedule(page.server);
+		const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
+		const words = { text: "Hello", title: "Footer", project: "Hexrepo" };
+		await worldOn(page.server, folder).ask({
+			ask: "start",
+			conversation: "c1",
+			folder: join(folder, "c1"),
+			...words,
+		});
 		await page.open("/?app=pi.coding.app");
 		await browser.wait(`document.querySelector('${AUTOMATIONS}') && document.querySelector('${PROJECT}')`);
 		await eventually(async () => {
 			const found = [
 				await tops(ENTRY),
 				await tops(AUTOMATIONS),
-				await tops(WEBHOOKS),
 				await tops("[data-plugins-end]"),
 				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),
-				[1, 1, 1, 1, 1],
+				[1, 1, 1, 1],
 			);
 			const inOrder = found.flat();
 			assert.deepEqual(

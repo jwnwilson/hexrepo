@@ -1,6 +1,6 @@
-// Keeps agents away from the webhooks plugin's automations. One could run on the server without the owner asking, answer
+// Keeps agents away from the Automations plugin. One could run on the server without the owner asking, answer
 // calls from outside, or wake a Notion task that waits for the owner. So only people make, change and run them, on the
-// plugin's page. Agents still have the schedules of the other Automations plugin.
+// plugin's page.
 import { agentTool, type KindName } from "@earendil-works/pi-roam/v1";
 import { defineExtension, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { tasksPlugin } from "./plugin.ts";

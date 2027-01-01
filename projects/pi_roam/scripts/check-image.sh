@@ -74,8 +74,6 @@ check "has the agent's tools" \
 check "loads the task plugin" \
   "pi-roam plugin list | grep -E 'hexrepo.agent-tasks +required'"
 check "loads the Automations plugin" \
-  "pi-roam plugin list | grep -E 'badlogic.automation +required'"
-check "loads the webhooks plugin" \
   "pi-roam plugin list | grep -E 'superdao.automations +required'"
 check "refuses a webhook without its secret" \
   "curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/x/superdao.automations/hook/none | grep -qx 401"

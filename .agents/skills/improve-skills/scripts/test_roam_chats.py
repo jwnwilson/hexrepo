@@ -17,7 +17,8 @@ NOW = datetime(2026, 1, 10, tzinfo=timezone.utc)
 SINCE = NOW - timedelta(days=7)
 OWNER = {"kind": "person", "person": "p1", "name": "Pi"}
 NOTION = {"kind": "plugin", "plugin": "hexrepo.agent-tasks", "name": "Agent tasks"}
-SCHEDULE = {"kind": "plugin", "plugin": "badlogic.automation", "name": "Schedule: Review"}
+SCHEDULE = {"kind": "plugin", "plugin": "superdao.automations", "name": "Automation: Review"}
+OLD_SCHEDULE = {"kind": "plugin", "plugin": "badlogic.automation", "name": "Schedule: Review"}
 
 
 def record(kind, message, when=NOW, **extra):
@@ -104,7 +105,7 @@ class RoamChatsTest(unittest.TestCase):
 
     def test_leaves_out_what_schedules_and_other_agents_said(self):
         agent = {"kind": "agent", "session": "s2"}
-        self.assertEqual(self.read(said("Run", SCHEDULE), said("Hi", agent))["messages"], [])
+        self.assertEqual(self.read(said("Run", SCHEDULE), said("Hi", agent), said("Check", OLD_SCHEDULE))["messages"], [])
 
     def test_a_helper_does_not_come_between_an_answer_and_the_reply(self):
         chat = self.read(

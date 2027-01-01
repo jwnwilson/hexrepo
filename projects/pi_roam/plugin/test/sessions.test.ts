@@ -9,14 +9,13 @@ import {
 	until,
 	Workspace,
 	type WorkspaceId,
-	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { callAnswer, callsAnswer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { sessionFor } from "../sessions.ts";
 import { ConversationStore, type Row } from "../store.ts";
-import { automations, chooseModel, eventually, piOf, startWorld, type World, webhooks } from "./world.ts";
+import { automations, chooseModel, eventually, piOf, startWorld, type World } from "./world.ts";
 
 let world: World;
 afterEach(() => world.close());
@@ -140,26 +139,10 @@ it("counts a helper agent's work as the task's, and stops it too", async () => {
 	assert.notDeepEqual(await world.ask(status), { ok: "running" });
 });
 
-it("gives a task's agent no way to schedule itself, which would wake a task that waits for the owner", async () => {
-	const code = `return await tools.badlogic__automation__tools__schedule({ name: "CI", prompt: "Check CI", every: "1d" });`;
-	const attempt = callAnswer("codemode", { code });
-	world = await startWorld([attempt, "Done"], [await automations()]);
-	await world.ask(start("c1"));
-	await world.ended("c1");
-
-	const { session } = await stored();
-	const schedules = await world.root(async (ctx) => {
-		const kind = "badlogic.automation.schedule" as KindName;
-		const { list } = await ctx.get(ThingsList, { workspace: session, kind, from: "" });
-		return (await until(list, () => true, ctx)).rows;
-	});
-	assert.deepEqual(schedules, []);
-});
-
-it("lets no agent make an automation, which a webhook could start without the owner", async () => {
+it("lets no agent make an automation, which would wake a task that waits for the owner", async () => {
 	const make = { name: "CI", prompt: "Check CI", when: { kind: "daily", time: "09:00" } };
 	const code = `return await tools.superdao__automations__automation__make(${JSON.stringify(make)});`;
-	world = await startWorld([callAnswer("codemode", { code }), "Done"], [await webhooks()]);
+	world = await startWorld([callAnswer("codemode", { code }), "Done"], [await automations()]);
 	await world.ask(start("c1"));
 	await world.ended("c1");
 
@@ -171,22 +154,6 @@ it("lets no agent make an automation, which a webhook could start without the ow
 	});
 	assert.deepEqual(made, []);
 	assert.deepEqual(await answers(), { ok: "Done" });
-});
-
-it("still sends a message after the owner chose schedule tools for the session", async () => {
-	world = await startWorld(["One", "Two"], [await automations()]);
-	await world.ask(start("c1"));
-	await world.ended("c1");
-	const { session } = await stored();
-	await world.root(async (ctx) => {
-		const place = withTicks(await ctx.get(Workspace, { workspace: session }), "make")!;
-		const kind = "badlogic.automation.tools" as KindName;
-		await place.makeThing({ kind, name: "Mine", input: { disabled: [] } }, ctx);
-	});
-
-	assert.deepEqual(await world.ask(send("Go on")), { ok: null });
-	await world.ended("c1");
-	assert.deepEqual(await answers(), { ok: "Two" });
 });
 
 it("treats an archived session as gone", async () => {

@@ -29,7 +29,8 @@ CUT = "..."  # How Pi Roam ends a command or error in a script that it shortened
 FIRST_NAME = re.compile(r'^\{"\w+":\s*"')
 # Its messages are the owner's tasks and replies from Notion
 NOTION_TASKS = "hexrepo.agent-tasks"
-SCHEDULES = "badlogic.automation"
+# The second one is gone, but older chats still name it
+AUTOMATIONS = ("superdao.automations", "badlogic.automation")
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -80,7 +81,7 @@ def stores(home: Path, since: datetime) -> list[Path]:
 
 def origin_of(record: dict) -> str:
     author = (record.get("data") or {}).get("author") or {}
-    if author.get("plugin") == SCHEDULES:
+    if author.get("plugin") in AUTOMATIONS:
         return "schedule"
     is_owner = author.get("kind") == "person" or author.get("plugin") == NOTION_TASKS
     return "human" if is_owner and record.get("kind") == TYPED else "other"
