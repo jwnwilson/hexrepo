@@ -38,6 +38,12 @@ class PiRoamAgent:
             return status
         raise ServiceError("Pi Roam sent an unexpected status")
 
+    def is_sandbox_only(self, project: str) -> bool:
+        answer = self._ask("sandbox_only", "", project=project)
+        if isinstance(answer, bool):
+            return answer
+        raise ServiceError("Pi Roam sent an unexpected answer about a project")
+
     def has_free_sandbox(self) -> bool:
         return self._ask("free_sandbox", "") is True
 

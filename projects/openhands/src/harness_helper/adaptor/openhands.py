@@ -50,6 +50,10 @@ class OpenHandsAgent:
             return None
         return str(session["execution_status"])
 
+    def is_sandbox_only(self, project: str) -> bool:
+        """Never, because it has no projects of its own."""
+        return False
+
     def has_free_sandbox(self) -> bool:
         """Always, because its agents start sandboxes themselves, and a new one
         replaces the oldest."""

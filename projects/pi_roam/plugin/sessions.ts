@@ -80,6 +80,7 @@ const WORDLESS: ReadonlySet<string> = new Set(["orphaned", "turn_limit"]);
 const KINDS = new Map<unknown, Kind>([
 	["status", { needs: [], answer: async ({ conversation }, ctx) => ({ ok: await status(conversation!, ctx) }) }],
 	["start", { needs: ["folder", "text", "title", "project"], answer: start }],
+	["sandbox_only", { needs: ["project"], answer: isSandboxOnly }],
 	["free_sandbox", { needs: [], answer: hasFreeSandbox }],
 	["release", { needs: [], answer: release }],
 	["rename", { needs: ["title"], answer: rename }],
@@ -188,20 +189,30 @@ async function makeHere(folder: string, title: string, project: string, ctx: Ser
 	return makeSession(place, { machine, folder }, title, ctx);
 }
 
+/** Whether the owner disabled This device in this project, as in one that friends are invited to. */
+async function isSandboxOnly({ project }: Fields, ctx: ServerCtx): Promise<Answer> {
+	const place = await findProject(project!, await (await ctx.get(Things, {})).pi({}, ctx), ctx);
+	// A new project gets what Pi Roam gives every project
+	if (place === undefined) return { ok: false };
+	const { list } = await ctx.get(ThingsList, { workspace: place, kind: ThisDevice.name, from: "" });
+	const { rows } = await until(list, () => true, ctx);
+	return { ok: !rows.some(({ hidden }) => !hidden) };
+}
+
 async function hasFreeSandbox(_fields: Fields, ctx: ServerCtx): Promise<Answer> {
 	return { ok: (await (await ctx.get(Sandboxes, {})).free({}, ctx)) !== null };
 }
 
-/** In a free sandbox, which is this session's from then on, and in a project beside the friends' one. */
+/** In a free sandbox, which is this session's from then on, and in a project beside the sandboxes. */
 async function makeInSandbox(folder: string, title: string, project: string, ctx: ServerCtx): Promise<SessionId> {
 	const sandboxes = await ctx.get(Sandboxes, {});
 	const free = await sandboxes.free({}, ctx);
 	if (free === null) throw new NoSandbox();
-	const { place: shared, machine } = free;
+	const { place: above, machine } = free;
 	// First, because Pi Roam only takes a folder that is there
 	const home = await sandboxes.makeFolder({ machine, folder }, ctx);
 	// The project starts in the home folder, because cleaning moves every folder inside it away
-	const place = await projectCalled(project, shared, { folder: home, machine }, ctx);
+	const place = await projectCalled(project, above, { folder: home, machine }, ctx);
 	const session = await makeSession(place, { machine, folder }, title, ctx);
 	try {
 		const answer = await sandboxes.claim({ machine, session: session as string as WorkspaceId }, ctx);
@@ -278,21 +289,27 @@ function keyOf(name: string): string {
 	return name.trim().replace(/\s+/g, " ").toUpperCase().toLowerCase(); // Upper case first, so that ß is ss
 }
 
-/** The oldest one with this name right below `above`, not a nested one, which may be shared. Made if there is none. */
-async function projectCalled(
-	name: string,
-	above: WorkspaceId,
-	input: { readonly folder: string; readonly machine?: MachineId },
-	ctx: ServerCtx,
-): Promise<WorkspaceId> {
-	const things = await ctx.get(Things, {});
+/** The oldest one with this name right below `above`, not a nested one, which may be shared. */
+async function findProject(name: string, above: WorkspaceId, ctx: ServerCtx): Promise<WorkspaceId | undefined> {
 	const { rows } = await until((await ctx.get(Workspace, { workspace: above })).children, () => true, ctx);
 	const wanted = keyOf(nameOf(name));
 	const [found] = rows
 		.filter((row) => row.kind === Project.name && keyOf(row.name) === wanted)
 		.map(({ workspace }) => workspace)
 		.sort(); // By age, because IDs start with the time
+	return found;
+}
+
+/** The same, or a new one if there is none. */
+async function projectCalled(
+	name: string,
+	above: WorkspaceId,
+	input: { readonly folder: string; readonly machine?: MachineId },
+	ctx: ServerCtx,
+): Promise<WorkspaceId> {
+	const found = await findProject(name, above, ctx);
 	if (found !== undefined) return found;
+	const things = await ctx.get(Things, {});
 	const made = await makeWorkspace(things, Project, { workspace: above, name: nameOf(name), by: BY, input }, ctx);
 	return made.workspace;
 }

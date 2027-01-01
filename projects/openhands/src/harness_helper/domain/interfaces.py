@@ -25,6 +25,10 @@ class Agent(Protocol):
     def status(self, conversation_id: str) -> str | None:
         """In OpenHands' words, or None if there is no such session."""
 
+    def is_sandbox_only(self, project: str) -> bool:
+        """Whether sessions in this project can't run on the server itself, as in one
+        that is shared with friends."""
+
     def has_free_sandbox(self) -> bool:
         """Whether a task that needs a sandbox can start now."""
 
