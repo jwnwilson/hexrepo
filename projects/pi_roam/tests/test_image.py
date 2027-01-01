@@ -28,8 +28,18 @@ def test_other_peoples_code_is_pinned() -> None:
     assert sources
     for source in sources:
         assert re.fullmatch(
-            r"https://github\.com/\S+\.git#[0-9a-f]{40}(:\w+)?", source
+            r"https://github\.com/\S+\.git#[0-9a-f]{40}(:[\w/]+)?", source
         ), source
+
+
+def test_the_usage_plugin_matches_the_code_it_shares() -> None:
+    # It imports from a folder beside it, which the image gets in a step of its own
+    commits = re.findall(
+        r"rcarmo/pi-roam-plugins\.git#(\w+):(plugins/usage|shared) ", DOCKERFILE
+    )
+
+    assert {folder for _, folder in commits} == {"plugins/usage", "shared"}
+    assert len({commit for commit, _ in commits}) == 1
 
 
 def test_tests_the_automations_plugin_that_the_image_has() -> None:

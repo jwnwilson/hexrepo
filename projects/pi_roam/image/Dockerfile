@@ -57,6 +57,17 @@ ADD https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins.git#908adc502d54b
 RUN npm ci --prefix /opt/pi-plugins/automations --omit=dev --omit=peer --ignore-scripts \
     --no-audit --no-fund \
   && npm cache clean --force
+# Token and cost charts, by Rui Carmo. The same care as with Automations. Only this one
+# of the repository's plugins, in the same folders, because it imports ../../shared.
+# Raise both commits together. It needs no packages.
+ADD https://github.com/rcarmo/pi-roam-plugins.git#a8d60838c370b6856b81913a400110df986b7bbc:plugins/usage \
+  /opt/pi-plugins/rcarmo/plugins/usage
+ADD https://github.com/rcarmo/pi-roam-plugins.git#a8d60838c370b6856b81913a400110df986b7bbc:shared \
+  /opt/pi-plugins/rcarmo/shared
+# Last, or the folder would get the file's mode and nobody could open it
+COPY --chmod=644 <<EOF /opt/pi-plugins/rcarmo/package.json
+{"name": "pi-roam-plugins", "type": "module", "chord": {"plugins": ["plugins/usage"]}}
+EOF
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.

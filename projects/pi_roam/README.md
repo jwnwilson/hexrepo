@@ -229,6 +229,17 @@ These differ in Pi Roam:
 
 The board works while tasks are paused.
 
+## See what the agents use
+
+**Usage** shows the tokens that each model used and roughly what they cost, for the last 7 or 30 days. It is the plugin [Usage](https://rcarmo.github.io/pi-roam-plugins/plugins/usage/) by Rui Carmo.
+
+In a session, press `Cmd+K` or `Ctrl+K` and choose **Open usage pane**.
+
+- **It covers every session on this Pi Roam**, and starts counting when it is installed. Earlier use isn't added.
+- **Costs are estimates.** The [Claude Console](https://platform.claude.com/) has the real ones. Models on a ChatGPT plan may show a cost that you don't pay.
+- **Friends see these totals too**, with the names of the models, if they can sign in. They only see details of sessions that they can read.
+- It keeps 30 days, in Pi Roam's own data, and sends nothing anywhere.
+
 ## Run tasks on a schedule
 
 **Automations** in the sidebar starts agents at set times, or [from webhooks](#start-agents-from-webhooks), and shows every run. This is the plugin [Automations](https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins/tree/main/automations) by T3 Labs.
@@ -383,8 +394,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **To change the owner**, put the new address first in `ALLOWED_EMAIL`, remove the old one, and run `make deploy`. If you keep the old address in the list, end its sign-ins too.
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) is somebody else's, fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule) and [Usage](#see-what-the-agents-use) are other people's, fixed to one commit each in `image/Dockerfile`. Pi Roam doesn't start without them.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Usage plugin may need a newer commit: change both of its lines in `image/Dockerfile`. The Automations plugin may need one too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 
