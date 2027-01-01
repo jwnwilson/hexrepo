@@ -70,6 +70,9 @@ class Tasks(Protocol):
 
     def tasks(self) -> tuple[Task, ...]: ...
 
+    def closed(self) -> tuple[str, ...]:
+        """The IDs of those that were set to Closed lately, in any view."""
+
     def task(self, page_id: str) -> Task: ...
 
     def read(self, page_id: str) -> str | None:
@@ -103,7 +106,7 @@ class Pages(Protocol):
     def offers(self, view_id: str) -> bool:
         """Whether tasks can come from this view instead."""
 
-    def pages(self) -> tuple[Page, ...]: ...
+    def pages(self, *, with_closed: bool = False) -> tuple[Page, ...]: ...
 
     def archived(self) -> tuple[Page, ...]: ...
 
@@ -189,6 +192,9 @@ class PullRequests(Protocol):
         """No longer a draft."""
 
     def merge(self, pull: PullRequest) -> None: ...
+
+    def close(self, pull: PullRequest) -> None:
+        """Without merging it."""
 
 
 class Approver(Protocol):

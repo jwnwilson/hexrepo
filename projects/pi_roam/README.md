@@ -191,7 +191,7 @@ Tick the optional **Sandbox** checkbox before you set a task to To Do, and it ru
 A task in a [project that you share](#share-a-project) always does this, ticked or not.
 
 - **If none is free, the task waits** in To Do, and a comment says so. It starts by itself once one is. Tasks that don't need one go ahead of it.
-- **It keeps its sandbox** while it is Blocked or In Review, so you can try the preview. It gives it back when it is merged, when you archive it, or when you move it to Done, Backlog or To Do. Cleaning starts about ten minutes later.
+- **It keeps its sandbox** while it is Blocked or In Review, so you can try the preview. It gives it back when it is merged, when you archive it, or when you move it to Done, Closed, Backlog or To Do. Cleaning starts about ten minutes later.
 - **With two sandboxes, two such tasks in review use both.** Nothing else can start in a shared project until you finish one.
 - **Starting again** with To Do begins a new session in a clean sandbox, on the same branch. Anything that wasn't published is [set aside](#when-a-sandbox-is-cleaned).
 - **Its session is in [the task's project](#projects)**, like any other task's. Friends in that project can follow it and give its agent work.

@@ -155,6 +155,7 @@ def test_lists_only_the_open_tasks_in_the_view() -> None:
         "and": [
             {"property": "Status", "status": {"does_not_equal": "Backlog"}},
             {"property": "Status", "status": {"does_not_equal": "Done"}},
+            {"property": "Status", "status": {"does_not_equal": "Closed"}},
         ]
     }
     assert query["sorts"] == [{"timestamp": "created_time", "direction": "ascending"}]
@@ -626,6 +627,14 @@ def test_merges_only_the_commit_it_was_given(tmp_path: Path) -> None:
 
     body = {"sha": SHA, "merge_method": "squash"}
     assert sent == [("PUT", "/repos/me/hexrepo/pulls/9/merge", body)]
+
+
+def test_closes_a_pull_request_without_merging(tmp_path: Path) -> None:
+    pull_requests, sent = github(tmp_path)
+
+    pull_requests.close(PULL)
+
+    assert sent == [("PATCH", "/repos/me/hexrepo/pulls/9", {"state": "closed"})]
 
 
 @pytest.mark.parametrize(

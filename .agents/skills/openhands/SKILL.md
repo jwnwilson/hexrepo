@@ -72,6 +72,8 @@ Anything that should happen by itself around the agents goes in `src/harness_hel
 
 A task gets the link to its agent's pull request from the helper, as soon as there is one on the task's branch, drafts included. Keep that in code: agents forget, and OpenHands' agents can't write to Notion.
 
+An agent drops a task by ending its message with `<!-- task: closed -->`, and `domain/closing.py` does the rest: the status Closed, and closing the pull request on the task's own branch. It only counts after a reply from the owner, so that an agent can't drop a new task. Don't give agents rights on Notion or GitHub for this.
+
 Pi Roam has no job loop of its own: `interactor/pi_roam.py` only runs its tasks, because its agent can read everything in its pod. Jobs with a secret belong in OpenHands' helper.
 
 ## Change it

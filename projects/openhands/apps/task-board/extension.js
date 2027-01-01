@@ -178,7 +178,8 @@ var TONES = {
   Blocked: "yours",
   "In Review": "yours",
   "Needs you": "yours",
-  Done: "done"
+  Done: "done",
+  Closed: "closed"
 };
 var ring = (more) => ["circle", { cx: 8, cy: 8, r: 5.5, ...more }];
 var GLYPHS = {
@@ -186,7 +187,8 @@ var GLYPHS = {
   next: [ring()],
   working: [ring(), ["path", { d: "M8 5a3 3 0 0 1 0 6z", class: "solid" }]],
   yours: [ring({ class: "solid" }), ["path", { d: "M8 5.2v3.4M8 10.7v.1", class: "cut" }]],
-  done: [ring({ class: "solid" }), ["path", { d: "M5.6 8.2l1.7 1.7 3.2-3.5", class: "cut" }]]
+  done: [ring({ class: "solid" }), ["path", { d: "M5.6 8.2l1.7 1.7 3.2-3.5", class: "cut" }]],
+  closed: [ring(), ["path", { d: "M4.2 11.8l7.6-7.6" }]]
 };
 var toneOf = (status) => TONES[status] ?? "yours";
 var drawGlyph = (tone) => drawSvg(`glyph ${tone}`, ...GLYPHS[tone]);
@@ -289,6 +291,37 @@ async function openArchive(root, { ask: ask2, address: address2, navigate }, res
   list.replaceChildren(...cards.length > 0 ? cards.map(drawRow) : [quiet("No archived tasks.")]);
 }
 
+// src/stored.js
+function remembered(key) {
+  try {
+    return document.defaultView.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function remember(key, value) {
+  try {
+    const { localStorage } = document.defaultView;
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+  }
+}
+
+// src/closed.js
+var KEY = "task-board.show-closed";
+function closedSwitch(refresh) {
+  let isShown = remembered(KEY) !== null;
+  const name = () => isShown ? "Hide closed" : "Show closed";
+  const node = button(name(), () => {
+    isShown = !isShown;
+    remember(KEY, isShown ? "yes" : null);
+    node.textContent = name();
+    refresh();
+  });
+  return { node, isShown: () => isShown };
+}
+
 // src/ask.js
 function askFor(root, { title, explanation, label, placeholder = "", action, value, type = "url" }, save) {
   const leave = () => closeDialog(dialog);
@@ -319,7 +352,7 @@ function askFor(root, { title, explanation, label, placeholder = "", action, val
 }
 
 // src/projects.js
-var KEY = "task-board.project";
+var KEY2 = "task-board.project";
 var ALL = "";
 var WORDS = {
   title: "Change the default project",
@@ -329,26 +362,13 @@ var WORDS = {
   type: "text"
 };
 var isSame = (one, other) => one.toLowerCase() === other.toLowerCase();
-function remembered() {
-  try {
-    return document.defaultView.localStorage.getItem(KEY) ?? ALL;
-  } catch {
-    return ALL;
-  }
-}
-function remember(name) {
-  try {
-    document.defaultView.localStorage.setItem(KEY, name);
-  } catch {
-  }
-}
 function projectBar(root, choose, save) {
   let projects = null;
-  let picked = remembered();
+  let picked = remembered(KEY2) ?? ALL;
   const filter = element("select");
   filter.addEventListener("change", () => {
     picked = filter.value;
-    remember(picked);
+    remember(KEY2, picked);
     choose();
   });
   const current = element("span");
@@ -475,6 +495,11 @@ function openBoard(root, memory, app) {
     notice.clear(id);
     return fresh.refresh();
   };
+  const closed = closedSwitch(async () => {
+    await fresh.change(async () => {
+    });
+    await fresh.refresh();
+  });
   const archived = button(
     "Archived",
     () => openArchive(root, app, restored)
@@ -499,7 +524,7 @@ function openBoard(root, memory, app) {
     refusal = "ok" in answer ? null : answer;
     await fresh.refresh();
   };
-  const tools = element("div", { className: "tools" }, source, archived);
+  const tools = element("div", { className: "tools" }, source, closed.node, archived);
   const heading = element("h1", { textContent: "Agent tasks" });
   root.append(element("header", { className: "top" }, heading, state, jump, tools), projects.node, trouble);
   const notice = drawNotice(root, memory, undo);
@@ -562,7 +587,7 @@ function openBoard(root, memory, app) {
   const tabs = columnTabs(memory, choose, receive);
   root.append(tabs.node, columns);
   const fresh = keepFresh(
-    () => ask2({ do: "list" }),
+    () => ask2({ do: "list", closed: closed.isShown() }),
     ({ value: list, at: at2, trouble: now }) => {
       memory.list = list;
       showTrouble(...troubleNow(refusal, now, at2));

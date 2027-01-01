@@ -132,6 +132,7 @@ const TONES = {
   "In Review": "yours",
   "Needs you": "yours",
   Done: "done",
+  Closed: "closed",
 };
 const ring = (more) => ["circle", { cx: 8, cy: 8, r: 5.5, ...more }];
 const GLYPHS = {
@@ -140,6 +141,7 @@ const GLYPHS = {
   working: [ring(), ["path", { d: "M8 5a3 3 0 0 1 0 6z", class: "solid" }]],
   yours: [ring({ class: "solid" }), ["path", { d: "M8 5.2v3.4M8 10.7v.1", class: "cut" }]],
   done: [ring({ class: "solid" }), ["path", { d: "M5.6 8.2l1.7 1.7 3.2-3.5", class: "cut" }]],
+  closed: [ring(), ["path", { d: "M4.2 11.8l7.6-7.6" }]],
 };
 
 /** Someone may have added a status in Notion. The server puts it under Needs you. */

@@ -1,4 +1,5 @@
 import { drawNotice, openArchive, setArchived } from "./archive.js";
+import { closedSwitch } from "./closed.js";
 import { button, drawGlyph, drawTrouble, drawer, element, newTab, pageLink, quiet, toneOf, troubleNow, unlessSignedOut, drawIcon, iconButton } from "./dom.js";
 import { projectBar } from "./projects.js";
 import { keepFresh, problem } from "./server.js";
@@ -47,6 +48,11 @@ export function openBoard(root, memory, app) {
     notice.clear(id);
     return fresh.refresh();
   };
+  // Counts as a change, so that an answer from before the click is thrown away
+  const closed = closedSwitch(async () => {
+    await fresh.change(async () => {});
+    await fresh.refresh();
+  });
   const archived = button("Archived", () =>
     openArchive(root, app, restored),
   );
@@ -74,7 +80,7 @@ export function openBoard(root, memory, app) {
     await fresh.refresh();
   };
 
-  const tools = element("div", { className: "tools" }, source, archived);
+  const tools = element("div", { className: "tools" }, source, closed.node, archived);
   const heading = element("h1", { textContent: "Agent tasks" });
   root.append(element("header", { className: "top" }, heading, state, jump, tools), projects.node, trouble);
   const notice = drawNotice(root, memory, undo);
@@ -143,7 +149,7 @@ export function openBoard(root, memory, app) {
   root.append(tabs.node, columns);
 
   const fresh = keepFresh(
-    () => ask({ do: "list" }),
+    () => ask({ do: "list", closed: closed.isShown() }),
     ({ value: list, at, trouble: now }) => {
       memory.list = list;
       showTrouble(...troubleNow(refusal, now, at));

@@ -41,6 +41,9 @@ class FakeGitHub:
     def merge(self, pull: PullRequest) -> None:
         raise AssertionError("Only the tasks' job merges")
 
+    def close(self, pull: PullRequest) -> None:
+        raise AssertionError("Only the tasks' job closes them")
+
     def is_approved(self, pull: PullRequest) -> bool:
         return pull.head in self.approved
 

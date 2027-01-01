@@ -20,6 +20,32 @@ GONE = (
     "task, then set Status to To Do to start again."
 )
 CLOSED_BY_HAND = "The pull request was closed without merging."
+CLOSED = "The task is closed. To start it again, set Status to To Do."
+CLOSED_WITH_PULL = (
+    "The task is closed, and its pull request closes without merging. To start it "
+    "again, set Status to To Do."
+)
+CLOSED_WITHOUT_PULL = (
+    "The task is closed. The pull request it links to stays open, because it isn't on "
+    "the task's own branch. To start the task again, set Status to To Do."
+)
+MERGED_ALREADY = "The pull request was already merged, so the task is Done."
+NO_CLOSED_STATUS = (
+    "The task can't be closed, because Notion has no such status. Add Closed as an "
+    "option in the Status column, then choose it."
+)
+WANTS_TO_CLOSE = (
+    "The agent would close this task. If you agree, set Status to Closed or say so "
+    "here."
+)
+CLOSING = (
+    "If the owner says to drop, cancel or close the task, or that they don't want it "
+    "any more, stop what you started for it, such as a sandbox's preview, and leave the "
+    "code as it is. Say what you cleaned up, and end your message with "
+    "`<!-- task: closed -->` on a line of its own. The task then becomes Closed, and "
+    "its pull request is closed without merging, both for you. Never write that line "
+    "unless they ask."
+)
 CHECK_FAILED = f"You approved this, but a check failed. {REPLY_HERE}"
 WRONG_BRANCH = (
     "The pull request would merge into a branch other than main, so it won't be "
@@ -119,6 +145,7 @@ goes by the branch, so never open it from another one.
 as the names of the people on the task.
 - Never merge or approve a pull request, and never push to main. Once the owner \
 approves it, on GitHub or with the comment "approve" on the task, it is merged for you.
+- {CLOSING}
 - End every turn with a short message to the owner: what you did, or what you need. \
 It is posted on the task.
 """
@@ -145,6 +172,8 @@ def reply_message(
         "Carry on under the same rules as before. If you change code, finish the "
         "pull request again. End with a short message to the owner."
     )
+    # In each reply, for the conversations that began before there was a way
+    parts.append(CLOSING)
     return "\n\n".join(parts)
 
 

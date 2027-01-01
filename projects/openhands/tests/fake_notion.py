@@ -9,7 +9,7 @@ from uuid import UUID
 import httpx
 
 from harness_helper.adaptor.notion import NotionBoard
-from harness_helper.domain.models import OPENHANDS, Run
+from harness_helper.domain.models import OPENHANDS, Run, Status
 from harness_helper.domain.state import State
 
 NOW = datetime(2027, 1, 5, 9, 0, tzinfo=UTC)
@@ -63,6 +63,7 @@ class FakeNotion:
         self.failures: dict[tuple[str, str], tuple[int, str]] = {}
         self.sent: list[tuple[str, str, Any]] = []
         self.has_archive = True
+        self.has_closed = True  # As an option in the Status column
         # Of the other views, by ID: the tasks in it, and its data source
         self.views: dict[str, tuple[list[str], str]] = {}
 
@@ -184,7 +185,10 @@ class FakeNotion:
             for name, column in page["properties"].items()
         }
         archived = {"Archived": {"type": "checkbox"}} if self.has_archive else {}
-        return {**columns, **archived}
+        names = [s.value for s in Status if s != Status.CLOSED or self.has_closed]
+        options = {"options": [{"name": name} for name in names]}
+        status = {"Status": {"type": "status", "status": options}}
+        return {**columns, **archived, **status}
 
     def _view(self, view_id: str, *rest: str) -> httpx.Response:
         if view_id == "view":
@@ -203,7 +207,11 @@ class FakeNotion:
         rules = body["filter"].get("and", [body["filter"]])
         asked = request.url.params.get_list("filter_properties")
         # Notion refuses a column that doesn't exist
-        if not {rule["property"] for rule in rules} <= {*self._schema(), "Status"}:
+        if not {rule["property"] for rule in rules} <= {*self._schema()}:
+            return _answer(400)
+        # Or a status
+        asked_for = [str(rule.get("status", "")) for rule in rules]
+        if not self.has_closed and any("Closed" in rule for rule in asked_for):
             return _answer(400)
 
         def value(page: Any, rule: Any) -> tuple[Any, Any]:
