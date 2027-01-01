@@ -50,8 +50,23 @@ class OpenHandsAgent:
             return None
         return str(session["execution_status"])
 
+    def has_free_sandbox(self) -> bool:
+        """Always, because its agents start sandboxes themselves, and a new one
+        replaces the oldest."""
+        return True
+
+    def release(self, conversation_id: str) -> None:
+        """Nothing to do, for the same reason."""
+
     def start(
-        self, conversation_id: str, folder: str, prompt: str, title: str, project: str
+        self,
+        conversation_id: str,
+        folder: str,
+        prompt: str,
+        title: str,
+        project: str,
+        *,
+        needs_sandbox: bool = False,
     ) -> None:
         # It takes no title here. The rules rename it in their next pass
         body = {

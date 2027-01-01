@@ -124,6 +124,7 @@ def _task(page: Any) -> Task:
         conversation=columns[CONVERSATION]["url"],
         project=project(columns),
         needs_sandbox=needs_sandbox(columns),
+        is_archived=_has_archive(columns) and columns[ARCHIVED]["checkbox"],
     )
 
 

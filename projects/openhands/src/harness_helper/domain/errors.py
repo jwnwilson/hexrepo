@@ -25,6 +25,10 @@ class Full(ServiceError):
     pass
 
 
+class NoSandbox(ServiceError):
+    """Someone else took the last free one."""
+
+
 class StateError(Exception):
     """The saved state can't be trusted, so nothing should start."""
 

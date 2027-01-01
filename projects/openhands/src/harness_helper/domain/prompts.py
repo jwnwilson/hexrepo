@@ -47,6 +47,11 @@ NO_SANDBOX = (
     "Don't start a sandbox, unless the owner asks for one in the task or a comment. "
     "Screenshots, a GIF, or saved requests and their output are enough."
 )
+NO_ROOM = (
+    "This task needs a sandbox, and none is free. It starts by itself once one is. To "
+    "free one, finish a task that has one, or archive a session that uses one. To start "
+    "without a sandbox, untick Sandbox."
+)
 NO_TEXT = "(A comment without text. Ask what it shows.)"
 
 

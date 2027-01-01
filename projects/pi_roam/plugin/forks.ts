@@ -1,5 +1,4 @@
 // Forks a session: makes a new one with the history up to an answer, so that both can go on separately.
-import { setTimeout as pause } from "node:timers/promises";
 import {
 	awaitWithContext,
 	type Context,
@@ -19,7 +18,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { type Forked, SessionHistory } from "./contract.ts";
 import type { Pair } from "./history.ts";
-import { agentOf, isOffered, modelIn, NAME_MAX, type ServerCtx } from "./sessions.ts";
+import { agentOf, archive, isOffered, modelIn, NAME_MAX, type ServerCtx } from "./sessions.ts";
 
 export type { Forked } from "./contract.ts";
 export type Copy = (from: SessionId, to: SessionId, upTo: EntryId, ctx: ServerCtx) => Promise<void>;
@@ -27,8 +26,6 @@ type Answer = { readonly session: SessionId; readonly answeredAt: number };
 type Original = { readonly name: string; readonly parent: WorkspaceId };
 
 const LIMIT_MS = 60_000;
-const ARCHIVE_TRIES = 20;
-const ARCHIVE_PAUSE_MS = 500;
 const ENDING = " (fork)";
 const NOT_FOUND: Forked = { error: "not_found" };
 
@@ -66,21 +63,6 @@ export async function forkSession(
 function limited<T>(work: (step: Context) => Promise<T>, ctx: ServerCtx): Promise<T> {
 	const step = withAbortSignal(AbortSignal.timeout(LIMIT_MS), ctx);
 	return awaitWithContext(work(step), step);
-}
-
-async function archive(session: SessionId, parent: WorkspaceId, ctx: ServerCtx): Promise<void> {
-	const place = withTicks(await ctx.get(Workspace, { workspace: parent }), "move");
-	if (place === undefined) throw new Error("The server may not archive a session here");
-	for (let left = ARCHIVE_TRIES; ; left--) {
-		try {
-			await place.archiveWorkspace({ workspace: session, archived: true }, ctx);
-			return;
-		} catch (error) {
-			// Refused while Pi Roam is still making the session, and nothing tells when it's done
-			if (left <= 1) throw error;
-			await pause(ARCHIVE_PAUSE_MS, undefined, { signal: ctx.abortSignal });
-		}
-	}
 }
 
 async function sessionReadBy(asker: ServerCtx, session: SessionId, ctx: ServerCtx): Promise<Original | undefined> {
