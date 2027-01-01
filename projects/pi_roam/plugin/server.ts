@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { BoardKind, SessionForks, TaskBoard } from "./contract.ts";
+import { BoardKind, SessionForks, TaskBoard, UsageKind } from "./contract.ts";
 import { forkSession } from "./forks.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
@@ -36,6 +36,7 @@ export default defineFacet((host) => {
 	serveStore(host);
 	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
 	thingServer(host, BoardKind, { implement: () => ({}) });
+	thingServer(host, UsageKind, { implement: () => ({}) });
 	serveSandboxes(host, logSandboxes);
 	contribute(host, tasksPlugin.id("sandboxes-timer"), (self) => {
 		const sandboxes = self.get(Sandboxes, {});
