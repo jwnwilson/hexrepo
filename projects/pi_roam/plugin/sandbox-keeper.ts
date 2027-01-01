@@ -122,7 +122,8 @@ export class SandboxKeeper {
 			const store = await ctx.get(SandboxStore, {});
 			const answer = await store.claim({ name, session }, ctx);
 			if (answer === "granted") return { granted: true };
-			const free = (await this.#free(ctx)).filter((one) => one.name !== name);
+			const isOther = (one: { readonly name: string }) => answer === "taken" || one.name !== name;
+			const free = (await this.#free(ctx)).filter(isOther);
 			if (free.length === 0) await store.wait({ session }, ctx);
 			return { granted: false, sandbox: name, reason: answer, free };
 		}, context);

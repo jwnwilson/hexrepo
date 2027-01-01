@@ -44,12 +44,12 @@ import { tasksPlugin } from "./plugin.ts";
 import { NOTHING, SandboxKeeper, type Shown, type ShownSession } from "./sandbox-keeper.ts";
 import { Items, isOwner, Sessions } from "./sandbox-sight.ts";
 import { stopSession } from "./session-runs.ts";
-import type { ServerCtx, ServerHost } from "./sessions.ts";
+import type { ServerHost } from "./sessions.ts";
 import { Released, SandboxStore } from "./store.ts";
 
 const STATUS_FILE = ".local/state/sandboxes/status.json";
 const NAMES_LIMIT_MS = 20_000;
-const FREE_LIMIT_MS = 60_000;
+const STOP_LIMIT_MS = 60_000;
 const NOBODY: Waiting = { tasks: [], sessions: [], others: 0 };
 
 /** With every session's name: `SandboxesKind` takes out what its reader may not see. */
@@ -123,11 +123,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 						caller.kind === "person" && (await host.root((server) => isOwner(caller.person, server), ctx));
 					if (!isAllowed) return { error: "not_allowed" };
 					// Goes on if the page is closed, so that a stopped session doesn't keep the sandbox
-					const limited = withAbortSignal(AbortSignal.timeout(FREE_LIMIT_MS), BACKGROUND_CONTEXT);
-					return awaitWithContext(
-						host.root((server) => freeSandbox(name, session, server), limited),
-						ctx,
-					);
+					return awaitWithContext(freeSandbox(name, session, host), ctx);
 				},
 				claim: async ({ machine }, ctx) => {
 					// Never happens: only agents get it
@@ -145,6 +141,16 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 							...sandbox,
 							sessions: sessions.map(({ id, name }) => ({ id, name })),
 						})),
+				},
+				methods: {
+					claim: {
+						args: (args) => args,
+						result: (claimed) => {
+							if (claimed.granted) return claimed;
+							const { reason } = claimed;
+							return { ...claimed, reason: reason === "taken" ? "in_use" : reason };
+						},
+					},
 				},
 			},
 		},
@@ -215,18 +221,24 @@ function visible(sessions: readonly ShownSession[], { names }: Reader): SandboxS
 }
 
 /** Stops a session's agents, then takes its sandbox. In this order, so that nothing of theirs runs while it is cleaned. */
-async function freeSandbox(name: string, session: WorkspaceId, ctx: ServerCtx): Promise<Freed> {
-	const store = await ctx.get(SandboxStore, {});
-	const [claim] = (await store.claims.one.page({ name }, 1, ctx)).items;
+async function freeSandbox(name: string, session: WorkspaceId, host: ServerHost): Promise<Freed> {
+	const within = (ms: number) => withAbortSignal(AbortSignal.timeout(ms), BACKGROUND_CONTEXT);
+	const claim = await host.root(async (ctx) => {
+		const store = await ctx.get(SandboxStore, {});
+		return (await store.claims.one.page({ name }, 1, ctx)).items[0];
+	}, within(NAMES_LIMIT_MS));
 	// First, so that an old page never stops a session that has no sandbox
 	if (claim?.session !== session) return { error: "not_held" };
 	try {
-		await stopSession(session as string as SessionId, ctx);
+		await host.root((ctx) => stopSession(session as string as SessionId, ctx), within(STOP_LIMIT_MS));
 	} catch (error) {
-		reportError("Sandboxes: could not stop a session", error, ctx);
+		reportError("Sandboxes: could not stop a session", error, BACKGROUND_CONTEXT);
 		return { error: "not_stopped" };
 	}
-	const answer = await (await ctx.get(Sandboxes, {})).takeBack({ name, session }, ctx);
+	const answer = await host.root(
+		async (ctx) => (await ctx.get(Sandboxes, {})).takeBack({ name, session }, ctx),
+		within(NAMES_LIMIT_MS),
+	);
 	return answer === "released" ? { ok: true } : { error: "not_held" };
 }
 

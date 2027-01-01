@@ -136,24 +136,22 @@ const SandboxesKindV1 = tasksPlugin.thing("sandboxes", {
 	ticks: { read: { label: messages.message("seeSandboxes"), for: "people", gives: ["sandboxes"], atLeast: viewer } },
 });
 
-/** Whether a session may use a machine. `free` are sandboxes that it could use instead. */
-export const Claimed = union([
-	obj({ granted: lit(true) }),
-	obj({
-		granted: lit(false),
-		sandbox: str(),
-		/** `taken`: the owner took it from this session, which hears so once. */
-		reason: oneOf("in_use", "cleaning", "taken"),
-		free: arr(obj({ name: str(), machine: MachineId })),
-	}),
-]);
+const Granted = obj({ granted: lit(true) });
+const REFUSED = { granted: lit(false), sandbox: str(), free: arr(obj({ name: str(), machine: MachineId })) };
+const ClaimedV2 = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning") })]);
+
+/**
+ * Whether a session may use a machine. `free` are sandboxes that it could use instead. `taken`: the owner took it from
+ * this session, which hears so once. Then `free` has it too, if it is free again.
+ */
+export const Claimed = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning", "taken") })]);
 export type Claimed = Static<typeof Claimed>;
 
 /** Its agents hold it too, which puts the gate in `worker.ts` on their tools. */
-const SandboxesKindV2 = SandboxesKindV1.evolve(
+export const SandboxesKindV2 = SandboxesKindV1.evolve(
 	(edit) =>
 		edit
-			.addMethod("claim", obj({ machine: MachineId }), Claimed)
+			.addMethod("claim", obj({ machine: MachineId }), ClaimedV2)
 			.addTick("work", { label: messages.message("workInSandboxes"), gives: ["claim"] }),
 	{ for: { work: "agents" }, atLeast: { work: viewer } },
 );
@@ -166,6 +164,7 @@ export const SandboxesKind = SandboxesKindV2.evolve(
 		edit
 			.state("sandboxes", arr(Sandbox))
 			.addState("waiting", Waiting)
+			.method("claim", obj({ machine: MachineId }), Claimed)
 			.changeTick("read", { gives: ["sandboxes", "waiting"] })
 			.addMethod("free", obj({ name: str(), session: WorkspaceId }), Freed)
 			.addTick("manage", { label: messages.message("manageSandboxes"), gives: ["free"] }),

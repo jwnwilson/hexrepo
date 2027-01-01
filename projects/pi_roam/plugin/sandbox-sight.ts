@@ -139,7 +139,8 @@ export async function starterOf(session: WorkspaceId, ctx: ServerCtx): Promise<{
 	const tasks = await store.rows.ofSession.page({ session: session as string as SessionId }, 1, ctx);
 	const { list } = await ctx.get(ShareList, { workspace: session, thing: "" as ThingId });
 	const { rows } = await until(list, () => true, ctx);
-	const maker = rows.find(({ party, by }) => party.kind === "person" && by.kind === "system" && by.as === "maker");
+	// Pi Roam itself gives only the starter a role in the session. Everyone else's comes from its project
+	const maker = rows.find(({ party, by, rowHere }) => party.kind === "person" && by.kind === "system" && rowHere);
 	return { by: maker?.name ?? "", isTask: tasks.items.length > 0 };
 }
 

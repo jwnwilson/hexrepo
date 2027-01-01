@@ -25,6 +25,9 @@ export function refusal({ sandbox, reason, free }: Extract<Claimed, { granted: f
 			`The owner took ${sandbox} from this session, so that others can use it. Programs and Docker data there are ` +
 			"gone, and the files are kept for 7 days in ~/.set-aside on it",
 	}[reason];
+	if (free.some(({ name }) => name === sandbox)) {
+		return `${why}. Nothing was run. It is clean and free again: tell the people in this session, then start again there.`;
+	}
 	const [other] = free;
 	if (other === undefined) {
 		return (
