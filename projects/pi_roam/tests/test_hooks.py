@@ -94,3 +94,11 @@ def test_the_filter_holds_no_secret(manifests: list[Manifest]) -> None:
     assert not [volume for volume in pod["volumes"] if "secret" in volume]
     assert set(mounts(item)) == {"/etc/nginx/nginx.conf", "/tmp"}
     assert item["securityContext"]["readOnlyRootFilesystem"] is True
+
+
+def test_starts_on_a_raspberry_pi_5() -> None:
+    # nginx needs 8 memory pages for each zone, and a page there is 16k
+    sizes = re.findall(r"zone=\w+:(\d+)k", CONFIG)
+
+    assert len(sizes) == 2
+    assert all(int(size) >= 8 * 16 for size in sizes)
