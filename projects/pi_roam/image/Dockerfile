@@ -36,6 +36,7 @@ COPY openhands/src/harness_helper /opt/harness-helper/src/harness_helper
 COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
 RUN mkdir -p /opt/pi-plugins/agent-tasks
 COPY --chmod=644 \
+  pi_roam/plugin/automation-gate.ts \
   pi_roam/plugin/board.module.css pi_roam/plugin/board.tsx \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
@@ -44,8 +45,8 @@ COPY --chmod=644 \
   pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
   pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
   pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
-  pi_roam/plugin/sandbox-keeper.ts pi_roam/plugin/sandbox-list.tsx \
-  pi_roam/plugin/sandbox-sight.ts \
+  pi_roam/plugin/sandbox-gate.ts pi_roam/plugin/sandbox-keeper.ts \
+  pi_roam/plugin/sandbox-list.tsx pi_roam/plugin/sandbox-sight.ts \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
@@ -59,6 +60,13 @@ COPY --chmod=644 openhands/apps/task-board/extension.js \
 # before you raise the commit. Root's too, like the plugin above.
 ADD https://github.com/badlogic/pi-roam-automation.git#c67028500948c8c5cafb14057df8142e53a0e43c \
   /opt/pi-plugins/automation
+# Webhooks, by T3 Labs, under the same conditions. No install scripts, because none
+# are needed.
+ADD https://github.com/T3-Venture-Labs-Limited/pi-roam-plugins.git#908adc502d54bd1f9b00f56f9bd892443086f837:automations \
+  /opt/pi-plugins/webhooks
+RUN npm ci --prefix /opt/pi-plugins/webhooks --omit=dev --omit=peer --ignore-scripts \
+    --no-audit --no-fund \
+  && npm cache clean --force
 # The dictation button, by somebody else too. It sends what you say to our Whisper.
 # Without the tools that let an agent send it elsewhere, and with the icons that it
 # needs, which are Pi Roam's own.

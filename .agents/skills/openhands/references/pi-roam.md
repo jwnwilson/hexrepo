@@ -5,7 +5,9 @@
 - It copies the OpenHands design on the cluster: the same login, guard, `kubectl`, rootless Docker and GitHub token job, in the namespace `pi-roam`. The same protections apply, and `tests/test_manifests.py` checks them.
 - It reuses files from `projects/openhands`: `src/harness`, `src/harness_helper`, `infra/host`, `infra/k3s/tf` and `scripts`. Run `make lint` and `make test` in both projects if you change those.
 - **Never show an owner link** (`/_pi-roam/sign-in/owner/...`). It signs in as the owner. Read logs with `make logs`, which hides them, not with `kubectl logs`.
-- **The Auth0 login signs in the owner** (`plugin/sign-in.ts`). It trusts `X-Forwarded-Email`, but only from another machine, because the network policy lets nothing but the login reach the pod. Keep both, or the agent's containers could sign in as the owner.
+- **The Auth0 login signs in the owner** (`plugin/sign-in.ts`). It trusts `X-Forwarded-Email`, but only from another machine, because the network policy lets only the login and the webhooks' filter reach the pod. Keep both, or the agent's containers could sign in as the owner.
+- **Webhooks go round the login** through that filter, `infra/app/hooks.conf`. It passes on one path, with a list of headers, and never `X-Forwarded-Email`. Don't widen either. `make check-image` tries it in front of the real image.
+- **Agents can't use the webhooks plugin's tools** (`plugin/automation-gate.ts`), or one could start work that nobody asked for.
 - Install only `@earendil-works/pi-roam` from npm. The package called plain `pi-roam` is somebody else's.
 - Its Claude key has a spending limit, and the agent can read it. Don't move it to a key without one.
 - **Notion tasks have one set of rules**, in `projects/openhands/src/harness_helper`, for both tools. The plugin in `projects/pi_roam/plugin` only starts, messages, stops and reads sessions. Never put a status, limit, message, or Notion or GitHub call in TypeScript.
@@ -16,6 +18,7 @@
 - The owner runs `make secret`, `make apply`, `make login-link` and `make destroy`.
 - **Friends work in sandboxes**, the pods `sandbox-0` and up. Read [Work with friends in sandboxes](../../../../projects/pi_roam/README.md#work-with-friends-in-sandboxes) before you change them.
 - A sandbox never gets the Claude key, the Notion settings, the login secrets or a Kubernetes login, and only its `github` container gets the App's key. Its agent's GitHub token only reads.
+- **One session uses a sandbox at a time.** `plugin/worker.ts` asks before each tool of an agent, and `plugin/store.ts` decides. If it can't tell, nothing runs.
 - **Cleaning never deletes a job's files at once.** It sets them aside for 7 days.
 - What a sandbox's agent is told is in `image/sandbox/AGENTS.md`.
 - The owner runs `make sandbox-setup` and `make sandbox-key`.

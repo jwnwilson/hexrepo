@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 IMAGE = Path(__file__).resolve().parents[1] / "image"
 DOCKERFILE = (IMAGE / "Dockerfile").read_text()
 
@@ -24,7 +26,7 @@ def test_source_images_are_pinned() -> None:
 def test_other_peoples_code_is_pinned() -> None:
     # A plugin runs with all of Pi Roam's access, and a branch or tag can change
     sources = re.findall(r"^ADD ([^\\\n]+)", DOCKERFILE, re.MULTILINE)
-    code = r"https://github\.com/\S+\.git#[0-9a-f]{40} "
+    code = r"https://github\.com/\S+\.git#[0-9a-f]{40}(:\w+)? "
     # The model, by its content
     model = (
         r"--chmod=644 --checksum=sha256:[0-9a-f]{64} "
@@ -36,19 +38,19 @@ def test_other_peoples_code_is_pinned() -> None:
         assert re.fullmatch(f"{code}|{model}", source), source
 
 
-def test_tests_the_automations_plugin_that_the_image_has() -> None:
+@pytest.mark.parametrize(
+    ("name", "folder"),
+    [
+        ("pi-roam-automation", ""),
+        ("pi-roam-plugins", ":automations"),
+        ("@andornaut/pi-roam-whisper-dictation", ""),
+    ],
+)
+def test_tests_the_plugins_that_the_image_has(name: str, folder: str) -> None:
     package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
-    tested = package["devDependencies"]["pi-roam-automation"].rsplit("/", 1)[-1]
-
-    assert f"pi-roam-automation.git#{tested} " in DOCKERFILE
-
-
-def test_tests_the_dictation_plugin_that_the_image_has() -> None:
-    package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
-    name = "@andornaut/pi-roam-whisper-dictation"
     tested = package["devDependencies"][name].rsplit("/", 1)[-1]
 
-    assert f"pi-roam-whisper-dictation.git#{tested} " in DOCKERFILE
+    assert f"/{name.split('/')[-1]}.git#{tested}{folder} " in DOCKERFILE
 
 
 def test_agents_get_no_tool_to_redirect_the_microphone() -> None:

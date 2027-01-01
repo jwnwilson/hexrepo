@@ -31,6 +31,14 @@ export function cleaned(now: number): Remembered {
 	return { isDirty: false, quietSince: now, isCleaning: true };
 }
 
+/**
+ * What is remembered of a sandbox that a session claimed. So it is cleaned even if that session came and went between
+ * two looks.
+ */
+export function claimed(remembered: Remembered): Remembered {
+	return remembered.isCleaning ? remembered : { ...remembered, isDirty: true };
+}
+
 /** Whether it was cleaned and had time to restart, so that only `clean --check` can say whether it is free. */
 export function needsCheck({ isDirty, isCleaning, quietSince }: Remembered, now: number): boolean {
 	return !isDirty && isCleaning && now - (quietSince ?? now) >= RESTART_MS;

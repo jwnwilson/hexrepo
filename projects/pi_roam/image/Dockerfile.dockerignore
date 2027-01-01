@@ -7,6 +7,7 @@
 !pi_roam/image/pi.json
 !pi_roam/pyproject.toml
 !pi_roam/uv.lock
+!pi_roam/plugin/automation-gate.ts
 !pi_roam/plugin/board.module.css
 !pi_roam/plugin/board.tsx
 !pi_roam/plugin/commands.ts
@@ -23,6 +24,7 @@
 !pi_roam/plugin/program.ts
 !pi_roam/plugin/rail-plugins.module.css
 !pi_roam/plugin/rail-plugins.tsx
+!pi_roam/plugin/sandbox-gate.ts
 !pi_roam/plugin/sandbox-keeper.ts
 !pi_roam/plugin/sandbox-list.tsx
 !pi_roam/plugin/sandbox-sight.ts

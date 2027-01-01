@@ -1,7 +1,7 @@
 // What the plugin remembers. Server code only: it checks no caller.
 // - Which session belongs to which conversation of the task rules, and the latest message sent to it. The rules choose a
 //   conversation's ID before it starts, and Pi Roam chooses its session's.
-// - Which sandboxes a job used, and who made each Sandboxes item.
+// - Which sandboxes a job used, which session may use each, and who made each Sandboxes item.
 import {
 	bool,
 	EpochMs,
@@ -11,6 +11,7 @@ import {
 	method,
 	nul,
 	obj,
+	oneOf,
 	PersonId,
 	type PiRoamPrincipal,
 	queries,
@@ -20,6 +21,7 @@ import {
 	str,
 	ThingId,
 	union,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { tasksPlugin } from "./plugin.ts";
 
@@ -61,10 +63,13 @@ const SANDBOX_COLUMNS = {
 	/** The name of the last session, which can't be read once it is archived. */
 	job: str(),
 };
+const CLAIM_COLUMNS = { name: str(), session: WorkspaceId };
 const MAKER_COLUMNS = { thing: ThingId, person: PersonId };
 
 const SandboxRow = obj({ ...SANDBOX_COLUMNS, quietSince: union([int(), nul()]) });
 export type SandboxRow = Static<typeof SandboxRow>;
+const ClaimRow = obj(CLAIM_COLUMNS);
+const ClaimAnswer = oneOf("granted", "in_use", "cleaning");
 const MakerRow = obj(MAKER_COLUMNS);
 
 export const SandboxStore = tasksPlugin.local("sandbox-store", {
@@ -73,6 +78,10 @@ export const SandboxStore = tasksPlugin.local("sandbox-store", {
 	members: {
 		sandboxes: queries(SandboxRow, { one: obj({ name: str() }) }),
 		save: method(SandboxRow),
+		claims: queries(ClaimRow, { one: obj({ name: str() }) }),
+		/** Gives a sandbox to this session, unless another has it or it is being cleaned. */
+		claim: method(ClaimRow, ClaimAnswer),
+		unclaim: method(obj({ name: str() })),
 		makers: queries(MakerRow, { one: obj({ thing: ThingId }) }),
 		/** Remembers who made an item. Pi Roam doesn't tell afterwards. */
 		madeBy: method(MakerRow),
@@ -81,6 +90,7 @@ export const SandboxStore = tasksPlugin.local("sandbox-store", {
 });
 
 const SandboxRows = tasksPlugin.table("sandboxes", { version: 1, columns: SANDBOX_COLUMNS, key: ["name"] });
+const ClaimRows = tasksPlugin.table("sandbox-claims", { version: 1, columns: CLAIM_COLUMNS, key: ["name"] });
 const MakerRows = tasksPlugin.table("sandbox-item-makers", { version: 1, columns: MAKER_COLUMNS, key: ["thing"] });
 
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
@@ -91,6 +101,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 function serveSandboxStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(SandboxStore, (_params, self) => {
 		const sandboxes = self.table(SandboxRows);
+		const claims = self.table(ClaimRows);
 		const makers = self.table(MakerRows);
 		return {
 			sandboxes: self.queries(
@@ -101,6 +112,23 @@ function serveSandboxStore(host: FacetHost<PiRoamPrincipal>): void {
 			save: (row, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(sandboxes, { ...row, quietSince: row.quietSince ?? 0 });
+					return null;
+				}, ctx),
+			claims: self.queries(
+				claims,
+				{ map: (row) => row },
+				{ one: ({ name }: { name: string }) => query(ClaimRows).where((row) => eq(row.name, name)) },
+			),
+			claim: ({ name, session }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(sandboxes, { name }))?.isCleaning === true) return "cleaning";
+					const held = await tx.get(claims, { name });
+					if (held === undefined) tx.put(claims, { name, session });
+					return held === undefined || held.session === session ? "granted" : "in_use";
+				}, ctx),
+			unclaim: ({ name }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(claims, { name });
 					return null;
 				}, ctx),
 			makers: self.queries(

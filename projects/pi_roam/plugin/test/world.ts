@@ -55,6 +55,17 @@ export async function dictation(): Promise<string> {
 	return target;
 }
 
+/** The webhooks plugin, in the same way. Its own packages lie beside ours here, but inside its folder in the image. */
+export async function webhooks(): Promise<string> {
+	const target = join(await newFolder(), "webhooks");
+	const packages = join(SOURCE, "node_modules");
+	await cp(join(packages, "pi-roam-plugins/automations"), target, { recursive: true });
+	for (const name of ["rrule", "tslib"]) {
+		await cp(join(packages, name), join(target, "node_modules", name), { recursive: true });
+	}
+	return target;
+}
+
 export const piOf = async (ctx: Ctx<PiRoamPrincipal>) => (await ctx.get(Things, {})).pi({}, ctx);
 
 /** The only board there is. */

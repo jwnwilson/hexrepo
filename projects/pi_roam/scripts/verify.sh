@@ -47,6 +47,10 @@ check() { # description, command...
 status_of() { curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$ui_host$1"; }
 # Not 401, which Pi Roam's page takes as "signed out"
 needs_login() { [[ $(status_of "$1") =~ ^(302|403)$ ]]; }
+webhook_answers() { # expected status, curl's arguments...
+  [[ $(curl -s -o /dev/null -m 15 -w '%{http_code}' "${@:2}" \
+    "https://$ui_host/x/superdao.automations/hook/none") == "$1" ]]
+}
 # Commands run inside the pod, negations included, so a lost connection fails
 in_pod() { # container, script
   kubectl exec -n "$NAMESPACE" roam-0 -c "$1" -- sh -c "$2"
@@ -146,9 +150,12 @@ wait_for_certificate "$ui_host"
 
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
 for path in / /healthz /chord /_pi-roam/signed-in /_pi-roam/sign-in/owner/ \
-  /_pi-roam/sign-in/auth0/; do
+  /_pi-roam/sign-in/auth0/ /x/superdao.automations/; do
   check "$path needs login" needs_login "$path"
 done
+# Pi Roam's own answer, so this also shows that calls get that far
+check "webhooks need their secret" webhook_answers 401 -X POST
+check "nothing but webhooks goes round the login" webhook_answers 405
 
 check "Pi Roam accepts its public name" answers "$ui_host" 200
 check "Pi Roam refuses other names" answers other.example 403

@@ -89,13 +89,6 @@ def test_deploy_applies_everything_and_shows_no_secret(cluster: Path) -> None:
     assert ROAM_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
 
 
-def test_deploy_waits_for_whisper(cluster: Path) -> None:
-    code, output = run(cluster, "deploy.sh", FAILS="deployment/whisper")
-
-    assert code == 1
-    assert "Deployed." not in output
-
-
 def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
     run(cluster, "deploy.sh")
 

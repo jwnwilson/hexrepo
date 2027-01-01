@@ -27,6 +27,8 @@ export type SeenSandbox = {
 	readonly name: string;
 	readonly number: number;
 	readonly machine: SshHostId;
+	/** Every machine with its address, this one too. */
+	readonly machines: readonly SshHostId[];
 	/** Pi Roam's own key for it, or `null` if it signs in another way. */
 	readonly publicKey: string | null;
 	readonly sessions: readonly UsedBy[];
@@ -59,7 +61,8 @@ export async function readSight(ctx: ServerCtx): Promise<Sight | undefined> {
 		// The same address twice is still one sandbox
 		const same = machines.filter((one) => one.name === name);
 		const usedBy = sessions.filter(({ machines: used }) => same.some(({ machine }) => used.has(machine)));
-		return { ...same[0]!, sessions: usedBy.map(({ id, name }) => ({ id, name })) };
+		const all = same.map(({ machine }) => machine);
+		return { ...same[0]!, machines: all, sessions: usedBy.map(({ id, name }) => ({ id, name })) };
 	});
 	return { ...found, sandboxes };
 }
@@ -97,7 +100,10 @@ async function canOthersAdd(place: WorkspaceId, ctx: ServerCtx): Promise<boolean
 }
 
 /** Only those that live in the project itself, not in one inside it. */
-async function machinesIn(place: WorkspaceId, ctx: ServerCtx): Promise<readonly Omit<SeenSandbox, "sessions">[]> {
+async function machinesIn(
+	place: WorkspaceId,
+	ctx: ServerCtx,
+): Promise<readonly Omit<SeenSandbox, "machines" | "sessions">[]> {
 	const { list } = await ctx.get(ThingsList, { workspace: place, kind: SshHost.name, from: "here" });
 	const { rows } = await until(list, () => true, ctx);
 	const found = await Promise.all(

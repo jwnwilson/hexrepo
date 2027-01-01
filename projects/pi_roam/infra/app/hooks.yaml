@@ -1,0 +1,51 @@
+# Lets services call the Automations plugin's webhooks without the login: see hooks.conf
+apiVersion: v1
+kind: Service
+metadata:
+  name: hooks
+spec:
+  selector: {app: hooks}
+  ports:
+    - {port: 8080, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hooks
+spec:
+  selector:
+    matchLabels: {app: hooks}
+  template:
+    metadata:
+      labels: {app: hooks}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: filter
+          image: nginx
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            tcpSocket: {port: http}
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          volumeMounts:
+            - {name: filter, mountPath: /etc/nginx/nginx.conf, subPath: hooks.conf}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: filter
+          configMap: {name: hooks-filter}
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}

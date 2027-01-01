@@ -149,7 +149,7 @@ def test_removes_what_a_lower_number_leaves_over(cluster: Path) -> None:
     assert deletes == [removed] * 2
 
 
-def test_waits_for_every_sandbox_and_preview(cluster: Path) -> None:
+def test_waits_for_everything_that_it_deploys(cluster: Path) -> None:
     ask_for(cluster, 3)
 
     code, output = github_deploys(cluster)
@@ -157,7 +157,9 @@ def test_waits_for_every_sandbox_and_preview(cluster: Path) -> None:
     assert code == 0, output
     waited = re.findall(r"rollout status -n pi-roam (\S+)", recorded(cluster, "calls"))
     previews = [f"deployment/preview-{number}" for number in (1, 2, 3)]
-    assert {"statefulset/sandbox", *previews} <= set(waited)
+    others = [f"deployment/{name}" for name in ("login", "hooks", "whisper")]
+    sets = {"statefulset/roam", "statefulset/sandbox"}
+    assert {*sets, *previews, *others} == set(waited)
 
 
 @pytest.mark.parametrize(("number", "warns"), [(3, False), (4, True)])

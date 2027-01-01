@@ -9,6 +9,8 @@ SANDBOX=$NAME-sandbox
 PUBLISHER=$NAME-github
 NO_CONTAINERS=$NAME-docker
 WHISPER=$NAME-whisper
+HOOKS=$NAME-hooks
+HOOKS_USER=65532
 VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket" "$NAME-model")
 
 OWNER=owner@example.com
@@ -26,7 +28,8 @@ cleanup() {
       docker logs "$name" >&2 || true
     done
   fi
-  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" "$WHISPER" > /dev/null 2>&1 || true
+  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" "$HOOKS" \
+    "$WHISPER" > /dev/null 2>&1 || true
   docker network rm "$NAME-inside" > /dev/null 2>&1 || true
   docker volume rm -f "${VOLUMES[@]}" > /dev/null 2>&1 || true
   rm -rf "$key" "$made_up"
@@ -79,6 +82,30 @@ check "loads the dictation plugin" \
   "pi-roam plugin list | grep -E 'andornaut.whisper-dictation +required'"
 check "gives agents no tool to redirect the microphone" \
   "test ! -e /opt/pi-plugins/whisper-dictation/worker.ts"
+check "loads the webhooks plugin" \
+  "pi-roam plugin list | grep -E 'superdao.automations +required'"
+check "refuses a webhook without its secret" \
+  "curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/x/superdao.automations/hook/none | grep -qx 401"
+# The same filter as on the cluster, in front of this Pi Roam
+nginx=$(sed -nE '/name: nginx$/,/newTag/s/^ *new(Name|Tag): //p' \
+  "$(dirname "$0")/../infra/app/kustomization.yaml" | paste -s -d : -)
+docker run -d --name "$HOOKS" --add-host "roam:$address" --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user "$HOOKS_USER" --tmpfs "/tmp:uid=$HOOKS_USER" \
+  -v "$(cd "$(dirname "$0")/../infra/app" && pwd)/hooks.conf:/etc/nginx/nginx.conf:ro" \
+  "$nginx" > /dev/null
+hooks=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$HOOKS")
+through_the_filter() { # path, expected answer
+  local answer
+  answer=$(inside "curl -s -X POST --retry 5 --retry-connrefused -w ' %{http_code}' \
+    -H 'Host: pi.example.com' -H 'X-Forwarded-Email: $OWNER' http://$hooks:8080$1")
+  # shellcheck disable=SC2053 # A pattern
+  [[ $answer == $2 ]]
+}
+# In the plugin's own words, so the call reached it
+report "gets webhooks through the filter" \
+  through_the_filter /x/superdao.automations/hook/none '*unauthorized* 401'
+report "signs nobody in through the filter" \
+  through_the_filter /_pi-roam/sign-in/auth0/ '* 404'
 check "can run the task rules" \
   "PYTHONPATH=/opt/harness-helper/src /opt/harness-helper/.venv/bin/python -c 'import harness_helper.interactor.pi_roam'"
 check "says when Notion isn't set up" \

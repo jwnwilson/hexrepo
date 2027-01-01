@@ -14,6 +14,7 @@ resources:
   - sandbox.yaml
   - preview.yaml
   - login.yaml
+  - hooks.yaml
   - ingress.yaml
 
 images:
@@ -36,7 +37,7 @@ images:
   - name: wyoming-whisper
     newName: docker.io/rhasspy/wyoming-whisper
     newTag: 3.13.0@sha256:7f7a34703ccf5ba6bb9343be6c9194caa9422ef2be0cdadb2ea577f092b3dfdd
-  # The filter of each preview
+  # The filters of the previews and the webhooks
   - name: nginx
     newName: docker.io/nginxinc/nginx-unprivileged
     newTag: 1.30.6-alpine3.24@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
@@ -59,3 +60,6 @@ configMapGenerator:
     files:
       - preview.conf
       - preview.js
+  - name: hooks-filter
+    files:
+      - hooks.conf
