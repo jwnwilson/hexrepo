@@ -248,7 +248,8 @@ Press the microphone in a session's message box, speak, and press it again. The 
 
 - **Stay in the session until the text appears.** If you open another page first, what you said is lost, without an error.
 - **The arrow beside the stop button sends the message at once,** so you can't correct it.
-- **English only, and at most 10 minutes at a time.** It mishears some names, such as "Pi Roam".
+- **Press stop before 10 minutes.** It stops by itself then, but can run slightly over, and then all of it is lost.
+- **English only.** It mishears some names, such as "Pi Roam".
 - **Anyone who can write in a session can use it.** Nobody pays for it.
 - **What you say stays on our cluster.** It goes through Pi Roam to our own [Whisper](https://github.com/rhasspy/wyoming-faster-whisper), in the pod `whisper`. That has no way to the internet, keeps no recordings and doesn't log what it hears.
 - **An agent on This device could send the sound elsewhere,** because it can change Pi Roam's own data. Agents have no tool for it, and those in a sandbox can't.
