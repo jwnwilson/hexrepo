@@ -1,10 +1,10 @@
 .PHONY: test lint image check-image publish-image setup secret plan apply deploy \
 	verify login-link status logs shell destroy notion-check notion-resume \
-	notion-pause plugin-tools
+	notion-pause plugin-tools sandbox-setup sandbox-key
 
 IMAGE := ghcr.io/jwnwilson/pi-roam:1.12.0
 TF := terraform -chdir=infra/tf
-# Signs in to AWS, and points the DNS record at the cluster's tunnel
+# Signs in to AWS, and points the DNS records at the cluster's tunnel
 LOGIN = creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; eval "$$creds"; \
 	TF_VAR_ui_host=$$(./scripts/setting.sh UI_HOST) || exit 1; \
@@ -25,14 +25,15 @@ test: plugin-tools
 	$(TF) test
 
 lint: plugin-tools
-	uv run --frozen ruff check .
-	uv run --frozen ruff format --check .
+	uv run --frozen ruff check . image/sandbox/clean
+	uv run --frozen ruff format --check . image/sandbox/clean
 	uv run --frozen mypy tests
+	uv run --frozen mypy image/sandbox/clean
 	cd sandbox && uv run --frozen ruff check . bin/open-pr
 	cd sandbox && uv run --frozen ruff format --check . bin/open-pr
 	cd sandbox && uv run --frozen mypy src tests
 	cd sandbox && uv run --frozen mypy bin/open-pr
-	shellcheck scripts/*.sh image/notion-tasks
+	shellcheck scripts/*.sh image/notion-tasks image/sandbox/start image/sandbox/profile.sh
 	cd plugin && npm run check
 
 # The cluster's x86 node runs it. Starts from projects/, to reuse OpenHands' git setup.
@@ -65,6 +66,15 @@ apply:
 deploy:
 	./scripts/deploy.sh
 
+# Saves the settings of the previews' login, and lists the Auth0 addresses to allow.
+# Run it, and `make apply`, before the first deploy with sandboxes
+sandbox-setup:
+	@./scripts/sandbox-setup.sh
+
+# Lets Pi Roam sign in to its sandboxes. Add them there as SSH machines first
+sandbox-key:
+	@./scripts/sandbox-key.sh
+
 verify:
 	./scripts/verify.sh
 
@@ -95,7 +105,7 @@ notion-pause:
 	@$(NOTION_TASKS) pause
 	@echo "Paused."
 
-# Deletes the DNS record, then Pi Roam and its files on the node
+# Deletes the DNS records, then Pi Roam and its files on the node
 destroy:
 	@echo "This deletes every session, sign-in and any work not pushed to GitHub."
 	@read -p "Type pi-roam to delete them: " name; [ "$$name" = "pi-roam" ]

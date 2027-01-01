@@ -1,5 +1,6 @@
 #!/bin/bash
-# Checks the setup from outside, then the agent's limits from inside.
+# Checks the setup from outside, then the agent's limits from inside, then each
+# sandbox. A check that can't run counts as failed.
 set -uo pipefail
 
 NAMESPACE=pi-roam
@@ -8,6 +9,8 @@ PROBE_IMAGE=alpine:3.23
 
 cd "$(dirname "$0")/.." || exit 1
 ui_host=$(sed -n 's/^    - host: //p' infra/app/ingress.yaml)
+sandboxes=$(< infra/app/sandbox-count)
+[[ "$sandboxes" =~ ^[1-5]$ ]] || { echo "The number of sandboxes must be 1 to 5." >&2; exit 1; }
 failures=0
 
 # Looked up, because this repo is public
@@ -16,6 +19,19 @@ node_address=$(kubectl get node "$NODE" \
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh) || exit 1
 [[ "$node_address" =~ ^[0-9.]+$ ]] || { echo "Can't look up $NODE's address" >&2; exit 1; }
 router=${node_address%.*}.1
+# Not their names: one that isn't found would look like one that is blocked
+address_of() { # pod
+  local address
+  address=$(kubectl get pod "$1" -n "$NAMESPACE" -o jsonpath='{.status.podIP}')
+  [[ "$address" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "Can't look up $1's address" >&2; return 1; }
+  echo "$address"
+}
+roam_address=$(address_of roam-0) || exit 1
+sandbox_addresses=()
+for ((index = 0; index < sandboxes; index++)); do
+  address=$(address_of "sandbox-$index") || exit 1
+  sandbox_addresses+=("$address")
+done
 
 check() { # description, command...
   local description=$1
@@ -67,11 +83,57 @@ cannot_sign_in() { # command that runs a script
       $PROBE_IMAGE sh -c '$request 2>&1' | grep -q 'HTTP/1.1 403'"
 }
 
-# After a first install, the certificate can need a few minutes
-for _ in {1..18}; do
-  curl -s -o /dev/null -m 10 "https://$ui_host/" && break
-  sleep 10
-done
+# As above, for a sandbox
+in_sandbox() { # sandbox, container, script
+  kubectl exec -n "$NAMESPACE" "$1" -c "$2" -- sh -c "$3"
+}
+sandbox_is_blocked() { # sandbox, address:port...
+  # shellcheck disable=SC2016 # The container expands these, not this script
+  local try='! nc -z -w 5 "${one%:*}" "${one#*:}" || exit 1'
+  in_sandbox "$1" sandbox "DOCKER_HOST=unix:///run/docker-agent/docker.sock \
+    docker run --rm --privileged --pid=host --network=host $PROBE_IMAGE \
+    sh -c 'nc -z -w 5 api.github.com 443 || exit 1; for one in ${*:2}; do $try; done'"
+}
+sandbox_has_no_secrets() {
+  local container
+  # Whoever has Docker's socket can open what is in `docker` too
+  for container in sandbox docker; do
+    in_sandbox "$1" "$container" "for one in /etc/roam-key /etc/roam-notion /etc/harness \
+      /var/run/secrets/kubernetes.io; do ! test -e \$one || exit 1; done" || return 1
+  done
+}
+accepts_ssh() { in_pod roam "ssh-keyscan -T 10 -p 2222 $1.sandbox | grep -q ssh-ed25519"; }
+preview_needs_login() {
+  [[ $(curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$1/") =~ ^(302|403)$ ]]
+}
+check_sandbox() { # index
+  local name=sandbox-$1 preview=sandbox-pi-$(($1 + 1)).jwnwilson.co.uk other others=()
+  for ((other = 0; other < sandboxes; other++)); do
+    [[ $other -eq $1 ]] ||
+      others+=("${sandbox_addresses[$other]}:2222" "${sandbox_addresses[$other]}:8101")
+  done
+  check "$name cannot reach the router" sandbox_is_blocked "$name" "$router:80"
+  check "$name cannot reach the node's SSH" sandbox_is_blocked "$name" "$node_address:22"
+  check "$name cannot reach the node's kubelet" sandbox_is_blocked "$name" "$node_address:10250"
+  check "$name cannot reach the Kubernetes API" sandbox_is_blocked "$name" "$kubernetes_api:6443"
+  check "$name cannot reach Pi Roam" sandbox_is_blocked "$name" "$roam_address:8799"
+  [[ ${#others[@]} -eq 0 ]] ||
+    check "$name cannot reach the other sandboxes" sandbox_is_blocked "$name" "${others[@]}"
+  check "$name holds none of the server's secrets" sandbox_has_no_secrets "$name"
+  check "$name accepts SSH from Pi Roam" accepts_ssh "$name"
+  wait_for_certificate "$preview"
+  check "$name has a preview with a valid certificate" curl -sS -o /dev/null -m 15 "https://$preview/"
+  check "$name has a preview that needs the login" preview_needs_login "$preview"
+}
+
+# After a first install, a certificate can need a few minutes
+wait_for_certificate() { # host
+  for _ in {1..18}; do
+    curl -s -o /dev/null -m 10 "https://$1/" && break
+    sleep 10
+  done
+}
+wait_for_certificate "$ui_host"
 
 check "certificate is valid" curl -sS -o /dev/null -m 15 "https://$ui_host/"
 for path in / /healthz /chord /_pi-roam/signed-in /_pi-roam/sign-in/owner/ \
@@ -119,5 +181,9 @@ check "agent cannot reach the node's SSH" is_blocked "$node_address" 22
 check "agent cannot reach the node's kubelet" is_blocked "$node_address" 10250
 check "agent cannot reach the control plane's SSH" is_blocked "$kubernetes_api" 22
 check "agent cannot reach the control plane's kubelet" is_blocked "$kubernetes_api" 10250
+
+for ((index = 0; index < sandboxes; index++)); do
+  check_sandbox "$index"
+done
 
 [[ $failures -eq 0 ]] || { echo "$failures failed"; exit 1; }

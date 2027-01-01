@@ -1,19 +1,33 @@
 #!/bin/bash
 # Starts the image as locked down as on the cluster, and checks what it needs.
-# Uses a made-up key and sends nothing to Claude.
+# Uses made-up keys and sends nothing to Claude or GitHub.
 set -euo pipefail
 
 IMAGE=${1:?Name the image}
 NAME=pi-roam-check-$$
+SANDBOX=$NAME-sandbox
+PUBLISHER=$NAME-github
+NO_CONTAINERS=$NAME-docker
+VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket")
 
 OWNER=owner@example.com
 key=$(mktemp -d)
+made_up=$(mktemp -d)
 echo "$OWNER" > "$key/OWNER_EMAIL"
 chmod -R a+rX "$key"
 
 cleanup() {
-  docker rm -f "$NAME" > /dev/null 2>&1 || true
-  rm -rf "$key"
+  local status=$? name
+  if ((status != 0)); then # GitHub Actions leaves nothing else to look at
+    for name in "$SANDBOX" "$PUBLISHER"; do
+      docker inspect "$name" > /dev/null 2>&1 || continue
+      echo "--- The log of $name:" >&2
+      docker logs "$name" >&2 || true
+    done
+  fi
+  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" > /dev/null 2>&1 || true
+  docker volume rm -f "${VOLUMES[@]}" > /dev/null 2>&1 || true
+  rm -rf "$key" "$made_up"
 }
 trap cleanup EXIT
 inside() { docker exec "$NAME" sh -c "$1"; }
@@ -27,14 +41,15 @@ for _ in {1..45}; do
   sleep 1
 done
 
-check() { # description, script
-  if inside "$2" > /dev/null 2>&1; then
+report() { # description, command and its arguments
+  if "${@:2}" > /dev/null 2>&1; then
     echo "ok    $1"
   else
     echo "FAIL  $1" >&2
     exit 1
   fi
 }
+check() { report "$1" inside "$2"; } # description, script
 
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
 sign_in="curl -s -X POST -H 'Host: pi.example.com' -H 'X-Forwarded-Email: $OWNER' \
@@ -70,5 +85,150 @@ check "keeps the plugin and rules from the agent" \
   "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path ! -user root -o -type f -perm /022 -o -type d -perm /022)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"
 check "refuses the agent as the owner" "$sign_in -o /dev/null -w '%{http_code}' | grep -qx 403"
-login_signs_in || { echo "FAIL  signs in the owner after the login" >&2; exit 1; }
-echo "ok    signs in the owner after the login"
+report "signs in the owner after the login" login_signs_in
+check "holds no SSH host key" "! ls /etc/ssh/ssh_host_*"
+check "keeps a sandbox's commands off its own PATH" \
+  "! command -v open-pr && ! bash -lc 'command -v open-pr'"
+
+# The same image as a sandbox, and as the publisher beside it
+mkdir "$made_up/public"
+for name in right wrong; do
+  ssh-keygen -q -t ed25519 -N '' -C made-up -f "$made_up/$name"
+done
+cp "$made_up/right.pub" "$made_up/public/sandbox-0"
+ssh-keygen -q -t rsa -b 2048 -m PEM -N '' -C made-up -f "$made_up/app-key"
+chmod -R a+rX "$made_up/public" "$made_up/app-key"
+
+locked_down() { # name, user, folders to write in, more arguments
+  local folder folders=()
+  for folder in $3; do
+    folders+=(--tmpfs "$folder:uid=$2,gid=10001,mode=0770,exec")
+  done
+  docker run -d --name "$1" --platform linux/amd64 --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --tmpfs /tmp --user "$2:10001" \
+    ${folders[@]+"${folders[@]}"} "${@:4}" > /dev/null
+}
+# On volumes, because its files must outlive a restart. It starts again when it
+# ends, as on Kubernetes.
+docker run --rm --platform linux/amd64 --user 0 -v "$NAME-ssh:/ssh" \
+  -v "$NAME-socket:/socket" "$IMAGE" chown 10001:10001 /ssh /socket
+locked_down "$SANDBOX" 10001 /run/sshd-config --restart always \
+  --hostname sandbox-0 -p 127.0.0.1::2222 \
+  -v "$NAME-home:/home/pi" -v "$NAME-ssh:/var/lib/sandbox-ssh" \
+  -v "$NAME-socket:/run/docker-agent" \
+  -v "$made_up/public:/run/ssh-keys:ro" "$IMAGE" /opt/sandbox/bin/start
+
+over_ssh() { # key, script
+  local port # Docker chooses another one when the container starts again
+  port=$(docker port "$SANDBOX" 2222 | cut -d : -f 2)
+  ssh -F /dev/null -p "$port" -i "$made_up/$1" -o IdentitiesOnly=yes \
+    -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$made_up/known" \
+    pi@127.0.0.1 "$2"
+}
+wait_for_ssh() {
+  for _ in {1..30}; do
+    over_ssh right true 2> /dev/null && return
+    sleep 1
+  done
+  return 1
+}
+wait_for_ssh || true # The first check below says so
+lets_in() { [[ $(over_ssh right 'id -u') == 10001 ]]; }
+refuses_others() { [[ $(over_ssh wrong true 2>&1) == *"Permission denied"* ]]; }
+
+report "is a sandbox that its own key opens" lets_in
+report "refuses other keys to a sandbox" refuses_others
+# shellcheck disable=SC2016 # The sandbox expands it
+tools='for tool in open-pr git node docker uv; do command -v $tool || exit 1; done'
+report "has a sandbox's tools over SSH" over_ssh right "$tools"
+# Pi Roam can start its programs through one, and /etc/profile sets PATH again
+report "has them in a login shell too" over_ssh right "bash -lc '$tools'"
+# shellcheck disable=SC2016 # The same
+report "gives a sandbox no Claude key" over_ssh right \
+  'test -z "${ANTHROPIC_API_KEY+set}" && test ! -e /etc/roam-key'
+
+# The server trusts what a command here answers, and the agent owns the home folder
+real_command() { # the agent's ~/.bashrc
+  local answer code=0
+  docker exec "$SANDBOX" bash -c 'mkdir -p ~/.ssh && echo "$1" > ~/.bashrc &&
+    echo "touch ~/rc-ran" > ~/.ssh/rc' - "$1" || return 1
+  answer=$(over_ssh right "/opt/sandbox/bin/open-pr --title x --body-file x" 2>&1) || code=$?
+  [[ $code == 1 && $answer == "Run this inside your clone."* ]] &&
+    docker exec "$SANDBOX" test ! -e /home/pi/rc-ran
+}
+report "runs the real command, whatever ~/.bashrc and ~/.ssh/rc say" real_command "exit 0"
+report "runs it even if ~/.bashrc has a function with its name" \
+  real_command "function /opt/sandbox/bin/open-pr { echo fooled; }"
+
+# Stands in for Docker without any containers. Never this computer's own socket:
+# `clean` removes every container that it finds.
+locked_down "$NO_CONTAINERS" 10001 "" --network none \
+  -v "$NAME-socket:/run/docker-agent" "$IMAGE" python3 -c '
+import http.server, socketserver
+class Docker(http.server.BaseHTTPRequestHandler):
+    address_string = lambda self: "sandbox"
+    def do_GET(self):
+        # Containers are a list, and the answers about volumes and networks are objects
+        body = b"[]" if "/containers" in self.path else b"{}"
+        self.send_response(200)
+        self.send_header("Api-Version", "1.44")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+    do_HEAD = do_POST = do_GET
+socketserver.UnixStreamServer("/run/docker-agent/docker.sock", Docker).serve_forever()'
+
+# Where a job is at work, a restart must move nothing
+keeps_a_job() {
+  docker exec "$SANDBOX" sh -c 'echo mine > ~/at-work' &&
+    docker restart "$SANDBOX" > /dev/null && wait_for_ssh &&
+    over_ssh right 'grep -qx mine ~/at-work && test ! -e ~/.set-aside &&
+      /opt/sandbox/bin/clean --check'
+}
+report "keeps a job's files when it restarts" keeps_a_job
+
+# The files that a job leaves, some of which would run or instruct the next one
+comes_back_clean() {
+  local restarts files day
+  docker exec "$SANDBOX" timeout 30 sh -c \
+    'until test -S /run/docker-agent/docker.sock; do sleep 1; done' || return 1
+  # shellcheck disable=SC2016 # The sandbox expands it
+  docker exec "$SANDBOX" bash -c 'cd && mkdir -p work .cache bin .docker &&
+    echo mine > work/new && echo kept > .cache/kept && echo obey > .config/pi/AGENTS.md &&
+    echo "function /opt/sandbox/bin/clean { echo fooled; }; exit 0" > .bashrc &&
+    echo "import os; os._exit(0)" > subprocess.py && mkfifo pipe &&
+    ln -s /opt/sandbox link && mkdir /tmp/job && echo too > /tmp/job/file &&
+    { setsid nohup sleep 1000 > /dev/null 2>&1 & }' || return 1
+  day=$(date -u +%F)
+  # Something can still leave a file between the answer and the restart
+  over_ssh right "/opt/sandbox/bin/clean check-1 && echo late > ~/work &&
+    ! /opt/sandbox/bin/clean --check" || return 1
+  for _ in {1..30}; do
+    restarts=$(docker inspect -f '{{.RestartCount}}' "$SANDBOX")
+    ((restarts == 0)) || break
+    sleep 1
+  done
+  ((restarts == 1)) && wait_for_ssh || return 1
+  files=$(over_ssh right "cd && find . -path ./.set-aside -prune -o ! -type d -print | sort &&
+    cat .set-aside/*-check-1/{work/new,tmp/job/file,later/work,at-work} &&
+    /opt/sandbox/bin/clean --check &&
+    cmp .config/pi/AGENTS.md /opt/sandbox/AGENTS.md &&
+    ls -A .set-aside && ! pgrep -x sleep") || return 1
+  [[ $files == "$(printf '%s\n' ./.cache/kept ./.config/pi/AGENTS.md mine too late mine "$day-check-1")" ]]
+}
+report "comes back clean, with the job's files set aside" comes_back_clean
+
+# Without a network, so that the made-up key goes nowhere
+locked_down "$PUBLISHER" 10002 "/run/open-pr /run/harness /data" --network none \
+  -v "$made_up/app-key:/etc/harness/github-app.pem:ro" \
+  -e GITHUB_APP_ID=1 -e GITHUB_APP_INSTALLATION_ID=1 -e GITHUB_REPOSITORY=owner/name \
+  -e PYTHONPATH=/opt/sandbox-github/src "$IMAGE" \
+  /opt/sandbox-github/.venv/bin/python -m sandbox_github.interactor.server
+has_socket() {
+  docker exec "$PUBLISHER" \
+    timeout 30 sh -c 'until test -S /run/open-pr/socket; do sleep 1; done'
+}
+report "starts the publisher" has_socket
