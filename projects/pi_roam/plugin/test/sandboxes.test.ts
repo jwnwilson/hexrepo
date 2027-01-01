@@ -771,7 +771,7 @@ it("says who uses a sandbox, since when, and for what", async () => {
 	assert.deepEqual(hidden, [
 		{ id: theirs, name: "Sam's", project: "aipet", by: "Sam", isTask: false, isKnown: true },
 		{ id: task, name: "HEX-1", project: "aipet", by: "", isTask: true, isKnown: true },
-		{ id: mine, name: "Mine", project: "aipet", by: "Noel", isTask: false, isKnown: true },
+		{ id: mine, name: "Mine", project: "aipet", by: boss.name, isTask: false, isKnown: true },
 	]);
 });
 
