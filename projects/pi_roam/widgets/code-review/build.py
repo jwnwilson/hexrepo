@@ -1,9 +1,20 @@
 """Render a snapshot: git diff --no-color | python3 build.py > review.html."""
+import ast
 import hashlib
 import json
 from pathlib import Path
 import re
 import sys
+
+
+def git_path(value):
+    """Git C-quotes paths containing controls or (by default) non-ASCII bytes."""
+    if value.startswith('"'):
+        try:
+            return ast.literal_eval('b' + value).decode('utf-8', 'replace')
+        except (SyntaxError, ValueError):
+            pass
+    return value
 
 
 def parse(patch):
@@ -29,15 +40,21 @@ def parse(patch):
             b += tag != '-'
             file['added'] += tag == '+'
             file['removed'] += tag == '-'
+        elif hunk and line.startswith(r'\ No newline at end of file'):
+            file['rows'].append(['@', None, None, line])
         elif not hunk:
-            if line.startswith(('--- a/', '+++ b/')):
-                file['path'] = line[6:].rstrip('\t')
+            if line.startswith(('--- ', '+++ ')):
+                path = git_path(line[4:].rstrip('\t'))
+                if path.startswith(('a/', 'b/')):
+                    file['path'] = path[2:]
             elif line.startswith('rename to '):
-                file.update(path=line[10:], status='Renamed')
+                file.update(path=git_path(line[10:]), status='Renamed')
             elif line.startswith('new file mode'):
                 file['status'] = 'Added'
             elif line.startswith('deleted file mode'):
                 file['status'] = 'Deleted'
+            elif line.startswith(('old mode ', 'new mode ')):
+                file['rows'].append(['@', None, None, line])
             elif line.startswith('Binary files '):
                 file['rows'].append(['@', None, None, 'Binary contents differ'])
     return files
