@@ -52,6 +52,9 @@ configMapGenerator:
       - ../../../openhands/infra/k3s/app/ids/passwd
       - ../../../openhands/infra/k3s/app/ids/group
       - ../../../openhands/infra/k3s/app/ids/subid
+  - name: login-pages
+    files:
+      - ../../../openhands/infra/k3s/app/error.html
   - name: preview-filter
     files:
       - preview.conf

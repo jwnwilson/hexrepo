@@ -1,0 +1,50 @@
+{{define "error.html"}}
+{{- /* What the logins of OpenHands and Pi Roam show instead of an error. A 502 means
+       that the app behind them doesn't answer, nearly always because a deploy is
+       restarting it. The page is in the login, so it works while the app is down. */ -}}
+{{- $restarting := eq .StatusCode 502 -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+{{if $restarting}}<meta http-equiv="refresh" content="5">{{end}}
+<title>{{if $restarting}}Restarting…{{else}}{{.Title}}{{end}}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  main { max-width: 26rem; padding: 1.5rem; }
+  h1 { font-size: 1.375rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 .75rem; }
+  small { opacity: .7; }
+</style>
+</head>
+<body>
+<main>
+{{if $restarting}}
+<h1>Updating or restarting</h1>
+<p>This usually takes a minute or two. The page opens by itself when it's ready.</p>
+<p id="late" role="status" hidden>It's taking longer than usual, so something may be wrong. Check the last deploy on GitHub.</p>
+<script>
+  // Each reload is a new page, so the start is kept in the tab. A gap means that the
+  // app was back in between, and that this is another restart.
+  const LATE = 5 * 60 * 1000, GAP = 60 * 1000, now = Date.now();
+  try {
+    const [start, seen] = (sessionStorage.getItem("restarting") || "0 0").split(" ").map(Number);
+    const since = now - seen < GAP ? start : now;
+    sessionStorage.setItem("restarting", since + " " + now);
+    document.getElementById("late").hidden = now - since < LATE;
+  } catch { /* Without storage, it only never says that it's late */ }
+</script>
+{{else}}
+<h1>{{.Title}}</h1>
+<p>{{.Message}}</p>
+{{if .Redirect}}<p><a href="{{.ProxyPrefix}}/sign_in?rd={{.Redirect}}">Sign in</a></p>{{end}}
+<p><a href="/">Go back to the start</a></p>
+{{end}}
+<small>{{.StatusCode}}</small>
+</main>
+</body>
+</html>
+{{end}}

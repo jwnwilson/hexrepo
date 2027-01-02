@@ -270,6 +270,28 @@ def test_login_matches_the_openhands_one(manifests: list[Manifest]) -> None:
     assert env == expected
 
 
+def test_a_deploy_shows_our_page_instead_of_a_502(manifests: list[Manifest]) -> None:
+    pod = find(manifests, "Deployment", "login")["spec"]["template"]["spec"]
+    login = container(pod, "oauth2-proxy")
+    env = {i["name"]: i["value"] for i in login["env"]}
+    volume, _ = mounts(login)[env["OAUTH2_PROXY_CUSTOM_TEMPLATES_DIR"]]
+    source = next(v for v in pod["volumes"] if v["name"] == volume)["configMap"]
+
+    # The login looks for this file, and quietly uses its own page without it
+    assert set(find(manifests, "ConfigMap", source["name"])["data"]) == {"error.html"}
+
+
+def test_what_visitors_reach_finishes_its_requests_before_it_stops(
+    manifests: list[Manifest],
+) -> None:
+    previews = [f"preview-{number}" for number in range(1, 6)]
+    for name in ("login", "hooks", *previews):
+        pod = find(manifests, "Deployment", name)["spec"]["template"]["spec"]
+        for item in containers(pod):
+            # Done by Kubernetes, because the login's image has no `sleep`
+            assert item["lifecycle"] == {"preStop": {"sleep": {"seconds": 5}}}
+
+
 def test_only_the_login_says_who_you_are(manifests: list[Manifest]) -> None:
     """Pi Roam signs in whoever X-Forwarded-Email names. By default the login
     sets it, and removes one that a browser sent."""

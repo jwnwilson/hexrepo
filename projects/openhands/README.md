@@ -223,6 +223,7 @@ GitHub deploys to the cluster, but not to Hetzner. When a change to what runs th
 1. Waits up to an hour until no agent is working, because a deploy restarts them.
 2. Deploys, and runs the same checks as `make k3s-verify`. If something fails, GitHub emails you.
 
+- **While an app restarts,** opening or reloading it shows a page that says so, and that loads the app once it is back. The page is `infra/k3s/app/error.html`, which Pi Roam's login uses too. A tab that is already open shows the app as disconnected until then.
 - **To deploy again, or without waiting,** open the workflow under **Actions** and choose **Run workflow** on `main`. **Don't wait** interrupts working agents.
 - **If a deploy fails,** the next change tries again. GitHub compares with the tag `deployed-openhands` (or `deployed-pi-roam`), which moves after each deploy that passed.
 - **To undo a change,** revert its pull request. That deploys too. An older deploy stops if `main` has a newer version.
@@ -463,6 +464,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | Problem | What to do |
 |---|---|
 | OpenHands doesn't show your conversations | The browser may be using OpenHands Cloud. In **Manage Backends**, remove the Cloud entry, then reload the page. That connects it to Local, which is this server. If it doesn't, log in from a private window |
+| The page keeps saying **Updating or restarting** | OpenHands doesn't answer. Look at the last run of its workflow on GitHub, then run `make k3s-status` |
 | `Sign in to AWS first` | Run `aws login` |
 | SSH warns that the server's identity changed | If you have just rebuilt it, run `ssh-keygen -R <address>` |
 | The browser warns about the certificate just after installing | Wait a minute, then run `make verify` |
