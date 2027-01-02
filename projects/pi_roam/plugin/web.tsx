@@ -5,6 +5,7 @@ import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	BuildIcon,
 	ComputerIcon,
+	DescriptionIcon,
 	type Held,
 	NotAvailable,
 	type RouteShape,
@@ -29,6 +30,8 @@ import {
 	GuideView,
 	SandboxesKind,
 	SandboxesView,
+	SkillsKind,
+	SkillsView,
 	TaskBoard,
 	UsageKind,
 	UsageView,
@@ -40,6 +43,7 @@ import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
 import { PLUGINS_SECTION } from "./rail-plugins.tsx";
 import { SANDBOXES_READ, SandboxesPage } from "./sandbox-list.tsx";
+import { SkillsPage } from "./skills-page.tsx";
 import { UsageIcon, UsagePage } from "./usage.tsx";
 
 type Place = { readonly task: string | null };
@@ -82,6 +86,11 @@ export default defineFacet((_host, self) => {
 		title: messages.message("guide"),
 		icon: GuideIcon,
 		views: [{ id: GuideView, title: messages.message("guide"), area: "main", component: GuidePage }],
+	});
+	thingPage(self, SkillsKind, {
+		title: messages.message("skillsTitle"),
+		icon: DescriptionIcon,
+		views: [{ id: SkillsView, title: messages.message("skillsTitle"), area: "main", component: SkillsPage }],
 	});
 	thingPage(self, SandboxesKind, {
 		title: messages.message("sandboxes"),

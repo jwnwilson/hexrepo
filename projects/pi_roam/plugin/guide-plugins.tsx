@@ -3,6 +3,7 @@ import {
 	BuildIcon,
 	CalendarMonthIcon,
 	DrawIcon,
+	EditIcon,
 	ImageIcon,
 	TaskAltIcon,
 	ViewAgendaIcon,
@@ -58,6 +59,17 @@ export const GUIDE: readonly GuidePlugin[] = [
 			"Select something on the board, and the agent knows what you mean by “this”.",
 		],
 		asks: ["Draw our plan on the whiteboard.", "Make this one blue."],
+	},
+	{
+		name: "rcarmo.editor",
+		title: "Editor",
+		icon: EditIcon,
+		does: "Edits code, configuration and Markdown files on this device or an SSH host, in the File pane.",
+		use: [
+			"Open a file in Files, then choose Edit in its viewer's menu. Save writes it back to the same file.",
+			"Ctrl+F searches the file. Save is refused when the file changed on disk: reload it, or overwrite deliberately.",
+			"Only people with Use on the machine can edit. Agents don't get this editor.",
+		],
 	},
 	{
 		name: "rcarmo.usage",

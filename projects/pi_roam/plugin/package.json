@@ -20,6 +20,7 @@
 		"@biomejs/biome": "2.3.5",
 		"@codemirror/commands": "6.11.2",
 		"@codemirror/lang-markdown": "6.5.3",
+		"@codemirror/search": "6.6.0",
 		"@codemirror/language": "6.13.1",
 		"@codemirror/state": "6.7.6",
 		"@codemirror/view": "6.44.3",
@@ -27,6 +28,7 @@
 		"@imagemagick/magick-wasm": "0.0.47",
 		"@lezer/highlight": "1.2.5",
 		"@lezer/markdown": "1.8.3",
+		"@replit/codemirror-vim": "6.4.0",
 		"@resvg/resvg-wasm": "2.6.2",
 		"@testing-library/dom": "10.4.2",
 		"@types/node": "22.19.19",
@@ -34,7 +36,8 @@
 		"pngjs": "7.0.0",
 		"rrule": "2.8.1",
 		"saxes": "6.0.0",
-		"typescript": "7.1.1-rc"
+		"typescript": "7.1.1-rc",
+		"vscode-jsonrpc": "10.0.2"
 	},
 	"scripts": {
 		"format": "biome check --write .",

@@ -4,19 +4,22 @@
   "type": "module",
   "workspaces": ["plugins/*"],
   "chord": {
-    "plugins": ["plugins/usage", "plugins/goals", "plugins/images", "plugins/plan"]
+    "plugins": ["plugins/usage", "plugins/goals", "plugins/images", "plugins/plan", "plugins/editor"]
   },
   "dependencies": {
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-markdown": "6.5.3",
     "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.6.0",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
     "@imagemagick/magick-wasm": "0.0.47",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.3",
+    "@replit/codemirror-vim": "6.4.0",
     "@resvg/resvg-wasm": "2.6.2",
     "pngjs": "7.0.0",
-    "saxes": "6.0.0"
+    "saxes": "6.0.0",
+    "vscode-jsonrpc": "10.0.2"
   }
 }

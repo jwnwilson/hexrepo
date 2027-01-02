@@ -46,6 +46,8 @@ COPY --chmod=644 \
   pi_roam/plugin/sandbox-list.tsx pi_roam/plugin/sandbox-pool.tsx pi_roam/plugin/sandbox-sight.ts \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/session-runs.ts \
+  pi_roam/plugin/skills-page.module.css pi_roam/plugin/skills-page.tsx \
+  pi_roam/plugin/skills-repo.ts pi_roam/plugin/skills-tree-fs.ts pi_roam/plugin/skills-tree-server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
   pi_roam/plugin/styles.ts \
@@ -90,6 +92,8 @@ ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258
   /opt/pi-plugins/rcarmo/plugins/images
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/plan \
   /opt/pi-plugins/rcarmo/plugins/plan
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/editor \
+  /opt/pi-plugins/rcarmo/plugins/editor
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:shared \
   /opt/pi-plugins/rcarmo/shared
 # Our Usage page draws that plugin's charts. Pi Roam builds them in only from our plugin's
