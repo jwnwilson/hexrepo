@@ -484,7 +484,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | Problem | What to do |
 |---|---|
 | `roam-0` stays at `Init:0/2` | Its `guard` can't confirm that the home network is blocked. Run `kubectl get networkpolicy -n pi-roam` |
-| `roam-0` stays at `Init:1/2` | It can't download `kubectl`. Run `kubectl logs -n pi-roam roam-0 -c kubectl`. It retries by itself |
+| `roam-0` stays at `Init:1/2` | It can't download `kubectl`, which it only needs to do for a new version, or a new disk. Run `kubectl logs -n pi-roam roam-0 -c kubectl`. It retries by itself |
+| A deploy says that the images could not be downloaded | The old version still runs. The events above that line give the reason. Deploy again once it's fixed |
 | `roam-0` can't download its image | The GitHub package isn't public yet |
 | The page keeps saying **Updating or restarting** | Pi Roam doesn't answer. Look at the last run of its workflow on GitHub, then run `kubectl get pods -n pi-roam` |
 | The page keeps trying to reconnect | The Auth0 login lasts a week. Reload the page to log in again |

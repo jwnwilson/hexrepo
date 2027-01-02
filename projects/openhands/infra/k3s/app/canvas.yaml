@@ -73,7 +73,7 @@ spec:
             limits: {cpu: 200m, memory: 64Mi}
         - name: kubectl
           image: docker-rootless
-          command: [sh, /opt/install/install-kubectl.sh, /opt/kubectl]
+          command: [sh, /opt/install/install-kubectl.sh, /opt/kubectl, /var/cache/kubectl]
           securityContext: *locked
           resources:
             requests: {cpu: 50m, memory: 32Mi}
@@ -81,6 +81,8 @@ spec:
           volumeMounts:
             - {name: kubectl, mountPath: /opt/kubectl}
             - {name: install-kubectl, mountPath: /opt/install}
+            # Only here, so the agent can't change what the next pod gets
+            - {name: state, mountPath: /var/cache/kubectl, subPath: kubectl}
 
       containers:
         - name: canvas

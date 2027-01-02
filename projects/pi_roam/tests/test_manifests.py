@@ -113,6 +113,18 @@ def test_pi_roam_keeps_the_images_init(roam: Manifest) -> None:
     assert item["args"][:2] == ["pi-roam", "server"]
 
 
+def test_only_the_installer_sees_the_saved_kubectl(roam: Manifest) -> None:
+    """Or the agent could change what the next pod runs."""
+    readers = {
+        c["name"]
+        for c in containers(roam)
+        for name, folder in mounts(c).values()
+        if name == "state" and folder in {None, "kubectl"}
+    }
+
+    assert readers == {"kubectl"}
+
+
 def test_docker_opens_no_network_port(roam: Manifest) -> None:
     args = container(roam, "docker")["args"]
 

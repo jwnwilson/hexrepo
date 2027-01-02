@@ -98,13 +98,14 @@ def test_a_deploy_needs_passed_tests_and_main(name: str) -> None:
 @pytest.mark.parametrize("name", APPS)
 def test_it_waits_for_the_agents_then_deploys_and_checks(name: str) -> None:
     steps = load(name)["jobs"]["deploy"]["steps"]
-    commands = "\n".join(step.get("run", "") for step in steps)
+    commands = "".join(f"{step.get('run', '')}\n" for step in steps)
 
     order = [
         "add-mask",
+        "--only-download",
         "wait-for-agents.sh",
         "FETCH_HEAD",
-        "--keep-secrets",
+        "--keep-secrets\n",
         "verify",
         "refs/tags/deployed-",
     ]
