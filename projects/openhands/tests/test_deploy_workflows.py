@@ -162,6 +162,27 @@ def test_a_deploy_that_fails_is_not_the_one_to_compare_with() -> None:
     assert steps[deploy - 1]["env"]["TAG"].endswith("/git/refs/tags/deployed-pi-roam")
 
 
+@pytest.mark.parametrize(
+    ("has_tag", "can_remove", "goes_on"),
+    [(True, True, True), (False, False, True), (True, False, False)],
+)
+def test_a_deploy_stops_if_the_last_one_cannot_be_forgotten(
+    repo: Path, tmp_path: Path, has_tag: bool, can_remove: bool, goes_on: bool
+) -> None:
+    gh = tmp_path / "bin/gh"
+    gh.parent.mkdir()
+    gh.write_text(f"#!/bin/bash\nexit {0 if can_remove else 1}\n")
+    gh.chmod(0o755)
+    if has_tag:
+        git(repo, "tag", "deployed-pi-roam")
+    env = {
+        "PATH": f"{gh.parent}:{os.environ['PATH']}",
+        "TAG": "repos/a/b/git/refs/tags/deployed-pi-roam",
+    }
+
+    assert (run_step(repo, "deploy", "-X DELETE", "pi_roam", **env) == 0) is goes_on
+
+
 def test_a_failed_image_stops_the_deploy_but_a_missing_one_does_not() -> None:
     # `cancelled()` switches off GitHub's own check that the jobs before it passed
     condition = load("pi_roam")["jobs"]["deploy"]["if"]

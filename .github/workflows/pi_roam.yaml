@@ -267,7 +267,12 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         TAG: repos/${{ github.repository }}/git/refs/tags/deployed-pi-roam
-      run: gh api --silent -X DELETE "$TAG" || echo "There was none, or it couldn't be removed."
+      run: |
+        gh api --silent -X DELETE "$TAG" || {
+          code=0
+          git ls-remote --exit-code origin "${TAG#*/git/}" > /dev/null || code=$?
+          [[ $code == 2 ]] || { echo "::error::Couldn't remove the tag of the last deploy. Nothing was deployed."; exit 1; }
+        } # 2 means that there is no such tag
     - name: Deploy
       run: ./scripts/deploy.sh --keep-secrets
     # Pi Roam may still be starting the first time

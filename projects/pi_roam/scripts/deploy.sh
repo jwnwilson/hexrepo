@@ -180,13 +180,16 @@ prepare_sandboxes
 # Before the rest, because a pod that starts needs them
 ./scripts/update-code.sh send "$staging"
 SECONDS=0
-sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
+start_roam() {
+  sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f - || return 1
+  kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
+}
 # First of all, or the new code would stay without a check if something else fails
-if ! kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"; then
+if ! start_roam; then
   # Pi Roam doesn't start with a plugin that fails. The pod tries again by itself
   ./scripts/update-code.sh undo "$staging"
   kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT" &&
-    echo "Pi Roam runs again, with the old plugin and task rules." >&2
+    echo "Pi Roam runs, with the old plugin and task rules." >&2
   exit 1
 fi
 [[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."
