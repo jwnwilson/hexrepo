@@ -31,7 +31,9 @@ The owner shut these down on AWS on 2026-12-30 to save money. **Never deploy the
 
 ## Skills
 
-Skills are instructions for one kind of work, in [.agents/skills](.agents/skills). Read the ones that match **before** you start. If your tool doesn't load them by itself, open the file.
+Skills are instructions for one kind of work, in [.agents/skills](.agents/skills). Before editing, read **every matching skill in full**, including the references it tells you to read for this task. If the tool truncates a file, continue from where it stopped. Listing a file, copying it elsewhere or reading a summary does not count.
+
+Make a checklist of the required steps before you start. For each, record **done** with evidence (command and result, link or artifact), **not applicable** with a reason, or **blocked** with the failure and who can unblock it. Keep private evidence out of public PRs. A blocked required step is not complete: keep or return the PR to draft, report the blocker, and follow the monitoring loop in `code-workflow`. Never report a PR update as successful until you have read back the published body, head commit and check status from GitHub.
 
 | When you | Read |
 |---|---|
