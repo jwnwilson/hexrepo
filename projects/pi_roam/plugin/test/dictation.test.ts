@@ -46,7 +46,16 @@ const MICROPHONE = `navigator.mediaDevices.getUserMedia = async () => {
 	hum.start();
 	await sound.resume();
 	return out.stream;
+};
+globalThis.recordedParts = 0;
+globalThis.MediaRecorder = class extends MediaRecorder {
+	constructor(...args) {
+		super(...args);
+		this.addEventListener("dataavailable", ({ data }) => { if (data.size > 0) globalThis.recordedParts += 1; });
+	}
 };`;
+/** The first part can be only the start of the file, which the browser can't play. */
+const HAS_SOUND = "globalThis.recordedParts >= 3";
 const REFUSED = `navigator.mediaDevices.getUserMedia = async () => {
 	throw new DOMException("Permission denied", "NotAllowedError");
 };`;
@@ -89,12 +98,12 @@ async function openDraft() {
 	return browser;
 }
 
-/** Records for long enough that the recorder has something. */
+/** Records until the recorder has sound, which takes longer on a busy computer. */
 async function record(browser: OpenedPage["browser"], start: string): Promise<void> {
 	await browser.evaluate(MICROPHONE);
 	await browser.click(start);
 	await browser.wait(exists(STOP));
-	await new Promise((resolve) => setTimeout(resolve, 600));
+	await browser.wait(HAS_SOUND);
 	await browser.click(STOP);
 }
 
