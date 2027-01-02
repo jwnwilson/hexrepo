@@ -40,7 +40,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
-        kubernetes.io/hostname: desktop-worker-01
+        kubernetes.io/hostname: AGENT_NODE
       tolerations:
         - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
       securityContext:
@@ -79,10 +79,12 @@ spec:
 
       containers:
         # `args`, not `command`, which would skip the image's init. The script sets
-        # every session's settings, so there are none here.
+        # every session's settings, so there is only what it can't know itself.
         - name: sandbox
           image: pi-roam
           args: [/opt/sandbox/bin/start]
+          env:
+            - {name: PREVIEW_DOMAIN, value: TARGET_DOMAIN}
           ports:
             - {name: ssh, containerPort: 2222}
           # Not more often: sshd turns away whoever keeps connecting without a login
@@ -147,7 +149,7 @@ spec:
           envFrom:
             - secretRef: {name: github-app}
           env:
-            - {name: GITHUB_REPOSITORY, value: jwnwilson/hexrepo}
+            - {name: GITHUB_REPOSITORY, value: TASK_REPOSITORY}
             - {name: PYTHONPATH, value: /opt/sandbox-github/src}
           readinessProbe:
             exec: {command: [test, -S, /run/open-pr/socket]}
@@ -245,3 +247,4 @@ spec:
               - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
+              - BLOCKED_ADDRESSES

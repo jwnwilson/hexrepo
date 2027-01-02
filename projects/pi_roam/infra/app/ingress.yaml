@@ -13,10 +13,10 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts: [roam.jwnwilson.co.uk]
+    - hosts: [roam.TARGET_DOMAIN]
       secretName: pi-roam-tls
   rules:
-    - host: roam.jwnwilson.co.uk
+    - host: roam.TARGET_DOMAIN
       http:
         paths:
           - path: /

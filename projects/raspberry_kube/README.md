@@ -1,5 +1,18 @@
 # Raspberry PI Kubernetes
 
+## Targets: which cluster
+
+A **target** is a folder with a `target.env`, which holds what differs between clusters: the domain, the machine for the agents, the repository they work on and the apps. Scripts read it through [target.sh](scripts/target.sh), and run without a `TARGET` they use [home](targets/home/target.env).
+
+To make another, copy [targets/example](targets/example/target.env) to a folder **outside this repo**, which is public, and change every value. Then pass its full path, such as `make deploy TARGET=~/clusters/acme` in [Pi Roam](../pi_roam/README.md). That folder also holds:
+
+| File | What it is |
+|---|---|
+| `kubeconfig.yaml` | The cluster's login. Scripts use only this one, never your usual login, which is home's |
+| `.env.roam`, `github-app.pem` | Pi Roam's settings and its GitHub App's key |
+
+Only Pi Roam reads the target so far. The other commands here are for home.
+
 ## Set up the nodes
 
 [Ansible](infra/nodes) turns fresh machines into a K3s cluster. The [rebuild guide](docs/rebuild.md) shows what comes before and after.

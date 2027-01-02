@@ -6,7 +6,6 @@
 set -euo pipefail
 shopt -s extglob
 
-NODE=desktop-worker-01
 NAMESPACE=pi-roam
 ROLLOUT_TIMEOUT=10m # The first download is over 1 GB
 SANDBOX_TRIES=120 # The same, with 5 seconds between them
@@ -18,22 +17,29 @@ case "${1:-}" in
 esac
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source ../raspberry_kube/scripts/target.sh
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 secrets=$staging/secrets
 
-ui_host=$(sed -n 's/^    - host: //p' infra/app/ingress.yaml)
+ui_host=roam.$DOMAIN
 
 if ! "$keeps_secrets"; then
-  PYTHONPATH=../openhands/src uv run --frozen python -m harness.settings . "$secrets" \
+  PYTHONPATH=../openhands/src uv run --frozen python -m harness.settings "$ROAM_SETTINGS" "$secrets" \
     --env-file .env.roam --service roam
   if ! grep -qxF "UI_HOST=$ui_host" "$secrets/edge.env"; then
-    echo "UI_HOST in .env.roam doesn't match infra/app/ingress.yaml." >&2
+    echo "UI_HOST in .env.roam must be $ui_host, as target.env says." >&2
+    exit 1
+  fi
+  # Tasks go to the first, and the sandboxes can only publish to the target's
+  if ! grep -qE "^GITHUB_REPOSITORIES=${REPOSITORY#*/}(,|$)" "$secrets/github.env"; then
+    echo "GITHUB_REPOSITORIES in .env.roam must start with ${REPOSITORY#*/}, as target.env says." >&2
     exit 1
   fi
 fi
-if ! kubectl get node "$NODE" > /dev/null; then
-  echo "kubectl isn't connected to the cluster that has $NODE." >&2
+if ! kubectl get node "$AGENT_NODE" > /dev/null; then
+  echo "kubectl isn't connected to the cluster that has $AGENT_NODE." >&2
   exit 1
 fi
 
@@ -73,6 +79,7 @@ read -r sandboxes memory cpus <<< "$settings"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
+blocked=$(./scripts/blocked-addresses.sh)
 ./scripts/check-sandboxes.sh "$staging/app.yaml" "$sandboxes"
 
 save_secret() { # name, source...
@@ -164,7 +171,15 @@ kubectl apply -f infra/app/namespace.yaml
 if ! "$keeps_secrets"; then save_secrets; fi
 save_settings
 prepare_sandboxes
-sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
+# One line for each address, or none
+awk -v addresses="$blocked" -v api="$kubernetes_api" '
+  BEGIN { count = split(addresses, each, " ") }
+  /- BLOCKED_ADDRESSES$/ {
+    for (i = 1; i <= count; i++) { line = $0; sub(/BLOCKED_ADDRESSES/, each[i] "/32", line); print line }
+    next
+  }
+  { sub(/KUBERNETES_API/, api); print }
+' "$staging/app.yaml" | kubectl apply -f -
 restart_sandboxes
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"

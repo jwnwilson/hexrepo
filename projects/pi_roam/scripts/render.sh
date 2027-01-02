@@ -1,7 +1,8 @@
 #!/bin/bash
 # Prints every manifest, for these sandboxes, or the ones in infra/app/sandbox-defaults:
 #   render.sh <number> <memory in GB> <CPUs>
-# scripts/deploy.sh fills in what is left in capitals.
+# They are for the cluster that TARGET names. scripts/deploy.sh fills in what is
+# left in capitals.
 set -euo pipefail
 
 app=$(dirname "$0")/../infra/app
@@ -13,6 +14,10 @@ if [[ ! "$settings" =~ ^([1-5])\ ([2-8])\ ([1-6])$ ]]; then
   exit 1
 fi
 number=${BASH_REMATCH[1]} memory=${BASH_REMATCH[2]} cpus=${BASH_REMATCH[3]}
+# shellcheck source=/dev/null
+source "$(dirname "$0")/../../raspberry_kube/scripts/target.sh"
+has_approver=false
+[[ " $APPS " != *" openhands "* ]] || has_approver=true
 
 # Prints a manifest of preview.yaml once for each address, and any other as it is.
 # Labels need the quotes that kustomize drops, or they would be numbers.
@@ -33,5 +38,8 @@ repeat_previews='
   function show(manifest) { printf "%s%s\n", separator, manifest; separator = "---\n" }
 '
 kubectl kustomize --load-restrictor LoadRestrictionsNone "$app" |
+  sed "s/TARGET_DOMAIN/$DOMAIN/; s/AGENT_NODE_MEMORY_GB/\"$AGENT_NODE_MEMORY_GB\"/
+    s/AGENT_NODE/$AGENT_NODE/; s/HAS_APPROVER/\"$has_approver\"/
+    s|TASK_REPOSITORY|$REPOSITORY|; s|PI_ROAM_IMAGE|$PI_ROAM_IMAGE|" |
   sed "s/SANDBOX_COUNT/$number/; s/SANDBOX_MEMORY/$memory/; s/SANDBOX_CPUS/\"$cpus\"/" |
   awk -v count="$previews" "$repeat_previews"

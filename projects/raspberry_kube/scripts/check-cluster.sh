@@ -5,6 +5,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source scripts/target.sh
 # Must be there. Everything else that is there must work too
 APPS="
   traefik/traefik
@@ -90,7 +92,7 @@ if address=$(./scripts/tunnel-address.sh); then
   pass "the tunnel is connected"
   sites=$(sed -n 's/^hostname: //p' infra/platform/rancher.yaml
     grep -rhoE '^ +- host: .+' ../{openhands/infra/k3s,pi_roam/infra,aipet/infra/k3s,llm_training_service/infra/k3s}/app |
-      sed 's/.*host: //; s/"//g' | sort)
+      sed "s/.*host: //; s/\"//g; s/TARGET_DOMAIN/$DOMAIN/" | sort)
   for site in $sites; do
     # Asked elsewhere, because /etc/hosts and the home network can answer differently
     found=$(dig +short @1.1.1.1 "$site" A | grep -E '^[0-9.]+$' | sort -u) || found=""

@@ -12,7 +12,7 @@ if [[ ! -s $KUBECONFIG || -z $(kubectl get configmap -n kube-system platform --i
 fi
 ./scripts/check-secrets.sh
 
-image=$(sed -n 's/^IMAGE := //p' ../pi_roam/Makefile)
+image=$(sed -n 's/^PI_ROAM_IMAGE=//p' targets/home/target.env):$(sed -n 's/^VERSION := //p' ../pi_roam/Makefile)
 digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["digest"])')
 ../openhands/scripts/k3s-deploy.sh

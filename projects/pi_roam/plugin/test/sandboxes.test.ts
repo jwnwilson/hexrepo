@@ -103,6 +103,7 @@ const status = async () =>
 	JSON.parse(await readFile(statusFile(), "utf8")).sandboxes as { name: string; state: string; publicKey: string }[];
 const states = async () => Object.fromEntries((await status()).map(({ name, state }) => [name, state]));
 
+process.env.PREVIEW_DOMAIN = "example.com";
 before(() => manager.start());
 after(() => manager.stop());
 beforeEach(async () => {
@@ -301,8 +302,8 @@ it("finds the sandboxes by their address", async () => {
 	await look(0);
 
 	assert.deepEqual(await read(boss, top), [
-		{ name: "sandbox-0", state: "free", address: "https://sandbox-pi-1.jwnwilson.co.uk", sessions: [] },
-		{ name: "sandbox-12", state: "free", address: "https://sandbox-pi-13.jwnwilson.co.uk", sessions: [] },
+		{ name: "sandbox-0", state: "free", address: "https://sandbox-pi-1.example.com", sessions: [] },
+		{ name: "sandbox-12", state: "free", address: "https://sandbox-pi-13.example.com", sessions: [] },
 	]);
 });
 
