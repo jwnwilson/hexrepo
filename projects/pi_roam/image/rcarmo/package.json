@@ -4,7 +4,7 @@
   "type": "module",
   "workspaces": ["plugins/*"],
   "chord": {
-    "plugins": ["plugins/usage", "plugins/goals", "plugins/images", "plugins/plan"]
+    "plugins": ["plugins/usage", "plugins/goals", "plugins/images", "plugins/plan", "plugins/editor"]
   },
   "dependencies": {
     "@codemirror/commands": "6.11.2",
