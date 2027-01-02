@@ -232,9 +232,23 @@ Push, then set the description with `gh pr edit --body-file`. Fill in every sect
 <deploys, settings or migrations the owner must run> or "Nothing"
 ```
 
-Run `gh pr ready`, then wait for the checks and automatic reviews. Fix what fails. Check each review comment before acting on it: fix it, or reply with the reason you won't.
+### Monitor until the current commit is ready to merge
 
-Then tell the owner it is ready, with the link. **Never merge it yourself**, because merging can deploy it, unless the owner asks for that pull request by name.
+Opening the PR, updating its body, pushing a fix, or seeing one green check is **not** the end of the task.
+
+1. **Read it back.** Run `gh pr view <PR> --json body,headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,url`. Compare the published body with the file you submitted and the head SHA with `git rev-parse HEAD`. If an edit failed, correct it and read it back. Don't assume that a successful push updated the description.
+2. **Watch checks and reviews together.** Use `gh pr checks <PR> --watch --interval 30` for CI. Also inspect PR conversation comments, submitted reviews and **all pages** of review threads (including unresolved inline threads, via GitHub's `pullRequest.reviewThreads` GraphQL connection). Repeat while checks or requested bot reviews are pending, and once again after they settle. No checks yet, a failed lookup, `UNKNOWN` mergeability or a stale SHA is not green. A skipped deployment on a PR is expected; a missing applicable test is not.
+3. **Fix proactively.** Read failed logs (`gh run view <run> --log-failed`), reproduce the problem, make the smallest in-scope fix, rerun the affected tests, push, and update the PR's evidence. Address valid review findings; reply on the thread with the fix/commit or a concrete reason not to change it. Don't dismiss reviews, resolve someone else's objection without agreement, or weaken checks to turn them green. Fix conflicts without dropping others' changes. For transient failures, verify the cause before retrying. After every push or new review, repeat from step 1 for the **new head**. If a dependency was rerun, rerun the evidence gate too.
+4. **Leave draft when the work is reviewable.** Keep it draft for missing evidence or broken code. Use `gh pr ready <PR>` when pre-review checks pass (or a required review only starts on ready), then monitor the checks and reviews this triggers. Ready-for-review is not the same as ready-to-merge.
+5. **Finish only on verified evidence.** Recheck the SHA, applicable checks, review decision, unresolved threads and merge state immediately before reporting. The PR must be open, non-draft, green, conflict-free, with required reviews satisfied and no outstanding actionable feedback. Report the link and verified commit. **Never merge, enable auto-merge, approve your own PR or bypass protection.** The existing rule about explicit owner instructions to merge still applies.
+
+If progress really needs a person (required approval, missing rights, a scope decision, or an unavailable service), say **blocked**, not ready: link the PR, give the failing check or review and the exact next action. Keep unfinished work in draft; leave a reviewable PR open for the approval it needs. Use the existing task follow-up below or an authorized wake-up if the wait outlasts the session. Don't silently abandon pending CI, spin indefinitely on a human approval, or post duplicate reminders. Stop if the owner cancels the task.
+
+### What CI enforces
+
+For PRs into `main`, **PR evidence and applicable CI** checks the seven nonempty body sections, visible review media for likely UI paths (or `Media exception: <specific reason>` under **See it**), and successful applicable PR workflows for the current head. Treat a UI change as a UI change even if its path isn't detected. A media exception explains a gap; it does not mark an unperformed required check done. People still judge whether the evidence demonstrates the change.
+
+**Admin setup after merging:** require `PR evidence and applicable CI` (GitHub Actions) in the `main` branch ruleset or protection settings, alongside existing required checks; keep the branch up to date before merge. Do not replace existing protections. Without the required-check setting, CI reports failure but cannot prevent a merge.
 
 ### Tell the task's owner
 
