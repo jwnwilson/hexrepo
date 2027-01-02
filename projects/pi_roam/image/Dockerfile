@@ -41,17 +41,27 @@ RUN npm ci --prefix /opt/pi-plugins/automations --omit=dev --omit=peer --ignore-
 # copy of Excalidraw and needs no packages.
 ADD https://github.com/Yassimba/loom.git#6802e1e2706bfad42f57b4b0499db8bf2f2667dc:extensions/whiteboard \
   /opt/pi-plugins/whiteboard
-# Token and cost charts, by Rui Carmo. The same care as with Automations. Only this one
-# of the repository's plugins, in the same folders, because it imports ../../shared.
-# Raise both commits together. It needs no packages.
-ADD https://github.com/rcarmo/pi-roam-plugins.git#a8d60838c370b6856b81913a400110df986b7bbc:plugins/usage \
+# Usage, Goals, Images and Plan, by Rui Carmo. The same care as with Automations. Images
+# and Plan need the packages in package.json, which also lists the plugins. They come first,
+# because npm would also want the packages for the plugins' own tests. The folder is made
+# before that, or it would get the files' mode and nobody could open it.
+RUN mkdir -p /opt/pi-plugins/rcarmo
+COPY --chmod=644 pi_roam/image/rcarmo/package.json pi_roam/image/rcarmo/package-lock.json \
+  /opt/pi-plugins/rcarmo/
+RUN npm ci --prefix /opt/pi-plugins/rcarmo --ignore-scripts --no-audit --no-fund \
+  && npm cache clean --force
+# Only these of the repository's plugins, in the same folders, because they import
+# ../../shared. Raise all the commits together.
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/usage \
   /opt/pi-plugins/rcarmo/plugins/usage
-ADD https://github.com/rcarmo/pi-roam-plugins.git#a8d60838c370b6856b81913a400110df986b7bbc:shared \
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/goals \
+  /opt/pi-plugins/rcarmo/plugins/goals
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/images \
+  /opt/pi-plugins/rcarmo/plugins/images
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/plan \
+  /opt/pi-plugins/rcarmo/plugins/plan
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:shared \
   /opt/pi-plugins/rcarmo/shared
-# Last, or the folder would get the file's mode and nobody could open it
-COPY --chmod=644 <<EOF /opt/pi-plugins/rcarmo/package.json
-{"name": "pi-roam-plugins", "type": "module", "chord": {"plugins": ["plugins/usage"]}}
-EOF
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.

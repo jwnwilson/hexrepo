@@ -5,6 +5,8 @@
 !pi_roam/image/models.json
 !pi_roam/image/notion-tasks
 !pi_roam/image/pi.json
+!pi_roam/image/rcarmo/package.json
+!pi_roam/image/rcarmo/package-lock.json
 !pi_roam/pyproject.toml
 !pi_roam/uv.lock
 !pi_roam/image/sandbox/start
