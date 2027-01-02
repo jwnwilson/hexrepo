@@ -174,7 +174,8 @@ def images(project: Path) -> dict[str, str]:
         ({"IMAGE_DIGEST": OTHER_DIGEST}, OTHER_DIGEST, DIGEST),
         ({"SANDBOX_IMAGE_DIGEST": OTHER_DIGEST}, DIGEST, OTHER_DIGEST),
         # The first install of the sandboxes
-        ({"IMAGE_DIGEST": OTHER_DIGEST, "SANDBOX_IMAGE": ""},) + (OTHER_DIGEST,) * 2,
+        ({"IMAGE_DIGEST": OTHER_DIGEST, "RUNNING_SANDBOX_IMAGE": ""},)
+        + (OTHER_DIGEST,) * 2,
     ],
 )
 def test_a_new_image_only_restarts_the_part_it_is_for(

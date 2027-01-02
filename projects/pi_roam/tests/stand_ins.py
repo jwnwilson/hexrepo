@@ -110,7 +110,7 @@ case "$*" in
   "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
   "get configmap sandbox-settings "*) echo "${SETTINGS-}" ;;
   "get statefulset sandbox "*"-o name") echo "${SANDBOX_EXISTS-statefulset.apps/sandbox}" ;;
-  "get statefulset sandbox "*image*) echo "${SANDBOX_IMAGE-$RUNNING_IMAGE}" ;;
+  "get statefulset sandbox "*image*) echo "${RUNNING_SANDBOX_IMAGE-$RUNNING_IMAGE}" ;;
   "get statefulset sandbox "*) echo "${SANDBOX_SET-2 2 sandbox-new}" ;;
   "get pod sandbox-"*)
     version=sandbox-new
