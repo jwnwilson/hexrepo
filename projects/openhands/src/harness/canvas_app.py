@@ -1,6 +1,7 @@
 """Adds our Apps to OpenHands and turns them on. Safe to run again.
 
-OpenHands copies an App when it is installed, so every deploy does this.
+OpenHands copies an App when it is installed, so every deploy does this. It reads the
+new one before it deletes the old, so one that it refuses leaves the old one in place.
 """
 
 import logging
@@ -26,7 +27,8 @@ logger = logging.getLogger(__name__)
 
 
 def install(client: httpx.Client, name: str) -> None:
-    body = {"source": f"{APPS_DIR}/{name}", "force": True}
+    folder = os.environ.get("APPS_DIR") or APPS_DIR
+    body = {"source": f"{folder}/{name}", "force": True}
     client.post(f"{EXTENSIONS}/install", json=body).raise_for_status()
 
 

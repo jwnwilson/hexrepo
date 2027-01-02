@@ -167,27 +167,6 @@ spec:
               mountPath: /usr/local/bin/git-credential-harness
               subPath: git-credential-harness
             - {name: git-tools, mountPath: /etc/gitconfig, subPath: gitconfig}
-            # One by one, because a whole config map holds links, not files
-            - name: chat-extras
-              mountPath: /opt/harness/apps/chat-extras/canvas-extension.json
-              subPath: canvas-extension.json
-              readOnly: true
-            - name: chat-extras
-              mountPath: /opt/harness/apps/chat-extras/extension.js
-              subPath: extension.js
-              readOnly: true
-            - name: task-board
-              mountPath: /opt/harness/apps/task-board/canvas-extension.json
-              subPath: canvas-extension.json
-              readOnly: true
-            - name: task-board
-              mountPath: /opt/harness/apps/task-board/extension.js
-              subPath: extension.js
-              readOnly: true
-            - name: task-board
-              mountPath: /opt/harness/apps/task-board/icon.svg
-              subPath: icon.svg
-              readOnly: true
             - {name: openhands-start, mountPath: /opt/harness/openhands, readOnly: true}
             - name: agent-instructions
               mountPath: /home/openhands/.claude/CLAUDE.md
@@ -274,10 +253,6 @@ spec:
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
         - name: harness-src
           configMap: {name: harness-src}
-        - name: chat-extras
-          configMap: {name: chat-extras}
-        - name: task-board
-          configMap: {name: task-board}
         - name: openhands-start
           configMap: {name: openhands-start}
         - name: agent-instructions

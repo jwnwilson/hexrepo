@@ -351,24 +351,11 @@ def test_everything_is_in_one_namespace(manifests: list[Manifest]) -> None:
     assert namespaces == {"openhands"}
 
 
-def test_app_files_are_mounted_one_by_one(canvas: Manifest) -> None:
-    """A whole config map holds links, which the App installer could refuse."""
-    mounted = {
-        m["mountPath"]: m
-        for m in container(canvas, "canvas")["volumeMounts"]
-        if m["name"] in {"chat-extras", "task-board", "agent-instructions"}
-    }
-    apps = "/opt/harness/apps"
+def test_the_pages_are_not_mounted(manifests: list[Manifest]) -> None:
+    """A change to one would restart OpenHands. The deploy sends them instead."""
+    names = {m["metadata"]["name"] for m in manifests if m["kind"] == "ConfigMap"}
 
-    assert set(mounted) == {
-        f"{apps}/chat-extras/canvas-extension.json",
-        f"{apps}/chat-extras/extension.js",
-        f"{apps}/task-board/canvas-extension.json",
-        f"{apps}/task-board/extension.js",
-        f"{apps}/task-board/icon.svg",
-        "/home/openhands/.claude/CLAUDE.md",
-    }
-    assert all(m["readOnly"] and m["subPath"] for m in mounted.values())
+    assert not [n for n in names if n.startswith(("chat-extras", "task-board"))]
 
 
 def test_openhands_loads_our_fork_before_its_own_module(canvas: Manifest) -> None:

@@ -82,15 +82,6 @@ configMapGenerator:
   - name: helper-run
     files:
       - run.sh=harness-helper.sh
-  - name: chat-extras
-    files:
-      - ../../../apps/chat-extras/canvas-extension.json
-      - ../../../apps/chat-extras/extension.js
-  - name: task-board
-    files:
-      - ../../../apps/task-board/canvas-extension.json
-      - ../../../apps/task-board/extension.js
-      - ../../../apps/task-board/icon.svg
   - name: openhands-start
     files:
       - ../../agent/canvas_ui_tool.py

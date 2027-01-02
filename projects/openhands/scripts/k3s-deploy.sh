@@ -8,6 +8,7 @@ set -euo pipefail
 NODE=desktop-worker-01
 NAMESPACE=openhands
 ROLLOUT_TIMEOUT=10m
+APPS_IN_POD=/tmp/harness-apps
 
 only_downloads=false
 case "$*" in
@@ -53,6 +54,9 @@ fi
 
 ./scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(./scripts/kubernetes-api-address.sh)
+apply() { # label selector
+  sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -l "$1" -f -
+}
 
 save_secret() { # name, source...
   kubectl create secret generic "$1" -n "$NAMESPACE" "${@:2}" --dry-run=client -o yaml |
@@ -84,6 +88,19 @@ save_secrets() {
   fi
 }
 
+# Not mounted, because a change to a page would then restart OpenHands. That keeps a copy
+# of its own on its volume, which survives a restart
+install_apps() {
+  # The setting stops macOS from adding files of its own
+  COPYFILE_DISABLE=1 tar -C apps -cf - chat-extras/{canvas-extension.json,extension.js} \
+    task-board/{canvas-extension.json,extension.js,icon.svg} |
+    kubectl exec -i -n "$NAMESPACE" canvas-0 -c canvas -- \
+      sh -c "rm -rf $APPS_IN_POD && mkdir $APPS_IN_POD && tar -xf - -C $APPS_IN_POD" &&
+    kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
+      env PYTHONPATH=/opt/harness/src "APPS_DIR=$APPS_IN_POD" \
+      python3 -m harness.canvas_app chat-extras task-board
+}
+
 pod_id() { kubectl get pod canvas-0 -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.uid}'; }
 
 kubectl apply -f infra/k3s/app/namespace.yaml
@@ -93,24 +110,38 @@ old_pod=$(pod_id)
 saved=""
 if ! "$keeps_secrets"; then save_secrets; fi
 SECONDS=0
-sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
+apply "app!=harness-helper"
 
 # Pods only read these secrets when they start
 if [[ "$saved" == *configured* ]]; then
   echo "A secret changed, so OpenHands is restarting."
-  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login deployment/sandbox-login
+  # Not there before its first deploy
+  helper=$(kubectl get deployment harness-helper -n "$NAMESPACE" --ignore-not-found -o name)
+  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login deployment/sandbox-login \
+    ${helper:+deployment/harness-helper}
 fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
 [[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "OpenHands restarted, and was away for up to $SECONDS seconds."
-kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
-  env PYTHONPATH=/opt/harness/src python3 -m harness.canvas_app chat-extras task-board ||
+# Only now, because an older version has the helper in OpenHands' pod, and two of them
+# could start the same task
+apply "app=harness-helper"
+
+failed=false
+if ! install_apps; then
   echo "The chat extras or the task board page were not installed. Run the deploy again to retry." >&2
+  failed=true
+fi
 kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
   env PYTHONPATH=/opt/harness/src python3 -m harness.weekly_review --day thursday ||
   echo "The weekly skills review was not scheduled. Run the deploy again to retry." >&2
 # OpenHands works without it, and has already downloaded its image
 kubectl rollout status -n "$NAMESPACE" deployment/board --timeout=2m ||
   echo "The task board did not start. Run 'make k3s-status'." >&2
+if ! kubectl rollout status -n "$NAMESPACE" deployment/harness-helper --timeout="$ROLLOUT_TIMEOUT"; then
+  echo "The harness helper did not start. Run 'make k3s-status'." >&2
+  failed=true
+fi
+if "$failed"; then exit 1; fi
 echo "Deployed. Run 'make k3s-verify', then open https://$ui_host"

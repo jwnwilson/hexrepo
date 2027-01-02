@@ -54,6 +54,18 @@ def test_installs_then_turns_on() -> None:
     ]
 
 
+def test_installs_from_the_folder_that_a_deploy_filled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On the cluster, a deploy sends the Apps into the running pod."""
+    monkeypatch.setenv("APPS_DIR", "/tmp/sent")
+
+    status, seen = run(lambda _: httpx.Response(200, json={}), "task-board")
+
+    assert status == 0
+    assert seen[0][2]["source"] == "/tmp/sent/task-board"
+
+
 def test_waits_for_openhands_to_start(pauses: list[float]) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
