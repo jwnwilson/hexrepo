@@ -183,8 +183,9 @@ def test_waits_for_everything_that_it_deploys(cluster: Path) -> None:
     assert code == 0, output
     waited = re.findall(r"rollout status -n pi-roam (\S+)", recorded(cluster, "calls"))
     previews = [f"deployment/preview-{number}" for number in range(1, 6)]
-    others = {"deployment/login", "deployment/hooks", "statefulset/roam"}
-    assert {"deployment/sandbox-manager", *previews, *others} == set(waited)
+    names = ("login", "hooks", "whisper", "sandbox-manager")
+    others = [f"deployment/{name}" for name in names]
+    assert {"statefulset/roam", *previews, *others} == set(waited)
 
 
 @pytest.mark.parametrize(("number", "warns"), [(2, False), (3, True)])

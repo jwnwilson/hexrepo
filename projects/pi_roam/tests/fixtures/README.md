@@ -1,0 +1,1 @@
+`lamp.wav` says "Turn on the living room lamp". It is [a test recording of wyoming-faster-whisper](https://github.com/OHF-Voice/wyoming-faster-whisper/blob/v3.13.0/tests/turn_on_the_living_room_lamp.wav), under [its MIT licence](https://github.com/OHF-Voice/wyoming-faster-whisper/blob/v3.13.0/LICENSE.md).

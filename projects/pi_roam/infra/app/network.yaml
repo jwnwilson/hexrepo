@@ -57,6 +57,12 @@ spec:
             matchLabels: {app: board}
       ports:
         - {port: 8011, protocol: TCP}
+    # Dictation
+    - to:
+        - podSelector:
+            matchLabels: {app: whisper}
+      ports:
+        - {port: 10300, protocol: TCP}
     # Friends' sessions run on the sandboxes, over SSH
     - to:
         - podSelector:
@@ -69,6 +75,22 @@ spec:
             matchLabels: {app: sandbox-manager}
       ports:
         - {port: 8012, protocol: TCP}
+---
+# It hears what people say, so it can't send anything anywhere
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whisper
+spec:
+  podSelector:
+    matchLabels: {app: whisper}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: roam}
+      ports:
+        - {port: 10300, protocol: TCP}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

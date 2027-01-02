@@ -101,6 +101,10 @@ spec:
             - roam.TARGET_DOMAIN
           env:
             - {name: DOCKER_HOST, value: "unix:///run/docker-agent/docker.sock"}
+            # Only read the first time. After that, they are in Plugin settings
+            - {name: PI_ROAM_WHISPER_URI, value: "tcp://whisper:10300"}
+            - {name: PI_ROAM_WHISPER_MODEL, value: auto}
+            - {name: PI_ROAM_WHISPER_LANGUAGE, value: en}
             - {name: PREVIEW_DOMAIN, value: TARGET_DOMAIN}
             # Whether something merges what the owner approves
             - {name: MERGES_APPROVED, value: HAS_APPROVER}

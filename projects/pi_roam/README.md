@@ -359,6 +359,21 @@ Keep the first sentence as it is: the review uses it to leave out its own sessio
 
 Choose a Claude model for it. A ChatGPT sign-in can expire, and then the review fails until you sign in again.
 
+## Dictate a message
+
+Press the microphone in a session's message box, speak, and press it again. The text appears after what you had typed, so you can correct it before you send it. Your browser asks for the microphone the first time.
+
+- **Stay in the session until the text appears.** If you open another page first, what you said is lost, without an error.
+- **The arrow beside the stop button sends the message at once,** so you can't correct it.
+- **Press stop before 10 minutes.** It stops by itself then, but can run slightly over, and then all of it is lost.
+- **English only.** It mishears some names, such as "Pi Roam".
+- **Anyone who can write in a session can use it.** Nobody pays for it.
+- **What you say stays on our cluster.** It goes through Pi Roam to our own [Whisper](https://github.com/rhasspy/wyoming-faster-whisper), in the pod `whisper`. That has no way to the internet, keeps no recordings and doesn't log what it hears.
+- **An agent on This device could send the sound elsewhere,** because it can change Pi Roam's own data. Agents have no tool for it, and those in a sandbox can't.
+- **The address of Whisper is only read from `infra/app/roam.yaml` the first time.** After that, change it in Pi Roam, in the settings of the **Whisper dictation** plugin.
+
+On our server, a short sentence takes about 2 seconds, and 9 minutes of speech about 45. It gives up after 2 minutes, so if three or more people send long recordings at once, all of them can fail, and they have to speak again. This is the plugin [pi-roam-whisper-dictation](https://github.com/andornaut/pi-roam-whisper-dictation).
+
 ## Start agents from webhooks
 
 A service such as Datadog or GitHub can call a web address when something happens, and an agent starts work on it. It uses the same **Automations** as [schedules](#run-tasks-on-a-schedule).
@@ -485,8 +500,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can restart and resize the sandboxes** too, because it runs beside Pi Roam, whose page does that through a small service. That service can do nothing else, and never deletes files. It keeps to the page's highest and lowest numbers, but it doesn't know who uses a sandbox, so an agent could switch off one in use. This is about sessions on **This device** again: a sandbox can't reach it.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard), [Usage](#see-what-the-agents-use), [Plan](#plan-work-with-an-agent), [Goals](#give-an-agent-a-goal) and [Images](#work-with-images) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile` (`VERSION`), `scripts/check-image.sh`, `infra/app/kustomization.yaml` (twice) and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json` and `image/agent-tasks/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`. Look at the Usage page too, because it draws the Usage plugin's charts itself.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard), [Usage](#see-what-the-agents-use), [Plan](#plan-work-with-an-agent), [Goals](#give-an-agent-a-goal), [Images](#work-with-images) and [dictation](#dictate-a-message) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile` (`VERSION`), `scripts/check-image.sh`, `infra/app/kustomization.yaml` (twice) and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json` and `image/agent-tasks/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`. Look at the Usage page too, because it draws the Usage plugin's charts itself.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 
@@ -509,6 +524,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | A Notion task stays at To Do | Run `make notion-check`. Tasks may be paused, the daily limit reached, or **Agent** isn't Pi Roam |
 | A Notion task is Blocked with an error straight away | The comment on the task gives the error. Usually the default model is missing or not in your plan, or the Claude key reached its limit. Choose another in **Session defaults**, for Global and for the task's project, then set the task to To Do. A reply would go on with the old model |
 | One Notion task is stuck In Progress, and `make logs` says Pi Roam could not answer `stop` | Its session can't start. Archive it in Pi Roam, and the other tasks carry on |
+| The microphone gives an error | If it is about permission, allow the microphone for this address in the browser. Otherwise run `kubectl get pods -n pi-roam -l app=whisper`. What you had typed is still there |
 | The task board says that it can't reach Notion | Run `make notion-check`. The connection may have lost its access to **Agent tasks** |
 | **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |

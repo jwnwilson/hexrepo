@@ -8,9 +8,10 @@ NAME=pi-roam-check-$$
 SANDBOX=$NAME-sandbox
 PUBLISHER=$NAME-github
 NO_CONTAINERS=$NAME-docker
+WHISPER=$NAME-whisper
 HOOKS=$NAME-hooks
 HOOKS_USER=65532
-VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket")
+VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket" "$NAME-model")
 
 OWNER=owner@example.com
 key=$(mktemp -d)
@@ -22,13 +23,15 @@ chmod -R a+rX "$key"
 cleanup() {
   local status=$? name
   if ((status != 0)); then # GitHub Actions leaves nothing else to look at
-    for name in "$SANDBOX" "$PUBLISHER"; do
+    for name in "$SANDBOX" "$PUBLISHER" "$WHISPER"; do
       docker inspect "$name" > /dev/null 2>&1 || continue
       echo "--- The log of $name:" >&2
       docker logs "$name" >&2 || true
     done
   fi
-  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" "$HOOKS" > /dev/null 2>&1 || true
+  docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" "$HOOKS" \
+    "$WHISPER" > /dev/null 2>&1 || true
+  docker network rm "$NAME-inside" > /dev/null 2>&1 || true
   docker volume rm -f "${VOLUMES[@]}" > /dev/null 2>&1 || true
   rm -rf "$key" "$made_up" "$code"
 }
@@ -124,6 +127,10 @@ check "loads the Whiteboard plugin" \
 check "serves Excalidraw itself" \
   "path=\$(grep -o '/x/yassimba[^\"]*' /opt/pi-plugins/whiteboard/vendor/address.ts) &&
     curl -fs --compressed -H 'Host: pi.example.com' http://127.0.0.1:8799\$path | grep -q 'excalidraw 0.18.1'"
+check "loads the dictation plugin" \
+  "pi-roam plugin list | grep -E 'andornaut.whisper-dictation +required'"
+check "gives agents no tool to redirect the microphone" \
+  "test ! -e /opt/pi-plugins/whisper-dictation/worker.ts"
 check "refuses a webhook without its secret" \
   "curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8799/x/superdao.automations/hook/none | grep -qx 401"
 # The same filter as on the cluster, in front of this Pi Roam
@@ -360,3 +367,53 @@ has_socket() {
     timeout 30 sh -c 'until test -S /run/open-pr/socket; do sleep 1; done'
 }
 report "starts the publisher" has_socket
+
+# Whisper as on the cluster, with the model from this image and no way out
+here=$(cd "$(dirname "$0")/.." && pwd)
+whisper_image=$(grep -A 2 'name: wyoming-whisper' "$here/infra/app/kustomization.yaml" |
+  awk '/newName:/ { name = $2 } /newTag:/ { print name ":" $2 }')
+whisper_args=()
+while IFS= read -r arg; do whisper_args+=("$arg"); done < <(
+  sed -n '/^          args:/,/^          ports:/s/^            - //p' "$here/infra/app/whisper.yaml" |
+    sed 's/^"\(.*\)"$/\1/'
+)
+docker run --rm --platform linux/amd64 --user 0 -v "$NAME-model:/model" "$IMAGE" \
+  chown 10001:10001 /model
+docker run --rm --platform linux/amd64 --user 10001:10001 -v "$NAME-model:/model" \
+  "$IMAGE" cp -r /opt/whisper-model/. /model/
+docker network create --internal "$NAME-inside" > /dev/null
+docker run -d --name "$WHISPER" --platform linux/amd64 --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user 10001:10001 --network "$NAME-inside" \
+  --tmpfs /tmp --tmpfs /data:uid=10001 -v "$NAME-model:/model:ro" \
+  "$whisper_image" "${whisper_args[@]}" > /dev/null
+
+hears() { # file in tests/fixtures or made up
+  docker run --rm --platform linux/amd64 --network "$NAME-inside" \
+    -v "$here/tests:/tests:ro" -v "$made_up:/made-up:ro" "$IMAGE" \
+    python3 /tests/transcribe.py "$WHISPER" 10300 "$1"
+}
+understands_speech() {
+  local heard
+  for _ in {1..60}; do # It only listens once it has loaded the model
+    heard=$(hears /tests/fixtures/lamp.wav 2> /dev/null) && break
+    sleep 2
+  done
+  grep -qi "living room lamp" <<< "$heard"
+}
+hears_nothing_in_silence() {
+  python3 -c '
+import sys, wave
+with wave.open(sys.argv[1], "wb") as sound:
+    sound.setparams((1, 2, 16000, 0, "NONE", ""))
+    sound.writeframes(bytes(5 * 2 * 16000))' "$made_up/silence.wav" || return 1
+  chmod a+rx "$made_up"
+  local heard
+  heard=$(hears /made-up/silence.wav) && [[ -z $(head -n 1 <<< "$heard") ]]
+}
+logs_nothing_that_was_said() {
+  local log
+  log=$(docker logs "$WHISPER" 2>&1) && [[ -n $log ]] && ! grep -qi "living room" <<< "$log"
+}
+report "understands speech without the internet" understands_speech
+report "hears nothing in silence" hears_nothing_in_silence
+report "logs nothing that was said" logs_nothing_that_was_said

@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 IMAGE = Path(__file__).resolve().parents[1] / "image"
 DOCKERFILE = (IMAGE / "Dockerfile").read_text()
 
@@ -26,13 +28,17 @@ def test_source_images_are_pinned() -> None:
 
 def test_other_peoples_code_is_pinned() -> None:
     # A plugin runs with all of Pi Roam's access, and a branch or tag can change
-    sources = re.findall(r"^ADD (\S+)", DOCKERFILE, re.MULTILINE)
+    sources = re.findall(r"^ADD ([^\\\n]+)", DOCKERFILE, re.MULTILINE)
+    code = r"https://github\.com/\S+\.git#[0-9a-f]{40}(:[\w/]+)? "
+    # The model, by its content
+    model = (
+        r"--chmod=644 --checksum=sha256:[0-9a-f]{64} "
+        r"https://huggingface\.co/\S+/resolve/[0-9a-f]{40}/\S+ /opt/whisper-model/"
+    )
 
-    assert sources
+    assert len(sources) == len(re.findall(r"^ADD ", DOCKERFILE, re.MULTILINE)) > 0
     for source in sources:
-        assert re.fullmatch(
-            r"https://github\.com/\S+\.git#[0-9a-f]{40}(:[\w/]+)?", source
-        ), source
+        assert re.fullmatch(f"{code}|{model}", source), source
 
 
 def test_one_authors_plugins_match_the_code_they_share() -> None:
@@ -44,11 +50,22 @@ def test_one_authors_plugins_match_the_code_they_share() -> None:
     assert len({commit for commit, _ in commits}) == 1
 
 
-def test_tests_the_automations_plugin_that_the_image_has() -> None:
+@pytest.mark.parametrize(
+    ("name", "folder"),
+    [
+        ("pi-roam-plugins", ":automations"),
+        ("@andornaut/pi-roam-whisper-dictation", ""),
+    ],
+)
+def test_tests_the_plugins_that_the_image_has(name: str, folder: str) -> None:
     package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
-    tested = package["devDependencies"]["pi-roam-plugins"].rsplit("/", 1)[-1]
+    tested = package["devDependencies"][name].rsplit("/", 1)[-1]
 
-    assert f"/pi-roam-plugins.git#{tested}:automations " in DOCKERFILE
+    assert f"/{name.split('/')[-1]}.git#{tested}{folder} " in DOCKERFILE
+
+
+def test_agents_get_no_tool_to_redirect_the_microphone() -> None:
+    assert "rm /opt/pi-plugins/whisper-dictation/worker.ts" in DOCKERFILE
 
 
 def test_tests_the_same_plugins_and_packages_as_in_the_image() -> None:

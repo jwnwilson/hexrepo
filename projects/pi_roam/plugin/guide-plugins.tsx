@@ -2,6 +2,7 @@
 import {
 	BuildIcon,
 	CalendarMonthIcon,
+	ChatBubbleIcon,
 	DrawIcon,
 	ImageIcon,
 	TaskAltIcon,
@@ -110,6 +111,18 @@ export const GUIDE: readonly GuidePlugin[] = [
 			"Convert artwork.webp to PNG and keep it transparent.",
 			"Turn icon.svg into a PNG of 192 by 192 pixels.",
 			"Make a GIF from spritesheet.png, which has 4 columns and 2 rows.",
+		],
+	},
+	{
+		name: "andornaut.whisper-dictation",
+		title: "Dictation",
+		icon: ChatBubbleIcon,
+		does: "Turns what you say into text in a session's message box.",
+		use: [
+			"Press the microphone in the message box, speak in English, and press it again. Correct the text before you send it.",
+			"Stay in the session until the text appears, and stop before 10 minutes. Otherwise what you said is lost.",
+			"The arrow beside the stop button sends the message at once.",
+			"Your words stay on our own server, which keeps no recordings.",
 		],
 	},
 ];

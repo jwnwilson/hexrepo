@@ -222,6 +222,7 @@ restart_sandboxes
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/hooks --timeout="$ROLLOUT_TIMEOUT"
+kubectl rollout status -n "$NAMESPACE" deployment/whisper --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-manager --timeout="$ROLLOUT_TIMEOUT"
 wait_for_sandboxes
 for number in {1..5}; do

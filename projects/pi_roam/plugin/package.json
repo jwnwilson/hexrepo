@@ -17,6 +17,7 @@
 		"rcarmo-plugins": "https://codeload.github.com/rcarmo/pi-roam-plugins/tar.gz/ffeb89ec3a5ef16573b847edb6c258ffad673031"
 	},
 	"devDependencies": {
+		"@andornaut/pi-roam-whisper-dictation": "https://codeload.github.com/andornaut/pi-roam-whisper-dictation/tar.gz/3afe2f06e1ca10863636ba2aa6c3daa4aa623283",
 		"@biomejs/biome": "2.3.5",
 		"@codemirror/commands": "6.11.2",
 		"@codemirror/lang-markdown": "6.5.3",

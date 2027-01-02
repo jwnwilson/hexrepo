@@ -31,4 +31,6 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |
 | `board-page.js` | The page itself. Copied from [OpenHands' task board](../../openhands/apps/task-board), so change it there. `npm run page` copies it again |
 
+`test/dictation.test.ts` tests the [dictation plugin](../README.md#dictate-a-message), which is somebody else's, as the image has it.
+
 To test it: `npm ci --ignore-scripts`, `npm test`, `npm run check`. It needs Node 26.15.1 or newer, `uv` and Chrome. Set `CHROMIUM_BIN` if Chrome isn't found.

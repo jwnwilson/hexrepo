@@ -82,7 +82,8 @@ def test_the_sandboxes_have_an_image_setting_of_their_own(
         if "/pi-roam:" in item["image"]
     }
 
-    assert digests.pop("roam") == "IMAGE_DIGEST"
+    # "model" copies what Whisper knows, for Pi Roam's dictation
+    assert digests.pop("roam") == digests.pop("model") == "IMAGE_DIGEST"
     assert set(digests.values()) == {"SANDBOX_IMAGE_DIGEST"}
 
 
@@ -231,5 +232,5 @@ def test_a_new_image_only_restarts_the_part_it_is_for(
 
     assert code == 0, output
     found = images(cluster)
-    assert found["roam"] == roam
+    assert found["roam"] == found["model"] == roam
     assert found["sandbox"] == found["manager"] == sandbox

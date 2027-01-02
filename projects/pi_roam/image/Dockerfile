@@ -15,9 +15,16 @@ COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c080034
 COPY --chmod=755 openhands/infra/host/gh openhands/infra/host/git-credential-harness /usr/local/bin/
 COPY --chmod=644 openhands/infra/host/gitconfig /etc/gitconfig
 # Where Pi Roam finds the Claude key. The key itself is only on the cluster.
-# The folder comes first, or it would get the file's mode and nobody could open it.
-RUN mkdir -p /etc/pi
+# The folders come first, or they would get the files' mode and nobody could open them.
+RUN mkdir -p /etc/pi /opt/whisper-model
 COPY --chmod=644 pi_roam/image/models.json /etc/pi/models.json
+
+# What Whisper knows about speech. Its pod copies it from here, because it can't
+# reach the internet. Pi Roam doesn't use it.
+ADD --chmod=644 --checksum=sha256:666a9605530ac1f61fa8177f3702b4dacec9966749e42610839fcc32661d5fae https://huggingface.co/Systran/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f/config.json /opt/whisper-model/
+ADD --chmod=644 --checksum=sha256:62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a https://huggingface.co/Systran/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f/model.bin /opt/whisper-model/
+ADD --chmod=644 --checksum=sha256:929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df https://huggingface.co/Systran/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f/tokenizer.json /opt/whisper-model/
+ADD --chmod=644 --checksum=sha256:ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf https://huggingface.co/Systran/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f/vocabulary.txt /opt/whisper-model/
 
 # What the Notion tasks' rules need. The rules themselves and our plugin aren't in the
 # image: they are mounted in these folders, so that they can change while Pi Roam runs.
@@ -69,6 +76,15 @@ RUN mkdir -p /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/plugins \
   && cd /opt/pi-plugins/rcarmo \
   && cp -R package.json shared /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/ \
   && cp -R plugins/usage /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/plugins/
+# The dictation button, by somebody else too. It sends what you say to our Whisper.
+# Without the tools that let an agent send it elsewhere, and with the icons that it
+# needs, which are Pi Roam's own.
+ADD https://github.com/andornaut/pi-roam-whisper-dictation.git#3afe2f06e1ca10863636ba2aa6c3daa4aa623283 \
+  /opt/pi-plugins/whisper-dictation
+RUN rm /opt/pi-plugins/whisper-dictation/worker.ts \
+  && mkdir -p /opt/pi-plugins/whisper-dictation/node_modules/@earendil-works \
+  && cp -r "$(npm root -g)/@earendil-works/pi-roam/node_modules/@earendil-works/elanor-icons-react" \
+    /opt/pi-plugins/whisper-dictation/node_modules/@earendil-works/
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.

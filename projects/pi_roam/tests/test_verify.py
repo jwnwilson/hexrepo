@@ -81,6 +81,9 @@ def test_checks_each_sandbox(checked: Path, number: int) -> None:
             {"BROKEN": "exec -n pi-roam sandbox-2 -c docker"},
             "sandbox-2 holds none of the server's secrets",
         ),
+        ({"BROKEN": "/dev/tcp/whisper/10300"}, "Pi Roam reaches Whisper"),
+        ({"BROKEN": "whisper.pi-roam:10300"}, "OpenHands cannot reach Whisper"),
+        ({"BROKEN": "deployment/whisper"}, "Whisper cannot reach the internet"),
         ({"ALLOWED": "true"}, "the sandbox manager cannot read secrets"),
         # No answer isn't "no"
         ({"ALLOWED": ""}, "the sandbox manager cannot change Pi Roam"),
@@ -99,6 +102,30 @@ def test_one_problem_fails_it(checked: Path, env: dict[str, str], failed: str) -
     assert f"ok    {failed}" not in output
 
 
+@pytest.mark.parametrize(
+    ("connected", "fails"), [("0.000000", False), ("0.004213", True)]
+)
+def test_a_busy_app_is_not_out_of_reach(
+    checked: Path, connected: str, fails: bool
+) -> None:
+    """curl gives up with 28 as well when it connected, but got no answer in time."""
+    in_openhands = (
+        'if [[ "$*" == "exec -n openhands "* ]]; then sh -c "${@: -1}"; exit; fi'
+    )
+    silent = f"""case "$*" in
+  *api.github.com*) exit 0 ;;
+  *//*.pi-roam:*) echo {connected}; exit 28 ;;
+esac"""
+    stand_in(checked, "kubectl", f"{in_openhands}\n{KUBECTL}")
+    stand_in(checked, "curl", f"{silent}\n{CURL}")
+
+    code, output = run(checked, "verify.sh")
+
+    assert code == int(fails), output
+    for app in ("Pi Roam", "Whisper"):
+        assert (f"ok    OpenHands cannot reach {app}\n" in output) is not fails
+
+
 def test_a_rented_server_has_no_router_or_openhands(checked: Path) -> None:
     target = checked.parent / "raspberry_kube/targets/home/target.env"
     text = target.read_text().replace('"openhands pi_roam"', "pi_roam")
@@ -110,3 +137,5 @@ def test_a_rented_server_has_no_router_or_openhands(checked: Path) -> None:
     assert "router" not in output
     assert "OpenHands" not in output
     assert "ok    agent cannot reach the node's SSH" in output
+    assert "ok    Pi Roam reaches Whisper" in output
+    assert "ok    Whisper cannot reach the internet" in output

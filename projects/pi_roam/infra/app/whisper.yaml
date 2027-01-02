@@ -1,0 +1,102 @@
+# Turns speech into text for the dictation button. It has no login, no secrets and no
+# way out: see network.yaml. What people say is only ever in its memory.
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper
+spec:
+  selector: {app: whisper}
+  ports:
+    - {port: 10300, targetPort: wyoming}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper
+spec:
+  replicas: 1
+  # Never two at once, which would need twice the memory
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: whisper}
+  template:
+    metadata:
+      labels: {app: whisper}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: AGENT_NODE
+      tolerations:
+        - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
+      securityContext:
+        fsGroup: 10001
+
+      initContainers:
+        - name: model
+          image: pi-roam
+          command: [cp, -r, /opt/whisper-model/., /model/]
+          securityContext: &locked
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - {name: model, mountPath: /model}
+
+      containers:
+        # `args`, not `command`, which would skip the image's own start script
+        - name: whisper
+          image: wyoming-whisper
+          args:
+            - --model=/model
+            - --local-files-only
+            - --stt-library=faster-whisper
+            - --language=en
+            - --compute-type=int8
+            - --cpu-threads=4
+            # Twice as fast as the default, and no less accurate when measured
+            - --beam-size=1
+            # Or it makes up words when nobody speaks
+            - --vad-filter
+            # It logs all that it hears, so this leaves out the message
+            - --log-format
+            - "%(asctime)s %(levelname)s %(name)s:%(lineno)d"
+          ports:
+            - {name: wyoming, containerPort: 10300}
+          # It only listens once it has loaded the model
+          startupProbe:
+            tcpSocket: {port: wyoming}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: wyoming}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: wyoming}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          securityContext: *locked
+          resources:
+            requests: {cpu: 250m, memory: 1536Mi}
+            limits: {cpu: "4", memory: 3Gi}
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            # Where the image keeps its caches
+            - {name: data, mountPath: /data}
+
+      volumes:
+        - name: model
+          emptyDir: {sizeLimit: 1Gi}
+        # Recordings, which must not reach the disk
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 200Mi}
+        - name: data
+          emptyDir: {sizeLimit: 16Mi}

@@ -60,6 +60,16 @@ export async function automations(): Promise<string> {
 	return target;
 }
 
+/** The dictation plugin as the image has it: with its icons beside it, and without its tools for agents. */
+export async function dictation(): Promise<string> {
+	const target = join(await newFolder(), "whisper-dictation");
+	const plugin = join(SOURCE, "node_modules/@andornaut/pi-roam-whisper-dictation");
+	const icons = "node_modules/@earendil-works/elanor-icons-react";
+	await cp(plugin, target, { recursive: true, filter: (path) => path !== join(plugin, "worker.ts") });
+	await cp(join(SOURCE, icons), join(target, icons), { recursive: true });
+	return target;
+}
+
 /**
  * Rui Carmo's plugins, at the commit the image has and laid out as there: they import from a folder beside them, and the
  * list of plugins is the image's own. They find their packages beside them too.
