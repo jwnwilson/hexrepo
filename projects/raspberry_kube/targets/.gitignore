@@ -1,6 +1,9 @@
 # What a target's folder holds beside its settings. Those belong outside this repo
+*.env
 .env*
+!target.env
 *.pem
+*.tfvars
 kubeconfig.yaml
+known_hosts
 terraform
-backups

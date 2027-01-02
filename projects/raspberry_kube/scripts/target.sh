@@ -5,7 +5,7 @@
 
 target_settings="DOMAIN AGENT_NODE AGENT_NODE_MEMORY_GB REPOSITORY PI_ROAM_IMAGE APPS"
 target_settings+=" PROVIDER ENTRY DNS AUTH MONITORING CERTIFICATES PROTECTED"
-target_optional="ADDRESS ADMIN_ADDRESSES BLOCKED_ADDRESSES ACME_EMAIL OTHER_APPS"
+target_optional="ADDRESS ADMIN_ADDRESSES BLOCKED_ADDRESSES ACME_EMAIL OTHER_APPS PROVIDER_ADDRESSES"
 
 target_fail() {
   echo "$1" >&2
@@ -31,7 +31,7 @@ target_pattern() { # name
     # Not the whole internet by mistake
     ADMIN_ADDRESSES) echo "$address/([89]|[12][0-9]|3[0-2])( $address/([89]|[12][0-9]|3[0-2]))*" ;;
     ACME_EMAIL) echo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+' ;;
-    BLOCKED_ADDRESSES) echo "($address( $address)*)?" ;;
+    BLOCKED_ADDRESSES | PROVIDER_ADDRESSES) echo "($address( $address)*)?" ;;
     *) return 1 ;;
   esac
 }
@@ -99,6 +99,8 @@ read_target() {
   # Or one that is missing could come from the caller's own environment
   for name in $target_settings $target_optional; do unset "$name"; done
   read_settings "$folder/target.env" || return 1
+  # What scripts/server.sh found out about a server that it made
+  if [[ -f "$folder/server.env" ]]; then read_settings "$folder/server.env" || return 1; fi
   for name in $target_settings; do
     [[ -n "${!name-}" ]] || { target_fail "$folder/target.env has no $name"; return 1; }
   done
@@ -106,7 +108,7 @@ read_target() {
   check_choices "$kube" || return 1
 
   ADDRESS=${ADDRESS-} ADMIN_ADDRESSES=${ADMIN_ADDRESSES-} ACME_EMAIL=${ACME_EMAIL-}
-  BLOCKED_ADDRESSES=${BLOCKED_ADDRESSES-} OTHER_APPS=${OTHER_APPS-}
+  BLOCKED_ADDRESSES="${BLOCKED_ADDRESSES-} ${PROVIDER_ADDRESSES-}" OTHER_APPS=${OTHER_APPS-}
   TARGET_NAME=$(basename "$folder")
   TARGET_FOLDER=$folder
   if [[ "$TARGET" == home ]]; then

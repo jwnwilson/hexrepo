@@ -9,17 +9,23 @@ A **target** is a folder with a `target.env`, which holds what differs between c
 | `make check` | Check the tools, settings and cluster. Changes nothing |
 | `make up TARGET=...` | Set up everything, or bring it up to date. Asks before each step that changes machines or DNS. Safe to run again |
 | `make verify` | Check nodes, apps, certificates, sites and agents. Every line must say `ok` |
-| `make down TARGET=...` | Delete what it made outside your machines. Refuses a target with `PROTECTED=true`, and always home |
+| `make backup` | Copy Pi Roam's sessions, settings and projects to `~/cluster-backups`. `make restore FILE=... TARGET=...` puts a copy back. Both stop Pi Roam meanwhile, and ask first |
+| `make down TARGET=...` | Delete the server, DNS records and login that it made. It can't erase your own machines. Refuses a target with `PROTECTED=true`, and always home |
 
 - **Without a `TARGET`, every command means [home](targets/home/target.env),** except `up` and `down`, which refuse.
 - **At home,** use `check` and `verify`. `up` refuses the cluster that runs now, because that was set up by hand. It is for the next [rebuild](docs/rebuild.md).
+
+**[Set up a cluster on a rented server](docs/new-target.md)** has every step, from accounts to agents that take Notion tasks.
 
 To make another, copy [targets/example](targets/example) to a folder **outside this repo**, which is public, and change every value in both files. Then pass its full path, such as `make check TARGET=~/clusters/acme`. That folder also holds:
 
 | File | What it is |
 |---|---|
 | `kubeconfig.yaml` | The cluster's login, which `make up` saves. Scripts use only this one, never your usual login, which is home's |
-| `inventory.yaml` | The machines |
+| `inventory.yaml` | The machines. `make up` writes it for a server that it rents |
+| `accounts.env` | The accounts for Terraform, such as an API key. Only Terraform gets them |
+| `terraform`, `server.env` | What Terraform made. **Without these, `make down` can't delete the server** |
+| `rancher-login.env` | What to copy into Rancher, for signing in with Auth0 |
 | `.env.roam`, `github-app.pem` | Pi Roam's settings and its GitHub App's key. `make setup TARGET=...` in [Pi Roam](../pi_roam/README.md) makes the first |
 
 With `ENTRY=direct`, the server has a public address, so it gets a [firewall](infra/nodes/firewall.nft.j2) before K3s is installed. Anybody may open ports 80 and 443. Only `ADMIN_ADDRESSES` may use SSH, the Kubernetes API and Rancher. If that list is wrong, the server opens again after a minute and nothing is installed.

@@ -19,6 +19,8 @@ K3s on machines at the owner's home, managed with Rancher. The `kubectl` context
 - Images need arm64, unless the pod has the toleration and node selector for the x86 node. Private images from ECR don't work.
 - Never put real secrets there. Delete what you made when you finish.
 
+**There can be other clusters.** Each is a target: a folder outside this repo, which scripts get as `TARGET`. Without one, they mean home, and so does plain `kubectl`, always. To look around in another, run `TARGET=<folder> projects/raspberry_kube/scripts/on-target.sh kubectl ...`, and never export its login. [Targets](../../../projects/raspberry_kube/README.md#targets-which-cluster) explains them. Keep scripts and manifests free of a cluster's or provider's name: a test checks. The rules below hold for every cluster, and `make up`, `make down`, `make restore` and `scripts/terraform.sh` are for the owner.
+
 ## Rules
 
 1. Reading is fine: `get`, `describe`, `logs`, `top`, `diff`. Except Pi Roam's logs, which can hold a link that signs in as the owner: use `make logs` in `projects/pi_roam`, never `kubectl logs`.

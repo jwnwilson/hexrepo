@@ -52,6 +52,15 @@ verify:
 down:
 	@$(NAMED); ./scripts/down.sh
 
+.PHONY: backup restore
+## Copy Pi Roam's sessions and settings to ~/cluster-backups. Stops it meanwhile. Asks first
+backup:
+	@./scripts/backup.sh save
+
+## Put a copy back, over what is there: make restore FILE=... TARGET=... Asks first
+restore:
+	@$(NAMED); ./scripts/backup.sh restore "$(FILE)"
+
 ## Scale Temporal back up: DB first, then server/UI, then workers
 temporal-up:
 	kubectl scale sts $(TEMPORAL_DB_STS) --replicas=1 -n $(TEMPORAL_NS)
@@ -176,6 +185,8 @@ tf-test:
 	$(DNS_TF) test
 	$(EDGE_TF) init -backend=false -input=false > /dev/null
 	$(EDGE_TF) test
+	@for folder in infra/tf/server/* infra/tf/dns/* infra/tf/auth/*; do echo "$$folder"; \
+		terraform -chdir=$$folder init -backend=false -input=false > /dev/null && terraform -chdir=$$folder test || exit 1; done
 
 ## Show what dns-apply would change
 dns-plan:

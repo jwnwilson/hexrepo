@@ -11,6 +11,13 @@ if [[ $PROTECTED == true || $TARGET == home ]]; then
 fi
 echo "Everything on $DOMAIN's cluster: sessions, sign-ins, and work not pushed to GitHub."
 confirm "This can't be undone." || exit 1
+# The server first, because it costs money. Terraform shows each plan and asks again
+for part in server:$PROVIDER dns:$DNS auth:$AUTH; do
+  [[ -d infra/tf/${part%:*}/${part#*:} ]] || continue
+  echo "== ${part%:*}"
+  ./scripts/terraform.sh "${part%:*}" destroy
+  [[ $part != server:* ]] || rm -f "$TARGET_FOLDER"/{server.env,inventory.yaml,kubeconfig.yaml,known_hosts}
+done
 if [[ $PROVIDER == existing ]]; then
   echo "The machines are your own, so erase them yourself: install a fresh operating system."
 fi

@@ -27,5 +27,10 @@ case "${1:-}" in
     confirm "This installs K3s on the machines above, and may restart them." || exit 1 ;;
   *) echo "Usage: nodes.sh check | apply" >&2; exit 2 ;;
 esac
+# A server that was just made has an address that this computer doesn't know, or knows as
+# another server's. Its key is kept beside its other files
+if [[ $PROVIDER != existing ]]; then
+  export ANSIBLE_SSH_COMMON_ARGS="-o UserKnownHostsFile='$TARGET_FOLDER/known_hosts' -o StrictHostKeyChecking=accept-new"
+fi
 cd infra/nodes
 "${ANSIBLE_PLAYBOOK[@]}" -i "$INVENTORY" -e "$settings" playbook.yaml ${options[@]+"${options[@]}"}

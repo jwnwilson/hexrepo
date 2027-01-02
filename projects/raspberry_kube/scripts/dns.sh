@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 source scripts/target.sh
 address=$(./scripts/entry-address.sh)
 case "$DNS" in
-  route53)
+  route53) # Home's, whose folders are older than targets
     make -s dns-apply
     make -s -C ../openhands k3s-apply
     make -s -C ../pi_roam apply ;;
@@ -26,4 +26,5 @@ case "$DNS" in
       read -rp "Press Enter to look again, or Ctrl+C to stop. " || exit 1
     done
     echo "They all point at the cluster." ;;
+  *) ./scripts/terraform.sh dns apply ;;
 esac

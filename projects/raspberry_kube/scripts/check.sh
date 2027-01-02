@@ -16,7 +16,7 @@ report() { # description, command...
 }
 has_tools() {
   local tool missing=""
-  for tool in kubectl helm docker uv jq dig python3; do
+  for tool in kubectl helm docker uv jq dig python3 terraform; do
     command -v "$tool" > /dev/null || missing+=" $tool"
   done
   [[ -z $missing ]] || { echo "Install:$missing"; return 1; }
@@ -36,7 +36,11 @@ if [[ $TARGET == home ]]; then
 else
   report "Pi Roam's settings are complete" roam_settings
 fi
-[[ $PROVIDER != existing ]] || report "the machines are listed" test -f "$INVENTORY"
+if [[ $PROVIDER == existing ]]; then
+  report "the machines are listed" test -f "$INVENTORY"
+else
+  report "the server can be ordered, or is there" ./scripts/terraform.sh server plan
+fi
 if [[ ${1:-} != before ]]; then
   if [[ $TARGET == home || -f $KUBECONFIG ]]; then
     report "the cluster answers, and has $AGENT_NODE" has_node

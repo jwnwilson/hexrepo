@@ -14,7 +14,10 @@ fi
 export KUBECONFIG=$NEW_LOGIN
 
 step() { echo; echo "== $1"; "${@:2}"; }
+# First, because it fills in settings that the check needs, and costs nothing
+if [[ $AUTH != existing ]]; then step "Login" ./scripts/login.sh; fi
 step "Settings" ./scripts/check.sh before
+if [[ $PROVIDER != existing ]]; then step "Server. Its costs start when you say yes" ./scripts/server.sh; fi
 step "Machines" ./scripts/nodes.sh apply
 if [[ $ENTRY == direct ]]; then
   # First, because Traefik answers at once, and certificates need the names
@@ -32,5 +35,5 @@ if [[ $TARGET == home ]]; then
 else
   echo "Pi Roam: https://roam.$DOMAIN"
   echo "Rancher: https://rancher.$DOMAIN, only from ADMIN_ADDRESSES"
-  echo "Next: make verify TARGET=$TARGET"
+  echo "Next: make verify TARGET=$TARGET, then sign in: docs/new-target.md"
 fi
