@@ -39,14 +39,31 @@ const BabylonScene: React.FC<BabylonSceneProps> = ({ className = "" }) => {
     let engine: Engine | WebGPUEngine;
     let scene: Scene;
 
-    const initWebGPU = async () => {
-      const webgpu = new WebGPUEngine(canvas, {
-        adaptToDeviceRatio: true,
-        antialias: true,
-      });
-      await webgpu.initAsync();
-      engine = webgpu;
-      console.log(engine);
+    // Force WebGL with ?engine=webgl or VITE_FORCE_WEBGL=true (e.g. for headless QA)
+    const forceWebGL =
+      new URLSearchParams(window.location.search).get("engine") === "webgl" ||
+      import.meta.env.VITE_FORCE_WEBGL === "true";
+
+    const createEngine = async (): Promise<Engine | WebGPUEngine> => {
+      if (!forceWebGL && (await WebGPUEngine.IsSupportedAsync)) {
+        try {
+          const webgpu = new WebGPUEngine(canvas, {
+            adaptToDeviceRatio: true,
+            antialias: true,
+          });
+          await webgpu.initAsync();
+          return webgpu;
+        } catch (error) {
+          console.warn("WebGPU initialisation failed, falling back to WebGL", error);
+        }
+      }
+      return new Engine(canvas, true, { adaptToDeviceRatio: true });
+    };
+
+    const initScene = async () => {
+      engine = await createEngine();
+      canvas.dataset.engine = engine.name;
+      console.log(`Babylon engine: ${engine.name}`);
 
       scene = new Scene(engine);
       
@@ -126,7 +143,7 @@ const BabylonScene: React.FC<BabylonSceneProps> = ({ className = "" }) => {
     };
 
     // Initialize the scene
-    initWebGPU().then(() => {
+    initScene().then(() => {
       // Store references for cleanup after initialization
       engineRef.current = engine;
       sceneRef.current = scene;
