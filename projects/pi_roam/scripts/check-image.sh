@@ -145,14 +145,18 @@ check "keeps a sandbox's commands off its own PATH" \
   "! command -v open-pr && ! bash -lc 'command -v open-pr'"
 
 # As scripts/update-code.sh does, which relies on what the list says
-update_plugin() { # number, line to add, expected answer
-  local folder=$code/agent-tasks server line
-  server=$(inside "pgrep -o -f 'pi-roam server'")
+send_plugin() { # number, line to add
+  local folder=$code/agent-tasks
   cp -R "$folder/..1" "$folder/..$1"
   echo "$2" >> "$folder/..$1/server.ts"
   chmod -R a+rX "$folder/..$1"
   # Inside the container, which sees the change as on the cluster
   ln -s "..$1" "$folder/..new" && python3 -c 'import os, sys; os.replace(*sys.argv[1:])' "$folder/..new" "$folder/..data"
+}
+update_plugin() { # number, line to add, expected answer
+  local server line
+  server=$(inside "pgrep -o -f 'pi-roam server'")
+  send_plugin "$1" "$2"
   inside "pi-roam apply" || true
   line=$(inside "pi-roam plugin list | grep -F ' hexrepo.agent-tasks '")
   echo "$line"
@@ -165,6 +169,28 @@ report "runs the new plugin" logs "version 2"
 report "says that a broken plugin failed" update_plugin 3 'this is not code' 'failed|changed'
 report "stays up with a broken plugin" inside "curl -fs http://127.0.0.1:8799/healthz"
 report "loads the old plugin again" update_plugin 4 'console.log("version 4");' "$loaded"
+
+# A deploy that restarts Pi Roam too. Kubernetes starts a stopped container again
+stops_with_a_broken_plugin() {
+  send_plugin 5 'this is not code'
+  docker restart "$NAME"
+  for _ in {1..60}; do
+    [[ $(docker inspect -f '{{.State.Running}}' "$NAME") == true ]] || return 0
+    sleep 2
+  done
+  return 1
+}
+starts_again() {
+  send_plugin 6 'console.log("version 6");'
+  docker start "$NAME"
+  for _ in {1..60}; do
+    inside "curl -fs http://127.0.0.1:8799/healthz" && return
+    sleep 2
+  done
+  return 1
+}
+report "doesn't start with a broken plugin" stops_with_a_broken_plugin
+report "starts again once the old plugin is back" starts_again
 
 # The same image as a sandbox, and as the publisher beside it
 mkdir "$made_up/public"
