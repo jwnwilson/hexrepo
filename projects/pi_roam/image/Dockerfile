@@ -38,7 +38,7 @@ COPY --chmod=644 \
   pi_roam/plugin/guide-plugins.tsx pi_roam/plugin/history.ts \
   pi_roam/plugin/inbox.ts pi_roam/plugin/manager.ts pi_roam/plugin/messages.ts \
   pi_roam/plugin/names.ts pi_roam/plugin/notice.tsx pi_roam/plugin/occupancy.ts \
-  pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
+  pi_roam/plugin/package.json pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
   pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
   pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
   pi_roam/plugin/sandbox-gate.ts pi_roam/plugin/sandbox-keeper.ts \
@@ -48,7 +48,12 @@ COPY --chmod=644 \
   pi_roam/plugin/session-runs.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
-  pi_roam/plugin/styles.ts pi_roam/plugin/usage.tsx \
+  pi_roam/plugin/styles.ts \
+  pi_roam/plugin/usage-breakdown.module.css pi_roam/plugin/usage-breakdown.ts \
+  pi_roam/plugin/usage-breakdown.tsx pi_roam/plugin/usage-charts.tsx \
+  pi_roam/plugin/usage-groups.ts pi_roam/plugin/usage-ledger.ts \
+  pi_roam/plugin/usage-report.ts pi_roam/plugin/usage-server.ts \
+  pi_roam/plugin/usage-store.ts pi_roam/plugin/usage.tsx \
   pi_roam/plugin/web.tsx pi_roam/plugin/worker.ts \
   /opt/pi-plugins/agent-tasks/
 # The board's page, which OpenHands shares too
@@ -87,6 +92,12 @@ ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258
   /opt/pi-plugins/rcarmo/plugins/plan
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:shared \
   /opt/pi-plugins/rcarmo/shared
+# Our Usage page draws that plugin's charts. Pi Roam builds them in only from our plugin's
+# own packages, so they are there too, without the rest of the package.
+RUN mkdir -p /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/plugins \
+  && cd /opt/pi-plugins/rcarmo \
+  && cp -R package.json shared /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/ \
+  && cp -R plugins/usage /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/plugins/
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.

@@ -30,11 +30,19 @@ import { type Answer, answerQuestion } from "../sessions.ts";
 const SOURCE = fileURLToPath(new URL("../", import.meta.url));
 const newFolder = () => mkdtemp(join(tmpdir(), "agent-tasks-"));
 
-/** As in the image: Pi Roam refuses a plugin that has Pi Roam itself inside its folder. */
+/**
+ * As in the image: Pi Roam refuses a plugin that has Pi Roam itself inside its folder. Of Rui Carmo's package it has only
+ * what the Usage page's charts need.
+ */
 export async function installed(): Promise<string> {
 	const target = join(await newFolder(), "agent-tasks");
-	const left = ["node_modules", "test"].map((name) => join(SOURCE, name));
+	const left = ["node_modules", "test", "package-lock.json"].map((name) => join(SOURCE, name));
 	await cp(SOURCE, target, { recursive: true, filter: (path) => !left.includes(path) });
+	const charts = join(target, "node_modules/rcarmo-plugins");
+	for (const folder of ["plugins/usage", "shared"]) {
+		await cp(join(SOURCE, "node_modules/rcarmo-plugins", folder), join(charts, folder), { recursive: true });
+	}
+	await cp(join(SOURCE, "../image/rcarmo/package.json"), join(charts, "package.json"));
 	return target;
 }
 
