@@ -40,6 +40,7 @@ import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
 import { PLUGINS_SECTION } from "./rail-plugins.tsx";
 import { SANDBOXES_READ, SandboxesPage } from "./sandbox-list.tsx";
+import { suggestions } from "./suggestions.tsx";
 import { UsageIcon, UsagePage } from "./usage.tsx";
 
 type Place = { readonly task: string | null };
@@ -99,6 +100,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(CodingRailSections, [PLUGINS_SECTION]);
 	homePart(self, { slot: "tile", part: tasksPlugin.id("tile"), component: BoardTile });
 	forks(self);
+	suggestions(self);
 	notices(self);
 	self.contribute(Translations, messages.translations);
 });

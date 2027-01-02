@@ -26,10 +26,15 @@ import { GOAL_GATE } from "./goal-gate.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { lacksMachine, NOT_KNOWN, noMachine, refusal, usesMachine } from "./sandbox-gate.ts";
+import { SUGGESTIONS } from "./suggestions-section.ts";
 
 export default defineFacet((host) => {
 	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
 		self.contribute(HarnessPlugins, [AUTOMATION_GATE]);
+		return {};
+	});
+	contribute(host, tasksPlugin.id("suggestions"), (self) => {
+		self.contribute(HarnessPlugins, [SUGGESTIONS]);
 		return {};
 	});
 	contribute(host, tasksPlugin.id("goal-gate"), (self) => {

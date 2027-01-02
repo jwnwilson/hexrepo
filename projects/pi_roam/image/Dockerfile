@@ -47,6 +47,8 @@ COPY --chmod=644 \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/session-runs.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
+  pi_roam/plugin/suggestions.module.css pi_roam/plugin/suggestions.tsx \
+  pi_roam/plugin/suggestions-section.ts pi_roam/plugin/suggestions-text.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
   pi_roam/plugin/styles.ts \
   pi_roam/plugin/usage-breakdown.module.css pi_roam/plugin/usage-breakdown.ts \
