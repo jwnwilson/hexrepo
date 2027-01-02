@@ -1,0 +1,18 @@
+# Written by projects/raspberry_kube/infra/nodes. Changes here are lost.
+table inet agents_firewall {}
+delete table inet agents_firewall
+table inet agents_firewall {
+  # Before Kubernetes sends a packet on to a pod, which would pass the usual place
+  chain incoming {
+    type filter hook prerouting priority mangle; policy drop;
+    ct state established,related accept
+    iifname { "lo", "cni0" } accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    # The address of the server itself
+    udp sport 67 udp dport 68 accept
+    udp sport 547 udp dport 546 accept
+    tcp dport { 80, 443 } accept
+    # SSH and the Kubernetes API, which also asks for a login
+    ip saddr { {{ firewall_addresses | join(', ') }} } tcp dport { 22, 6443 } accept
+  }
+}

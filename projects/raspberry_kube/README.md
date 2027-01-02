@@ -2,16 +2,29 @@
 
 ## Targets: which cluster
 
-A **target** is a folder with a `target.env`, which holds what differs between clusters: the domain, the machine for the agents, the repository they work on and the apps. Scripts read it through [target.sh](scripts/target.sh), and run without a `TARGET` they use [home](targets/home/target.env).
+A **target** is a folder with a `target.env`, which holds what differs between clusters: the domain, the machine for the agents, how visitors get in, and the apps. Every cluster uses the same scripts and manifests, which read it through [target.sh](scripts/target.sh).
 
-To make another, copy [targets/example](targets/example/target.env) to a folder **outside this repo**, which is public, and change every value. Then pass its full path, such as `make deploy TARGET=~/clusters/acme` in [Pi Roam](../pi_roam/README.md). That folder also holds:
+| Command | What it does |
+|---|---|
+| `make check` | Check the tools, settings and cluster. Changes nothing |
+| `make up TARGET=...` | Set up everything, or bring it up to date. Asks before each step that changes machines or DNS. Safe to run again |
+| `make verify` | Check nodes, apps, certificates, sites and agents. Every line must say `ok` |
+| `make down TARGET=...` | Delete what it made outside your machines. Refuses a target with `PROTECTED=true`, and always home |
+
+- **Without a `TARGET`, every command means [home](targets/home/target.env),** except `up` and `down`, which refuse.
+- **At home,** use `check` and `verify`. `up` refuses the cluster that runs now, because that was set up by hand. It is for the next [rebuild](docs/rebuild.md).
+
+To make another, copy [targets/example](targets/example) to a folder **outside this repo**, which is public, and change every value in both files. Then pass its full path, such as `make check TARGET=~/clusters/acme`. That folder also holds:
 
 | File | What it is |
 |---|---|
-| `kubeconfig.yaml` | The cluster's login. Scripts use only this one, never your usual login, which is home's |
-| `.env.roam`, `github-app.pem` | Pi Roam's settings and its GitHub App's key |
+| `kubeconfig.yaml` | The cluster's login, which `make up` saves. Scripts use only this one, never your usual login, which is home's |
+| `inventory.yaml` | The machines |
+| `.env.roam`, `github-app.pem` | Pi Roam's settings and its GitHub App's key. `make setup TARGET=...` in [Pi Roam](../pi_roam/README.md) makes the first |
 
-Only Pi Roam reads the target so far. The other commands here are for home.
+With `ENTRY=direct`, the server has a public address, so it gets a [firewall](infra/nodes/firewall.nft.j2) before K3s is installed. Anybody may open ports 80 and 443. Only `ADMIN_ADDRESSES` may use SSH, the Kubernetes API and Rancher. If that list is wrong, the server opens again after a minute and nothing is installed.
+
+To look around in another cluster, use its login and never export it: `TARGET=~/clusters/acme scripts/on-target.sh kubectl get pods -A`.
 
 ## Set up the nodes
 
@@ -56,7 +69,7 @@ Only Pi Roam reads the target so far. The other commands here are for home.
 | Install the platform on an empty cluster in Docker | `make platform-test` |
 
 - `platform-apply` and `apps-apply` use the new cluster's own login, never your usual one, and refuse a cluster they didn't set up.
-- `cluster-verify` checks the cluster that `kubectl` uses. The rebuilt one's login is `~/.kube/new-cluster.yaml`.
+- `cluster-verify` checks the cluster that `kubectl` uses. The rebuilt one's login is `~/.kube/new-cluster.yaml`. It is the same as `make verify`.
 
 ## Ingress - frp
 

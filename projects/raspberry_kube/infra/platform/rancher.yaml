@@ -1,4 +1,4 @@
-hostname: rancher.jwnwilson.co.uk
+hostname: rancher.TARGET_DOMAIN
 replicas: 1
 ingress:
   ingressClassName: nginx
@@ -11,3 +11,4 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
+    nginx.ingress.kubernetes.io/whitelist-source-range: ADMIN_ADDRESSES

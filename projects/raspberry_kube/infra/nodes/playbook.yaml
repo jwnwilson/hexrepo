@@ -41,6 +41,38 @@
       when: boot.stat.exists
       notify: Restart the node
 
+    # Without it, the agents' pods never start. Known before anything is installed
+    - name: Check that the system is new enough for the agents
+      ansible.builtin.shell: '[ "$(printf "6.3\n%s\n" "$(uname -r)" | sort -V | head -1)" = 6.3 ]'
+      changed_when: false
+      check_mode: false
+      when: inventory_hostname == agent_node | default('')
+
+    # Ubuntu refuses it by default. Debian and Raspberry Pi OS don't have this setting
+    - name: Look whether AppArmor keeps Docker from running without root
+      ansible.builtin.stat:
+        path: /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+      register: apparmor
+
+    - name: Let the agents' Docker run without root
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-agents-docker.conf
+        mode: "0644"
+        content: |
+          kernel.apparmor_restrict_unprivileged_userns = 0
+      when: apparmor.stat.exists and inventory_hostname == agent_node | default('')
+      register: docker_setting
+
+    - name: Use that now
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/99-agents-docker.conf
+      changed_when: true
+      when: docker_setting is changed and not ansible_check_mode
+
+    # Before K3s, so that it is never open to the internet
+    - name: Refuse what the internet may not reach
+      ansible.builtin.include_tasks: firewall.yaml
+      when: firewall_addresses is defined
+
     - name: Never sleep
       ansible.builtin.systemd_service:
         name: "{{ item }}"

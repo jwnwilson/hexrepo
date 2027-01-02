@@ -2,7 +2,7 @@ global:
   cattle:
     clusterId: local
     clusterName: local
-    url: https://rancher.jwnwilson.co.uk
+    url: https://rancher.TARGET_DOMAIN
 
 k3sServer:
   enabled: true

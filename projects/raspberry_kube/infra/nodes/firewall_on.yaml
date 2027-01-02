@@ -1,0 +1,27 @@
+# A wrong address in the list would lock everybody out, so this switches it off again
+# unless a new connection works
+- name: Undo it in a minute, unless this goes well
+  ansible.builtin.shell: |
+    systemctl daemon-reload
+    systemctl stop agents-firewall-undo.timer 2> /dev/null
+    systemd-run --collect --unit agents-firewall-undo --on-active=60 systemctl stop agents-firewall
+  changed_when: true
+
+- name: Use the rules
+  ansible.builtin.systemd_service:
+    name: agents-firewall
+    state: restarted
+
+- name: Forget the connection that was already open
+  ansible.builtin.meta: reset_connection
+
+- name: Connect again. If this fails, ADMIN_ADDRESSES lacks the address you are using now
+  ansible.builtin.wait_for_connection:
+    timeout: 30
+
+- name: Keep it
+  ansible.builtin.shell: |
+    systemctl stop agents-firewall-undo.timer &&
+    systemctl is-active agents-firewall &&
+    systemctl enable agents-firewall
+  changed_when: true

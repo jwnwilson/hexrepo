@@ -1,0 +1,44 @@
+# For a server with a public address. It has a table of its own, so that reloading it
+# never removes K3s' rules. Debian's own nftables service would, so that isn't used.
+- name: Install nftables
+  ansible.builtin.shell: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables
+  args:
+    creates: /usr/sbin/nft
+
+- name: Write the rules
+  ansible.builtin.template:
+    src: firewall.nft.j2
+    dest: /etc/agents-firewall.nft
+    mode: "0600"
+  register: rules
+
+- name: Write its service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/agents-firewall.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Refuses what the internet may not reach
+      DefaultDependencies=no
+      After=local-fs.target systemd-modules-load.service
+      Before=network-pre.target
+      Wants=network-pre.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/agents-firewall.nft
+      ExecStop=/usr/sbin/nft delete table inet agents_firewall
+      [Install]
+      WantedBy=multi-user.target
+  register: service
+
+- name: Look whether it is on
+  ansible.builtin.command: systemctl is-active agents-firewall
+  register: firewall
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Switch it on
+  ansible.builtin.include_tasks: firewall_on.yaml
+  when: (rules is changed or service is changed or firewall.stdout != 'active') and not ansible_check_mode

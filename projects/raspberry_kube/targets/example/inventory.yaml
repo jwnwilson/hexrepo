@@ -1,0 +1,12 @@
+# The name must be AGENT_NODE's. On one machine, the control plane has no taint, or
+# nothing else could run there.
+cluster:
+  vars:
+    ansible_user: debian
+  children:
+    control_plane:
+      hosts:
+        factory-01:
+          ansible_host: 192.0.2.10 # An example address
+    workers:
+      hosts: {}
