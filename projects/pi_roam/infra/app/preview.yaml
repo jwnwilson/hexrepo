@@ -64,6 +64,8 @@ spec:
           livenessProbe:
             httpGet: {path: /__preview-login/ping, port: 4180}
             periodSeconds: 30
+          # As in login.yaml. Both, because each needs the other
+          lifecycle: &finish {preStop: {sleep: {seconds: 5}}}
           securityContext: &locked
             runAsUser: 65532
             runAsGroup: 65532
@@ -91,6 +93,7 @@ spec:
           # Says nothing about the sandbox, whose own page says when it is down
           readinessProbe:
             exec: {command: [nc, -z, 127.0.0.1, "8080"]}
+          lifecycle: *finish
           securityContext: *locked
           resources:
             requests: {cpu: 10m, memory: 16Mi}
