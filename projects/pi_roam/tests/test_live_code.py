@@ -135,6 +135,18 @@ def test_a_plugin_that_fails_to_load_brings_back_the_old_one(
     assert not (cluster / f"bin/pod{IN_POD['agent-tasks']}/extra.ts").exists()
 
 
+def test_a_plugin_that_stops_pi_roam_from_starting_goes_too(cluster: Path) -> None:
+    """A deploy that also restarts Pi Roam, which doesn't start without its plugin."""
+    assert run(cluster, "deploy.sh")[0] == 0
+    change_plugin(cluster, "// BROKEN\n")
+
+    code, output = run(cluster, "deploy.sh", NEEDS_THE_PLUGIN="yes")
+
+    assert code == 1
+    assert "Pi Roam runs again, with the old plugin" in output
+    assert "BROKEN" not in recorded(cluster, "maps.json")
+
+
 def test_the_first_deploy_has_no_old_version_to_bring_back(cluster: Path) -> None:
     change_plugin(cluster, "// BROKEN\n")
 

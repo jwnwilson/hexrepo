@@ -4,6 +4,7 @@
 #   update-code.sh send <folder>  Puts them on the cluster, and the old ones in the folder
 #   update-code.sh load <folder>  Waits until the pod has them, then loads the plugin. If
 #                                 that fails, it brings back the old ones
+#   update-code.sh undo <folder>  Only puts the old ones back, when Pi Roam doesn't start
 set -euo pipefail
 
 NAMESPACE=pi-roam
@@ -67,17 +68,22 @@ load_plugin() {
   return 1
 }
 
-load() {
-  if wait_for_files && load_plugin; then
-    echo "Pi Roam runs the new plugin and task rules."
-    return
-  fi
+undo() {
   if [[ $(jq '.items | length' "$old") == 0 ]]; then
     echo "There is no earlier version to bring back." >&2
     exit 1
   fi
   echo "Bringing back the old version." >&2
-  if put "$old" && wait_for_files && load_plugin; then
+  put "$old"
+}
+
+load() {
+  if wait_for_files && load_plugin; then
+    echo "Pi Roam runs the new plugin and task rules."
+    return
+  fi
+  undo
+  if wait_for_files && load_plugin; then
     echo "The old version is back, and nothing restarted for it. Fix the new one, then deploy again." >&2
   else
     echo "The old version didn't load either. Look at 'make logs'." >&2
@@ -86,6 +92,6 @@ load() {
 }
 
 case "$step" in
-  send | load) "$step" ;;
-  *) echo "Usage: update-code.sh send | load <folder>" >&2; exit 2 ;;
+  send | load | undo) "$step" ;;
+  *) echo "Usage: update-code.sh send | load | undo <folder>" >&2; exit 2 ;;
 esac

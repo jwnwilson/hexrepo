@@ -54,7 +54,8 @@ GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/
 | Pi Roam's version, other people's plugins, its settings or its pod | Pi Roam restarts, and is away for a minute or two |
 
 - **Before a restart, it waits** up to an hour until no agent is working. An open session counts as working until 5 minutes after you close its page.
-- **If our plugin doesn't load,** the deploy brings back the old version and fails. Pi Roam stays up.
+- **If our plugin doesn't load,** the deploy brings back the old version and fails. Pi Roam stays up, unless the same change also restarts it: then it's away for 10 minutes or more first.
+- **After a deploy that failed,** the next one sends everything again, with new images and a restart. To undo a change, revert its pull request. You can also run the workflow by hand, which does the same.
 - **Images look after themselves.** The workflow only builds one when something in it changed, so there is no digest to copy.
 
 `make deploy` is for changed settings. It keeps the images that are running, but sends the plugin and rules from your checkout. Run it from an updated `main`, or it brings back older ones.

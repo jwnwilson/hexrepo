@@ -115,9 +115,13 @@ def test_a_change_in_the_image_reaches_the_part_that_uses_it() -> None:
         assert missed == []
 
 
-def parts(repo: Path, output: Path) -> set[str]:
+def parts(repo: Path, output: Path, event: str = "push") -> set[str]:
     output.write_text("")
-    env = {"GITHUB_SHA": git(repo, "rev-parse", "HEAD"), "GITHUB_OUTPUT": str(output)}
+    env = {
+        "GITHUB_SHA": git(repo, "rev-parse", "HEAD"),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_EVENT_NAME": event,
+    }
     assert run_step(repo, "test", "changed()", app="pi_roam", **env) == 0
     return {line.removesuffix("=true") for line in output.read_text().split()}
 
@@ -126,6 +130,7 @@ def parts(repo: Path, output: Path) -> set[str]:
     ("changed", "expected"),
     [
         ("pi_roam/plugin/worker.ts", set()),
+        ("pi_roam/infra/app/code/kustomization.yaml", set()),
         ("openhands/src/harness_helper/domain/rules.py", set()),
         ("pi_roam/infra/app/roam.yaml", {"restarts"}),
         ("pi_roam/image/models.json", {"roam", "restarts"}),
@@ -142,6 +147,19 @@ def test_only_the_parts_that_changed_restart(
     commit(repo, f"projects/{changed}")
 
     assert parts(repo, tmp_path / "output") == expected
+    # By hand, for a new install or to repair one
+    everything = {"roam", "sandboxes", "restarts"}
+    assert parts(repo, tmp_path / "output", "workflow_dispatch") == everything
+
+
+def test_a_deploy_that_fails_is_not_the_one_to_compare_with() -> None:
+    """Its image may run already, and a revert must replace it."""
+    steps = load("pi_roam")["jobs"]["deploy"]["steps"]
+    commands = [step.get("run", "") for step in steps]
+    deploy = commands.index("./scripts/deploy.sh --keep-secrets")
+
+    assert '-X DELETE "$TAG"' in commands[deploy - 1]
+    assert steps[deploy - 1]["env"]["TAG"].endswith("/git/refs/tags/deployed-pi-roam")
 
 
 def test_a_failed_image_stops_the_deploy_but_a_missing_one_does_not() -> None:

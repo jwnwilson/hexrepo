@@ -107,6 +107,8 @@ case "$*" in
     state=required
     if grep -q "// BROKEN" "$here/pod/opt/pi-plugins/agent-tasks/worker.ts"; then state="failed: server"; fi
     echo "installed  hexrepo.agent-tasks      $state      0.1.0" ;;
+  "rollout status "*statefulset/roam*)
+    [[ -z "${NEEDS_THE_PLUGIN:-}" ]] || ! grep -q "// BROKEN" "$here/maps.json" ;;
   "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
   "get configmap sandbox-settings "*) echo "${SETTINGS-}" ;;
   "get statefulset sandbox "*"-o name") echo "${SANDBOX_EXISTS-statefulset.apps/sandbox}" ;;
