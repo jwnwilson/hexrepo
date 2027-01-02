@@ -147,15 +147,23 @@ def test_a_plugin_that_stops_pi_roam_from_starting_goes_too(cluster: Path) -> No
     assert "BROKEN" not in recorded(cluster, "maps.json")
 
 
-def test_refused_manifests_take_the_new_code_back_too(cluster: Path) -> None:
+@pytest.mark.parametrize(
+    ("problem", "says_it_runs"), [({}, True), ({"APPLY_FAILS": "yes"}, False)]
+)
+def test_refused_manifests_take_the_new_code_back_too(
+    cluster: Path, problem: dict[str, str], says_it_runs: bool
+) -> None:
     """Or it would stay without a check, and count as the old version next time."""
     assert run(cluster, "deploy.sh")[0] == 0
     change_plugin(cluster, NEW)
 
-    code, output = run(cluster, "deploy.sh", REJECT="kind: StatefulSet")
+    code, output = run(cluster, "deploy.sh", REJECT="kind: StatefulSet", **problem)
 
     assert code == 1
     assert "Bringing back the old version" in output
+    # A pod may have started with the new one, and only drops it when told to load again
+    assert len(LOADED.findall(recorded(cluster, "calls"))) == 2
+    assert ("Pi Roam runs, with the old plugin" in output) is says_it_runs
     assert NEW.strip() not in recorded(cluster, "maps.json")
 
 

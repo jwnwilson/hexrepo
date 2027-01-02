@@ -108,7 +108,7 @@ case "$*" in
     args=()
     for one in "${@:8}"; do args+=("${one/#\/opt/$here/pod/opt}"); done
     "${args[@]}" ;;
-  "exec roam-0 "*"pi-roam apply") ! grep -q "// EXITS" "$here/pod/opt/pi-plugins/agent-tasks/src/worker.ts" ;;
+  "exec roam-0 "*"pi-roam apply") [[ -z "${APPLY_FAILS:-}" ]] && ! grep -q "// EXITS" "$here/pod/opt/pi-plugins/agent-tasks/src/worker.ts" ;;
   "exec roam-0 "*"pi-roam plugin list")
     state=required
     if grep -q "// BROKEN" "$here/pod/opt/pi-plugins/agent-tasks/src/worker.ts"; then state="failed: server"; fi
