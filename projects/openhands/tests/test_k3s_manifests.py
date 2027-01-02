@@ -301,6 +301,8 @@ def test_a_deploy_shows_our_page_instead_of_a_502(manifests: list[Manifest]) -> 
 
     # The login looks for this file, and quietly uses its own page without it
     assert set(pages) == {"error.html"}
+    # A `refresh` alone asks nothing when the address has a #, as sign-in links do
+    assert "location.reload()" in pages["error.html"]
 
 
 def test_a_login_finishes_its_requests_before_it_stops(

@@ -9,7 +9,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-{{if $restarting}}<meta http-equiv="refresh" content="5">{{end}}
+{{if $restarting}}<noscript><meta http-equiv="refresh" content="5"></noscript>{{end}}
 <title>{{if $restarting}}Restarting…{{else}}{{.Title}}{{end}}</title>
 <style>
   :root { color-scheme: light dark; }
@@ -27,6 +27,9 @@
 <p>This usually takes a minute or two. The page opens by itself when it's ready.</p>
 <p id="late" role="status" hidden>It's taking longer than usual, so something may be wrong. Check the last deploy on GitHub.</p>
 <script>
+  // Not the refresh above: with a # in the address, as in Pi Roam's sign-in links, that
+  // stays on this page without asking again
+  setTimeout(() => location.reload(), 5000);
   // Each reload is a new page, so the start is kept in the tab. A gap means that the
   // app was back in between, and that this is another restart.
   const LATE = 5 * 60 * 1000, GAP = 60 * 1000, now = Date.now();
