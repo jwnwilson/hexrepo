@@ -22,8 +22,19 @@ import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/p
 import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
 import { type Address, type Ask, newMemory } from "./board-page.js";
-import { BoardKind, BoardView, SandboxesKind, SandboxesView, TaskBoard, UsageKind, UsageView } from "./contract.ts";
+import {
+	BoardKind,
+	BoardView,
+	GuideKind,
+	GuideView,
+	SandboxesKind,
+	SandboxesView,
+	TaskBoard,
+	UsageKind,
+	UsageView,
+} from "./contract.ts";
 import { forks } from "./fork.tsx";
+import { GuideIcon, GuidePage } from "./guide.tsx";
 import { messages } from "./messages.ts";
 import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
@@ -66,6 +77,11 @@ export default defineFacet((_host, self) => {
 		title: messages.message("usage"),
 		icon: UsageIcon,
 		views: [{ id: UsageView, title: messages.message("usage"), area: "main", component: UsagePage }],
+	});
+	thingPage(self, GuideKind, {
+		title: messages.message("guide"),
+		icon: GuideIcon,
+		views: [{ id: GuideView, title: messages.message("guide"), area: "main", component: GuidePage }],
 	});
 	thingPage(self, SandboxesKind, {
 		title: messages.message("sandboxes"),
