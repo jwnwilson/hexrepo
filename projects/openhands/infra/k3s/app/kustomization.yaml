@@ -8,6 +8,7 @@ resources:
   - namespace.yaml
   - network.yaml
   - canvas.yaml
+  - harness-helper.yaml
   - login.yaml
   - ingress.yaml
   - sandbox.yaml

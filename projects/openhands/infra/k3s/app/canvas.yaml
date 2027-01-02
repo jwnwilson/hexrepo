@@ -19,6 +19,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: canvas
+  labels: {app: canvas}
 spec:
   serviceName: canvas
   replicas: 1
@@ -264,55 +265,6 @@ spec:
             - {name: harness-src, mountPath: /opt/harness/src/harness}
             - {name: app-key, mountPath: /etc/harness, readOnly: true}
 
-        # The harness helper does small jobs around the agents. It starts tasks from
-        # Notion, once "make k3s-notion-resume" switches that on, and records the
-        # owner's approvals on GitHub. Has a user of its own, so the agent never gets
-        # the Notion token, or the key that can approve.
-        - name: harness-helper
-          image: agent-canvas
-          command:
-            - sh
-            - -c
-            - |
-              trap 'exit 0' TERM
-              while true; do
-                if [ -e /etc/notion/NOTION_TOKEN ]; then sh /opt/harness-helper/run.sh; fi
-                sleep 30 & wait $!
-              done
-          env:
-            - {name: PYTHONPATH, value: /opt/harness/src}
-            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-            - {name: STATE_DIRECTORY, value: /var/lib/notion-station}
-            - {name: VIEW_DIRECTORY, value: /var/lib/notion-view}
-            # Only here, and not on Hetzner, or each approval would get two answers
-            - {name: APPROVER_FOLDER, value: /etc/approver}
-            - name: LOCAL_BACKEND_API_KEY
-              valueFrom:
-                secretKeyRef: {name: canvas, key: LOCAL_BACKEND_API_KEY}
-          securityContext:
-            runAsUser: 10003
-            runAsGroup: 10001
-            readOnlyRootFilesystem: true
-            allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
-            seccompProfile: {type: RuntimeDefault}
-          resources:
-            requests: {cpu: 50m, memory: 64Mi}
-            limits: {cpu: 500m, memory: 256Mi}
-          volumeMounts:
-            - {name: state, mountPath: /var/lib/notion-station, subPath: notion-station}
-            # Written by the task board, in board.yaml
-            - {name: state, mountPath: /var/lib/notion-view, subPath: notion-view, readOnly: true}
-            - {name: notion, mountPath: /etc/notion, readOnly: true}
-            - {name: approver, mountPath: /etc/approver/settings, readOnly: true}
-            - {name: approver-key, mountPath: /etc/approver/key, readOnly: true}
-            - {name: helper-run, mountPath: /opt/harness-helper}
-            - {name: github-token, mountPath: /run/harness, readOnly: true}
-            - {name: harness-src, mountPath: /opt/harness/src/harness}
-            - {name: helper-domain, mountPath: /opt/harness/src/harness_helper/domain}
-            - {name: helper-adaptor, mountPath: /opt/harness/src/harness_helper/adaptor}
-            - {name: helper-interactor, mountPath: /opt/harness/src/harness_helper/interactor}
-
       volumes:
         - name: docker-socket
           emptyDir: {}
@@ -354,21 +306,6 @@ spec:
                       fieldRef: {fieldPath: metadata.namespace}
         - name: app-key
           secret: {secretName: github-app-key, defaultMode: 0440}
-        - name: notion
-          secret: {secretName: notion, optional: true, defaultMode: 0440}
-        # Without these, it answers an approval with how to approve on GitHub
-        - name: approver
-          secret: {secretName: approver, optional: true, defaultMode: 0440}
-        - name: approver-key
-          secret: {secretName: approver-key, optional: true, defaultMode: 0440}
-        - name: helper-run
-          configMap: {name: helper-run}
-        - name: helper-domain
-          configMap: {name: helper-domain}
-        - name: helper-adaptor
-          configMap: {name: helper-adaptor}
-        - name: helper-interactor
-          configMap: {name: helper-interactor}
 
   # Folders on the node's own disk. Deleting a claim deletes what it holds.
   volumeClaimTemplates:

@@ -472,12 +472,15 @@ def test_the_harness_helper_asks_openhands_through_its_service(
 def test_the_notion_services_are_not_the_agent(
     canvas: Manifest, helper: Manifest, board: Manifest
 ) -> None:
-    agent = container(canvas, "canvas")["securityContext"]["runAsUser"]
+    agent, token_job = (
+        container(canvas, name)["securityContext"]["runAsUser"]
+        for name in ("canvas", "github-token")
+    )
     services = [*containers(helper), *containers(board)]
     users = {item["securityContext"]["runAsUser"] for item in services}
 
     assert len(users) == len(services) == 4
-    assert agent not in users
+    assert agent not in {*users, token_job}
 
 
 @pytest.mark.parametrize("layer", ["domain", "adaptor", "interactor"])
