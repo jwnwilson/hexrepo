@@ -55,14 +55,17 @@ async function remember(id: WorkspaceId, before: Remembered | undefined, ctx: Se
 		: await until((await ctx.get(Workspace, { workspace: info.parent })).info, () => true, ctx);
 	const { by, person, isTask } = await starterOf(id, ctx);
 	const isPerson = !isTask && person !== "";
+	// Who started it never changes, but Pi Roam no longer tells once their role in it is changed or they are removed
+	const starter =
+		before && !isTask && !isPerson
+			? { isTask: before.isTask, person: before.person, personName: before.personName }
+			: { isTask, person: isPerson ? person : "", personName: isPerson ? by : "" };
 	const row: Remembered = {
 		session: id,
 		name: info.name,
 		project: isLoose ? "" : info.parent,
 		projectName: above?.name ?? "",
-		isTask,
-		person: isPerson ? person : "",
-		personName: isPerson ? by : "",
+		...starter,
 	};
 	const isSame = before && Object.entries(row).every(([name, value]) => before[name as keyof Remembered] === value);
 	if (!isSame) await (await ctx.get(UsageStore, {})).save(row, ctx);
@@ -85,7 +88,8 @@ export async function breakdownFor(
 		await rememberSessions(host, dataDir, context);
 		[known, live] = await host.root(readAll, limited(context));
 	}
-	return counted.map((one) => rowOf(one, known, live));
+	const names = namesIn(known, live);
+	return counted.map((one) => rowOf(one, known, live, names));
 }
 
 /**
@@ -101,7 +105,27 @@ async function canOpenAll(person: PersonId, host: ServerHost, context: Context):
 	);
 }
 
-function rowOf({ session, model, tokens, cost }: Counted, known: Known, live: ReadonlySet<string>): UsageRow {
+/** What projects and people are called now. An archived session keeps the names it had, so the live ones come last. */
+function namesIn(known: Known, live: ReadonlySet<string>): ReadonlyMap<string, string> {
+	const rows = [...known.values()];
+	const archivedFirst = [
+		...rows.filter((row) => !live.has(row.session)),
+		...rows.filter((row) => live.has(row.session)),
+	];
+	return new Map(
+		archivedFirst.flatMap(({ project, projectName, person, personName }) => [
+			[project, projectName] as const,
+			[person, personName] as const,
+		]),
+	);
+}
+
+function rowOf(
+	{ session, model, tokens, cost }: Counted,
+	known: Known,
+	live: ReadonlySet<string>,
+	names: ReadonlyMap<string, string>,
+): UsageRow {
 	const row = { session, model, tokens, cost };
 	const found = known.get(session);
 	if (found === undefined) {
@@ -112,8 +136,11 @@ function rowOf({ session, model, tokens, cost }: Counted, known: Known, live: Re
 		...row,
 		name,
 		isOpen: live.has(session),
-		project: project === "" ? { kind: "none" } : { kind: "known", id: project, name: projectName },
-		starter: person ? { kind: "person", id: person, name: personName } : { kind: isTask ? "task" : "other" },
+		project:
+			project === "" ? { kind: "none" } : { kind: "known", id: project, name: names.get(project) ?? projectName },
+		starter: person
+			? { kind: "person", id: person, name: names.get(person) ?? personName }
+			: { kind: isTask ? "task" : "other" },
 	};
 }
 

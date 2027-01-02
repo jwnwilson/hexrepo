@@ -190,6 +190,36 @@ it("follows a session that is renamed or moved to another project", async () => 
 	assert.deepEqual([row.name, row.project], ["Better map", { kind: "known", id: other, name: "Other" }]);
 });
 
+it("keeps the starter of a session after their role in it is gone", async () => {
+	const ann = await person(world.server, { name: "Ann" }, context);
+	const hers = await session("Map", await project("Shop"), ann.person);
+	count(hers, 2);
+	await remember();
+	const things = await thingsStore(world.server.host, context);
+	await things.unsetRole({ workspace: hers, party: { kind: "person", person: ann.person } }, context);
+	await remember();
+
+	assert.deepEqual(rowOf(await rowsFor(boss), hers).starter, { kind: "person", id: ann.person, name: "Ann" });
+});
+
+it("calls a renamed project by its new name for archived sessions too", async () => {
+	const shop = await project("Old name");
+	const [old, live] = [await session("Map", shop, boss.person), await session("Cart", shop, boss.person)];
+	count(old, 2);
+	count(live, 1);
+	await remember();
+	await archive(old, shop);
+	await world.root(async (ctx) => {
+		const place = await ctx.get(Workspace, { workspace: shop });
+		await withTicks(place, "rename")!.setName({ name: "New name" }, ctx);
+	});
+	await remember();
+
+	const rows = await rowsFor(boss);
+	const renamed = { kind: "known", id: shop, name: "New name" };
+	assert.deepEqual([rowOf(rows, old).project, rowOf(rows, live).project], [renamed, renamed]);
+});
+
 it("is for admins of the whole Pi Roam, and not of the Usage item alone", async () => {
 	const used = await session("Map", await project("Shop"), boss.person);
 	count(used, 2);
