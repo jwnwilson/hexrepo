@@ -133,7 +133,7 @@ A friend who signs out, or clears their browser, needs a new invite. Pi Roam may
 
 ### When a sandbox is cleaned
 
-About ten minutes after its last session is archived, or at once if you press **Free it**, a sandbox is cleaned and restarts.
+About ten minutes after its last session is archived, or at once if you press **Free it**, a sandbox is cleaned and restarts. **Sandboxes** shows **Cleaning**, then **Restarting**, and nobody gets it until it is free.
 
 | What | After cleaning |
 |---|---|

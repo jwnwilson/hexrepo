@@ -215,7 +215,7 @@ export const Managed = union([obj({ ok: lit(true) }), obj({ error: oneOf("not_al
 export type Managed = Static<typeof Managed>;
 
 /** Shows what the sandboxes use, and lets the owner restart and resize them. */
-export const SandboxesKind = SandboxesKindV3.evolve((edit) =>
+const SandboxesKindV4 = SandboxesKindV3.evolve((edit) =>
 	edit
 		/** Nothing while the sandbox manager doesn't answer. */
 		.addState("pool", union([Pool, nul()]))
@@ -223,5 +223,13 @@ export const SandboxesKind = SandboxesKindV3.evolve((edit) =>
 		.addMethod("restart", obj({ name: str() }), Managed)
 		.addMethod("configure", PoolSettings, Managed)
 		.changeTick("manage", { gives: ["free", "restart", "configure"] }),
+);
+
+/** Tells a restart from a clean-up, which are both `cleaning` in `sandboxes`. */
+export const SandboxesKind = SandboxesKindV4.evolve((edit) =>
+	edit
+		/** The names of those that restart now. */
+		.addState("restarting", arr(str()))
+		.changeTick("read", { gives: ["sandboxes", "waiting", "pool", "restarting"] }),
 );
 export const SandboxesView = tasksPlugin.view("sandboxes");

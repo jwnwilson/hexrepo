@@ -95,6 +95,23 @@ it("shows what each sandbox uses, and which are off", async () => {
 	assert.equal(page.screen.queryByText(/Not in Pi Roam yet/), null);
 });
 
+it("says that a sandbox restarts, whatever else is known of it", async () => {
+	const page = await componentPage({ as: "owner" });
+	const cleaning: Sandbox = { ...USED, name: "sandbox-1", state: "cleaning", sessions: [] };
+	const off: Sandbox = { ...USED, name: "sandbox-2", state: "cleaning", sessions: [] };
+	const shown = {
+		pool: POOL,
+		sandboxes: [{ ...USED, state: "unreachable" } as const, cleaning, off],
+		waiting: NOBODY,
+	};
+
+	page.render(<SandboxList {...shown} restarting={["sandbox-0", "sandbox-2"]} />);
+
+	const list = await page.screen.findByRole("list", { name: "Sandboxes" });
+	const words = [...list.children].map((row) => row.querySelector("span")?.textContent);
+	assert.deepEqual(words, ["Restarting", "Cleaning", "Off"]);
+});
+
 it("asks before it restarts a sandbox, and says why it couldn't", async () => {
 	const page = await componentPage({ as: "owner" });
 	const asked: unknown[] = [];

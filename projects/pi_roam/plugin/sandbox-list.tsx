@@ -26,7 +26,7 @@ import { messages } from "./messages.ts";
 import styles from "./sandbox-list.module.css";
 import { isOff, MemoryUsed, PoolHeader, RestartButton } from "./sandbox-pool.tsx";
 
-export const SANDBOXES_READ = ["sandboxes", "waiting", "pool"] as const;
+export const SANDBOXES_READ = ["sandboxes", "waiting", "pool", "restarting"] as const;
 const INFO = ["info"] as const;
 const WORDS = { free: "free", in_use: "inUse", cleaning: "cleaning", unreachable: "unreachable" } as const;
 const PROBLEMS = { not_allowed: "freeNotAllowed", not_held: "freeNotHeld", not_stopped: "freeNotStopped" } as const;
@@ -40,9 +40,9 @@ export type Manage = {
 type Free = (args: { readonly name: string; readonly session: WorkspaceId }, ctx: Context) => Promise<Freed>;
 
 export function SandboxesPage({ held }: ThingViewProps<typeof SandboxesKind, typeof SANDBOXES_READ>) {
-	const { sandboxes, waiting, pool } = held.data;
+	const { sandboxes, waiting, pool, restarting } = held.data;
 	const { manage } = held.can;
-	return <SandboxList manage={manage} pool={pool} sandboxes={sandboxes} waiting={waiting} />;
+	return <SandboxList manage={manage} pool={pool} restarting={restarting} sandboxes={sandboxes} waiting={waiting} />;
 }
 
 type SandboxListProps = {
@@ -50,10 +50,12 @@ type SandboxListProps = {
 	readonly waiting: Waiting;
 	/** Nothing while the sandbox manager doesn't answer. */
 	readonly pool: Pool | null;
+	/** The names of those that restart now. */
+	readonly restarting?: readonly string[];
 	readonly manage?: Manage | undefined;
 };
 
-export function SandboxList({ sandboxes, waiting, pool, manage }: SandboxListProps) {
+export function SandboxList({ sandboxes, waiting, pool, restarting = [], manage }: SandboxListProps) {
 	const { t } = useMessages(messages);
 	return (
 		<div className={styles.page}>
@@ -61,7 +63,13 @@ export function SandboxList({ sandboxes, waiting, pool, manage }: SandboxListPro
 			{sandboxes.length === 0 ? <p>{t("noSandboxes")}</p> : null}
 			<ul aria-label={t("sandboxes")} className={styles.list}>
 				{sandboxes.map((sandbox) => (
-					<SandboxRow key={sandbox.name} manage={manage} pool={pool} sandbox={sandbox} />
+					<SandboxRow
+						isRestarting={restarting.includes(sandbox.name)}
+						key={sandbox.name}
+						manage={manage}
+						pool={pool}
+						sandbox={sandbox}
+					/>
 				))}
 			</ul>
 			<WaitingList {...waiting} />
@@ -72,14 +80,16 @@ export function SandboxList({ sandboxes, waiting, pool, manage }: SandboxListPro
 type SandboxRowProps = {
 	readonly sandbox: Sandbox;
 	readonly pool: Pool | null;
+	readonly isRestarting: boolean;
 	readonly manage: Manage | undefined;
 };
 
-function SandboxRow({ sandbox, pool, manage }: SandboxRowProps) {
+function SandboxRow({ sandbox, pool, isRestarting, manage }: SandboxRowProps) {
 	const { t } = useMessages(messages);
 	const [problem, setProblem] = useState<(typeof PROBLEMS)[keyof typeof PROBLEMS]>();
 	const { name, state, address, sessions } = sandbox;
 	const free = manage?.free;
+	const word = isOff(name, pool) ? "off" : isRestarting ? "restarting" : WORDS[state];
 	const running = pool?.sandboxes.find((one) => one.name === name);
 	const askToFree = async (session: WorkspaceId, ctx: Context) => {
 		setProblem(undefined);
@@ -90,7 +100,7 @@ function SandboxRow({ sandbox, pool, manage }: SandboxRowProps) {
 		<li className={styles.sandbox}>
 			<div className={styles.row}>
 				<strong>{name}</strong>
-				<span>{t(isOff(name, pool) ? "off" : WORDS[state])}</span>
+				<span>{t(word)}</span>
 				<a href={address} rel="noreferrer" target="_blank">
 					{t("previewOf", name)}
 				</a>

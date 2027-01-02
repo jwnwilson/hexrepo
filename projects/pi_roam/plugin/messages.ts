@@ -41,6 +41,7 @@ export const messages = tasksPlugin.messages({
 		freeNotHeld: "This session no longer has the sandbox.",
 		freeNotStopped: "The session's agent couldn't be stopped, so nothing was freed. Try again.",
 		off: "Off",
+		restarting: "Restarting",
 		memoryUsed: (used: string, limit: number) => `Memory ${used} of ${limit} GB`,
 		dockerMemoryUsed: (used: string) => `Docker ${used} GB`,
 		getsNewSize: "Gets the new size once it's free, or when you restart it.",

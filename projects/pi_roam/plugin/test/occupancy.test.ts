@@ -1,7 +1,17 @@
 // The rules for when a sandbox may be cleaned and given to the next job.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { cleaned, NEW, needsCheck, next, QUIET_MS, RESTART_MS, type Remembered } from "../occupancy.ts";
+import {
+	cleaned,
+	isRestarting,
+	NEW,
+	needsCheck,
+	next,
+	QUIET_MS,
+	RESTART_MS,
+	type Remembered,
+	TAKEN,
+} from "../occupancy.ts";
 
 const T0 = 1_800_000_000_000;
 const BUSY = { sessions: ["s1"], isReachable: true };
@@ -69,6 +79,11 @@ it("a cleaned one is free once it has restarted, answers and is checked", () => 
 	assert.deepEqual(next(QUIET, restarting, back), waits);
 	const free = { state: "free", remember: NEW, shouldClean: false };
 	assert.deepEqual(next({ ...QUIET, isClean: true }, restarting, back), free);
+});
+
+it("only one that has nothing left to clean is restarting", () => {
+	const due = next(QUIET, { ...USED, quietSince: T0 }, T0 + QUIET_MS).remember;
+	assert.deepEqual([cleaned(T0), due, TAKEN, USED, NEW].map(isRestarting), [true, false, false, false, false]);
 });
 
 it("one that isn't clean after its restart is cleaned again", () => {
