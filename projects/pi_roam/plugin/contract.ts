@@ -35,13 +35,40 @@ export const BoardKind = tasksPlugin.thing("board", {
 });
 export const BoardView = tasksPlugin.view("board");
 
+/** The tokens of one session and model. */
+export const UsageRow = obj({
+	session: str(),
+	/** Empty for one that the plugin knows nothing of. */
+	name: str(),
+	/** Whether a link to it works. */
+	isOpen: bool(),
+	/** `unknown`: archived or deleted before the plugin could note it. */
+	project: union([obj({ kind: lit("known"), id: str(), name: str() }), obj({ kind: oneOf("none", "unknown") })]),
+	/** `task`: the task rules, for a task on the board. `other`: an agent or a plugin. */
+	starter: union([
+		obj({ kind: lit("person"), id: str(), name: str() }),
+		obj({ kind: oneOf("task", "other", "unknown") }),
+	]),
+	model: str(),
+	tokens: num(),
+	/** In US dollars, as the Usage plugin estimates it. */
+	cost: num(),
+});
+export type UsageRow = Static<typeof UsageRow>;
+
 /** The Usage plugin's pane, as a page in the coding app's sidebar. Like the board, there is one, and it holds nothing. */
-export const UsageKind = tasksPlugin.thing("usage", {
+const UsageKindV1 = tasksPlugin.thing("usage", {
 	version: 1,
 	seed: { name: "Usage", input: {} },
 	state: {},
 	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
 });
+/** Says for which projects and people the tokens were. `null` without the Usage plugin. */
+export const UsageKind = UsageKindV1.evolve((edit) =>
+	edit
+		.addMethod("breakdown", obj({ days: union([lit(7), lit(30)]) }), obj({ rows: union([arr(UsageRow), nul()]) }))
+		.changeTick("read", { gives: ["breakdown"] }),
+);
 export const UsageView = tasksPlugin.view("usage");
 
 /** Why there is no answer. Data, not a thrown error, whose words Pi Roam would show on the page whatever they are. */

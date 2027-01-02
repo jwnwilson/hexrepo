@@ -254,6 +254,15 @@ The board works while tasks are paused.
 
 Open **Usage** in the sidebar, above your sessions. Only admins have that entry. To see it beside a chat, press `Cmd+K` or `Ctrl+K` in a session and choose **Open usage pane**.
 
+**Breakdown**, at the top of that page, is our own. It adds up the same tokens by **Project**, **Person**, **Session** or **Model**, and you can narrow it to one project, one person, or both.
+
+- **A session counts for whoever started it**, even if others write in it. Tasks from Notion have a line of their own, **Notion tasks**.
+- **A session counts for the project it is in now**, so moving it takes its earlier use along.
+- **Archived earlier:** Pi Roam doesn't say whose an archived or deleted session was, so the plugin notes that within a minute of its first use. Sessions archived before this was added are together as **Archived or deleted earlier**.
+- **Only admins of the whole Pi Roam see it.** They can open every project anyway, private ones too.
+
+About all of the figures:
+
 - **It covers every session on this Pi Roam**, and starts counting when it is installed. Earlier use isn't added to the totals, but the list of cache misses can show some.
 - **Costs are estimates.** The [Claude Console](https://platform.claude.com/) has the real ones. Models on a ChatGPT plan may show a cost that you don't pay.
 - **Friends see these totals too**, with the names of the models, if they can sign in. They only see details of sessions that they can read.

@@ -46,7 +46,11 @@ COPY --chmod=644 \
   pi_roam/plugin/session-runs.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
-  pi_roam/plugin/styles.ts pi_roam/plugin/usage.tsx \
+  pi_roam/plugin/styles.ts \
+  pi_roam/plugin/usage-breakdown.module.css pi_roam/plugin/usage-breakdown.ts \
+  pi_roam/plugin/usage-breakdown.tsx pi_roam/plugin/usage-groups.ts \
+  pi_roam/plugin/usage-ledger.ts pi_roam/plugin/usage-server.ts \
+  pi_roam/plugin/usage-store.ts pi_roam/plugin/usage.tsx \
   pi_roam/plugin/web.tsx pi_roam/plugin/worker.ts \
   /opt/pi-plugins/agent-tasks/
 # The board's page, which OpenHands shares too

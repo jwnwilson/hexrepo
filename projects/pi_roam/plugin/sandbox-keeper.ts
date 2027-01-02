@@ -367,11 +367,10 @@ export class SandboxKeeper {
 	): Promise<Pick<Shown, "sandboxes" | "waiting">> {
 		return this.#host.root(async (ctx) => {
 			const store = await ctx.get(SandboxStore, {});
-			const describe = async (session: UsedBy, since: number): Promise<ShownSession> => ({
-				...session,
-				...(await this.#starterOf(session.id, ctx)),
-				since,
-			});
+			const describe = async (session: UsedBy, since: number): Promise<ShownSession> => {
+				const { by, isTask } = await this.#starterOf(session.id, ctx);
+				return { ...session, by, isTask, since };
+			};
 			const sandboxes = decided.map(async ({ sandbox: { name, number, sessions }, next: { state } }) => {
 				const since = (await claimOf(name, ctx))?.since ?? 0;
 				const users = await Promise.all(sessions.map((session) => describe(session, since)));
@@ -396,7 +395,7 @@ export class SandboxKeeper {
 			return await starterOf(session, ctx);
 		} catch (error) {
 			this.#options.log(`Could not tell who started a session: ${typeOf(error)}`);
-			return { by: "", isTask: false };
+			return { by: "", person: "", isTask: false };
 		}
 	}
 
