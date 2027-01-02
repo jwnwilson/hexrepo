@@ -28,7 +28,7 @@ export function homeSkillRoots(home: string = homedir()): SkillRoot[] {
 }
 
 /** The real path of `target` if it lies inside one of `roots` (or is one), else why not. */
-async function inside(roots: readonly SkillRoot[], target: string): Promise<string | Refusal> {
+export async function inside(roots: readonly SkillRoot[], target: string): Promise<string | Refusal> {
 	const wanted = path.resolve(target);
 	const real = await fs.realpath(wanted).catch(() => undefined);
 	if (real === undefined) return { kind: "refused", message: "That file or folder doesn't exist." };

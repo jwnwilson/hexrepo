@@ -46,6 +46,7 @@
 !pi_roam/plugin/session-runs.ts
 !pi_roam/plugin/skills-page.module.css
 !pi_roam/plugin/skills-page.tsx
+!pi_roam/plugin/skills-repo.ts
 !pi_roam/plugin/skills-tree-fs.ts
 !pi_roam/plugin/skills-tree-server.ts
 !pi_roam/plugin/sessions.ts

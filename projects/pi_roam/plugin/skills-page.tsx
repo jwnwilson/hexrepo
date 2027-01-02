@@ -30,6 +30,10 @@ type Open = {
 	readonly draft: string;
 	/** Whether the draft has changed since it was read or saved. */
 	readonly changed: boolean;
+	/** Whether this skill is in the configured repository's checkout, so its change can be offered as a pull request. */
+	readonly configured: boolean;
+	/** The pull request opened for the saved text, if any. */
+	readonly proposed?: string;
 	readonly notice: "none" | "saved" | "conflict" | "refused" | "failed";
 	readonly message?: string;
 };
@@ -74,18 +78,46 @@ function Skills({ held }: { readonly held: Held<typeof SkillTree> }) {
 		async (path: string, name: string) => {
 			const result = await overlap((ctx) => held.plain.read({ path }, ctx));
 			if (result.kind !== "done") {
-				setOpen({ path, name, base: "", draft: "", changed: false, notice: "failed", message: t("readFailed") });
+				setOpen({
+					path,
+					name,
+					base: "",
+					draft: "",
+					changed: false,
+					configured: false,
+					notice: "failed",
+					message: t("readFailed"),
+				});
 				return;
 			}
 			const read = result.value;
 			if (read.kind === "refused") {
-				setOpen({ path, name, base: "", draft: "", changed: false, notice: "refused", message: read.message });
+				setOpen({
+					path,
+					name,
+					base: "",
+					draft: "",
+					changed: false,
+					configured: false,
+					notice: "refused",
+					message: read.message,
+				});
 				return;
 			}
-			setOpen({ path, name, base: read.hash, draft: read.text, changed: false, notice: "none" });
+			const repo = await overlap((ctx) => held.plain.repo({ path }, ctx));
+			const configured = repo.kind === "done" && repo.value.configured;
+			setOpen({ path, name, base: read.hash, draft: read.text, changed: false, configured, notice: "none" });
 		},
 		[held, overlap, t],
 	);
+
+	const propose = useCallback(async () => {
+		if (open === undefined) return;
+		const result = await overlap((ctx) => held.plain.propose({ path: open.path }, ctx));
+		if (result.kind !== "done") setOpen({ ...open, message: t("prFailed") });
+		else if (result.value.kind === "opened") setOpen({ ...open, proposed: result.value.url, message: undefined });
+		else setOpen({ ...open, message: result.value.message });
+	}, [held, open, overlap, t]);
 
 	const save = useCallback(async () => {
 		if (open === undefined) return;
@@ -139,6 +171,7 @@ function Skills({ held }: { readonly held: Held<typeof SkillTree> }) {
 			<Editor
 				open={open}
 				onChange={(draft) => setOpen(open && { ...open, draft, changed: true, notice: "none" })}
+				onPropose={propose}
 				onSave={save}
 			/>
 		</div>
@@ -253,10 +286,12 @@ function Editor({
 	open,
 	onChange,
 	onSave,
+	onPropose,
 }: {
 	readonly open: Open | undefined;
 	readonly onChange: (draft: string) => void;
 	readonly onSave: () => void;
+	readonly onPropose: () => void;
 }) {
 	const { t } = useMessages(messages);
 	if (open === undefined) return <p className={styles.muted}>{t("pickFile")}</p>;
@@ -272,7 +307,20 @@ function Editor({
 				<Button disabled={!editable || !open.changed} onClick={onSave} type="button">
 					{t("save")}
 				</Button>
+				{open.configured && open.notice === "saved" && !open.changed && open.proposed === undefined ? (
+					<Button onClick={onPropose} type="button">
+						{t("openPr")}
+					</Button>
+				) : null}
 			</header>
+			{open.proposed !== undefined ? (
+				<p className={styles.notice}>
+					{t("prOpened")}{" "}
+					<a href={open.proposed} rel="noreferrer" target="_blank">
+						{open.proposed}
+					</a>
+				</p>
+			) : null}
 			{open.message !== undefined ? <p className={styles.notice}>{open.message}</p> : null}
 			{editable ? (
 				<textarea

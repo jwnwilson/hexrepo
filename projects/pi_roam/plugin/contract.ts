@@ -172,6 +172,10 @@ export const SkillTree = tasksPlugin.remote("skill-tree", {
 		read: method(obj({ path: str() }), SkillText),
 		save: method(obj({ path: str(), text: str(), base: str() }), SkillSaved),
 		find: method(obj({ query: str() }), obj({ found: arr(SkillFound) })),
+		/** Whether the skill's checkout is the configured repository, so a change can be offered as a pull request. */
+		repo: method(obj({ path: str() }), obj({ configured: bool() })),
+		/** Opens a draft pull request for a saved skill file, if it may be (`skills-repo.ts`). */
+		propose: method(obj({ path: str() }), union([obj({ kind: lit("opened"), url: str() }), Refused])),
 	},
 });
 

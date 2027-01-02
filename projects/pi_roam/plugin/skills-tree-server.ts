@@ -1,7 +1,16 @@
 // The Skills page's server side: the methods of `SkillTree`, over the skill folders of this machine (`skills-tree-fs.ts`).
 // Each call reads the folders again, so what an agent changed a moment ago is what the page shows.
 
-import { findSkills, homeSkillRoots, isRefusal, listFolder, readSkillFile, saveSkillFile } from "./skills-tree-fs.ts";
+import { configuredRepoOf, proposeSkillChange, runProcess } from "./skills-repo.ts";
+import {
+	findSkills,
+	homeSkillRoots,
+	inside,
+	isRefusal,
+	listFolder,
+	readSkillFile,
+	saveSkillFile,
+} from "./skills-tree-fs.ts";
 
 /** The methods the page calls, each answering the contract's shape. */
 export const skillTreeMethods = {
@@ -22,4 +31,13 @@ export const skillTreeMethods = {
 			: { kind: "saved" as const, hash: saved.hash };
 	},
 	find: async ({ query }: { readonly query: string }) => ({ found: await findSkills(homeSkillRoots(), query) }),
+	repo: async ({ path }: { readonly path: string }) => {
+		// Only a skill file's own checkout counts: a path outside the skill folders answers no
+		if (isRefusal(await inside(homeSkillRoots(), path))) return { configured: false };
+		return { configured: (await configuredRepoOf(path, runProcess)) !== undefined };
+	},
+	propose: async ({ path }: { readonly path: string }) => {
+		const proposed = await proposeSkillChange({ file: path, roots: homeSkillRoots(), run: runProcess });
+		return proposed.kind === "opened" ? { kind: "opened" as const, url: proposed.url } : proposed;
+	},
 };
