@@ -86,6 +86,15 @@ describe("reading and saving", () => {
 		assert.ok(isRefusal(await readSkillFile([root], binary)));
 	});
 
+	it("refuses a repository's own files, such as its config", async () => {
+		const { root } = fixture();
+		mkdirSync(path.join(root.path, ".git"), { recursive: true });
+		const config = path.join(root.path, ".git", "config");
+		writeFileSync(config, "[remote]\n url = secret\n");
+		assert.ok(isRefusal(await readSkillFile([root], config)));
+		assert.ok(isRefusal(await saveSkillFile([root], config, "x", hashOf("[remote]\n url = secret\n"))));
+	});
+
 	it("refuses a file bigger than the limit", async () => {
 		const { root } = fixture();
 		const big = path.join(root.path, "big.md");

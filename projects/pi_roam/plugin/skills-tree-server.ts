@@ -33,11 +33,12 @@ export const skillTreeMethods = {
 	find: async ({ query }: { readonly query: string }) => ({ found: await findSkills(homeSkillRoots(), query) }),
 	repo: async ({ path }: { readonly path: string }) => {
 		// Only a skill file's own checkout counts: a path outside the skill folders answers no
-		if (isRefusal(await inside(homeSkillRoots(), path))) return { configured: false };
-		return { configured: (await configuredRepoOf(path, runProcess)) !== undefined };
+		const real = await inside(homeSkillRoots(), path);
+		if (isRefusal(real)) return { configured: false };
+		return { configured: (await configuredRepoOf(real, runProcess)) !== undefined };
 	},
-	propose: async ({ path }: { readonly path: string }) => {
-		const proposed = await proposeSkillChange({ file: path, roots: homeSkillRoots(), run: runProcess });
+	propose: async ({ path, saved }: { readonly path: string; readonly saved: string }) => {
+		const proposed = await proposeSkillChange({ file: path, saved, roots: homeSkillRoots(), run: runProcess });
 		return proposed.kind === "opened" ? { kind: "opened" as const, url: proposed.url } : proposed;
 	},
 };

@@ -35,7 +35,12 @@ export async function inside(roots: readonly SkillRoot[], target: string): Promi
 	for (const root of roots) {
 		const rootReal = await fs.realpath(root.path).catch(() => undefined);
 		if (rootReal === undefined) continue;
-		if (real === rootReal || real.startsWith(rootReal + path.sep)) return real;
+		if (real !== rootReal && !real.startsWith(rootReal + path.sep)) continue;
+		// A repository's own files (its config, its history) are never shown or saved here
+		if (path.relative(rootReal, real).split(path.sep).includes(".git")) {
+			return { kind: "refused", message: "Git's own files aren't shown here." };
+		}
+		return real;
 	}
 	return { kind: "refused", message: "That is outside the skill folders." };
 }

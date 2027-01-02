@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { configuredRepoOf, proposeSkillChange, type Run, repoNameOf, runProcess } from "../skills-repo.ts";
-import { isRefusal, type SkillRoot } from "../skills-tree-fs.ts";
+import { hashOf, isRefusal, type SkillRoot } from "../skills-tree-fs.ts";
 
 let folders: string[] = [];
 /** Every call to `gh` answers this; the real one opens pull requests on GitHub, so tests never run it. */
@@ -78,7 +78,13 @@ describe("proposing a change", () => {
 			calls.push([command, ...args]);
 			return guarded(command, args, cwd);
 		};
-		const result = await proposeSkillChange({ file, roots: [root], run, now: () => 42 });
+		const result = await proposeSkillChange({
+			file,
+			roots: [root],
+			run,
+			now: () => 42,
+			saved: hashOf(readFileSync(file, "utf8")),
+		});
 		assert.deepEqual(result, { kind: "opened", url: FAKE_PR });
 		const pr = calls.find((call) => call[0] === "gh");
 		assert.ok(pr?.includes("--draft"));
@@ -95,19 +101,47 @@ describe("proposing a change", () => {
 		writeFileSync(file, "changed\n");
 		const calls: string[] = [];
 		const run: Run = async (command, args, cwd) => {
-			calls.push(command);
+			calls.push(`${command} ${args[0] ?? ""}`);
 			return runProcess(command, args, cwd);
 		};
-		const result = await proposeSkillChange({ file, roots: [root], run, now: () => 1 });
+		const result = await proposeSkillChange({
+			file,
+			roots: [root],
+			run,
+			now: () => 1,
+			saved: hashOf(readFileSync(file, "utf8")),
+		});
 		assert.ok(isRefusal(result));
-		assert.ok(!calls.includes("gh"));
-		assert.ok(!calls.includes("push"));
+		assert.ok(!calls.includes("gh "));
+		assert.ok(!calls.includes("git push"));
+		assert.equal(git(bare, "branch", "--list", "skills/*"), "");
+	});
+
+	it("refuses a file changed after it was saved, so the pull request carries only saved text", async () => {
+		const { root, file, bare } = fixture();
+		writeFileSync(file, "---\nname: deploy\ndescription: d\n---\nsaved\n");
+		const saved = hashOf(readFileSync(file, "utf8"));
+		writeFileSync(file, "saved\nedited outside Pi Roam\n");
+		const calls: string[] = [];
+		const run: Run = async (command, args, cwd) => {
+			calls.push(`${command} ${args[0] ?? ""}`);
+			return guarded(command, args, cwd);
+		};
+		const result = await proposeSkillChange({ file, roots: [root], run, now: () => 5, saved });
+		assert.ok(isRefusal(result));
+		assert.ok(!calls.includes("git push"));
 		assert.equal(git(bare, "branch", "--list", "skills/*"), "");
 	});
 
 	it("refuses when the skill has no change against main", async () => {
 		const { root, file, bare } = fixture();
-		const result = await proposeSkillChange({ file, roots: [root], run: guarded, now: () => 2 });
+		const result = await proposeSkillChange({
+			file,
+			roots: [root],
+			run: guarded,
+			now: () => 2,
+			saved: hashOf(readFileSync(file, "utf8")),
+		});
 		assert.ok(isRefusal(result));
 		assert.equal(git(bare, "branch", "--list", "skills/*"), "");
 	});

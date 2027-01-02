@@ -175,7 +175,7 @@ export const SkillTree = tasksPlugin.remote("skill-tree", {
 		/** Whether the skill's checkout is the configured repository, so a change can be offered as a pull request. */
 		repo: method(obj({ path: str() }), obj({ configured: bool() })),
 		/** Opens a draft pull request for a saved skill file, if it may be (`skills-repo.ts`). */
-		propose: method(obj({ path: str() }), union([obj({ kind: lit("opened"), url: str() }), Refused])),
+		propose: method(obj({ path: str(), saved: str() }), union([obj({ kind: lit("opened"), url: str() }), Refused])),
 	},
 });
 

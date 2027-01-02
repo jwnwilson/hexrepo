@@ -113,7 +113,7 @@ function Skills({ held }: { readonly held: Held<typeof SkillTree> }) {
 
 	const propose = useCallback(async () => {
 		if (open === undefined) return;
-		const result = await overlap((ctx) => held.plain.propose({ path: open.path }, ctx));
+		const result = await overlap((ctx) => held.plain.propose({ path: open.path, saved: open.base }, ctx));
 		if (result.kind !== "done") setOpen({ ...open, message: t("prFailed") });
 		else if (result.value.kind === "opened") setOpen({ ...open, proposed: result.value.url, message: undefined });
 		else setOpen({ ...open, message: result.value.message });

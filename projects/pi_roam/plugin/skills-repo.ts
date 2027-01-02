@@ -3,10 +3,10 @@
 // is a draft: nobody merges it here.
 
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { inside, isRefusal, type Refusal, type SkillRoot } from "./skills-tree-fs.ts";
+import { hashOf, inside, isRefusal, type Refusal, type SkillRoot } from "./skills-tree-fs.ts";
 
 /** The repository whose skills the page may propose changes to. */
 export const CONFIGURED_REPO = "jwnwilson/hexrepo";
@@ -61,6 +61,8 @@ export function proposalText(name: string): { title: string; body: string } {
  */
 export async function proposeSkillChange(options: {
 	readonly file: string;
+	/** The hash of the text the page saved. The file on disk must still have it, or the pull request would carry text nobody saved here. */
+	readonly saved: string;
 	readonly roots: readonly SkillRoot[];
 	readonly run: Run;
 	readonly repo?: string;
@@ -69,6 +71,10 @@ export async function proposeSkillChange(options: {
 	const { file, roots, run, now = Date.now } = options;
 	const real = await inside(roots, file);
 	if (isRefusal(real)) return real;
+	const onDisk = await readFile(real, "utf8").catch(() => undefined);
+	if (onDisk === undefined || hashOf(onDisk) !== options.saved) {
+		return { kind: "refused", message: "The file changed since it was saved. Save it again first." };
+	}
 	const root = await configuredRepoOf(real, run, options.repo);
 	if (root === undefined)
 		return { kind: "refused", message: "This skill isn't in the configured repository's checkout." };
@@ -81,8 +87,16 @@ export async function proposeSkillChange(options: {
 	await run("git", ["fetch", "--quiet", "origin", BASE], root);
 	const tmp = await mkdtemp(path.join(tmpdir(), "skill-pr-"));
 	const worktree = path.join(tmp, "tree");
+	// Only a branch this call makes is removed afterwards: an existing one with the name is left alone
+	const existing = await run("git", ["branch", "--list", branch], root);
+	if (existing !== "") {
+		await rm(tmp, { recursive: true, force: true });
+		return { kind: "refused", message: "A branch for this skill already exists. Try again in a moment." };
+	}
+	let made = false;
 	try {
 		await run("git", ["worktree", "add", "-b", branch, worktree, `origin/${BASE}`], root);
+		made = true;
 		const target = path.join(worktree, rel);
 		await mkdir(path.dirname(target), { recursive: true });
 		await copyFile(real, target);
@@ -99,7 +113,7 @@ export async function proposeSkillChange(options: {
 		return { kind: "opened", url };
 	} finally {
 		await run("git", ["worktree", "remove", "--force", worktree], root).catch(() => undefined);
-		await run("git", ["branch", "-D", branch], root).catch(() => undefined);
+		if (made) await run("git", ["branch", "-D", branch], root).catch(() => undefined);
 		await rm(tmp, { recursive: true, force: true });
 	}
 }
