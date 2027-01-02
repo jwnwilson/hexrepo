@@ -128,6 +128,18 @@ def test_guard_runs_first(canvas: Manifest) -> None:
     assert '! nc -z -w 2 "$NODE_ADDRESS" 10250' in guard["command"][-1]
 
 
+def test_only_the_installer_sees_the_saved_kubectl(canvas: Manifest) -> None:
+    """Or the agent could change what the next pod runs."""
+    readers = {
+        c["name"]
+        for c in containers(canvas)
+        for m in c.get("volumeMounts", [])
+        if m["name"] == "state" and m.get("subPath") in {None, "kubectl"}
+    }
+
+    assert readers == {"kubectl"}
+
+
 def test_docker_opens_no_network_port(canvas: Manifest) -> None:
     args = container(canvas, "docker")["args"]
 

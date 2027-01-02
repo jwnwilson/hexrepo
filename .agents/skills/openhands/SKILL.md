@@ -35,7 +35,7 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | Container in `canvas-0` | Purpose |
 |---|---|
 | `guard` | Runs first. Holds the pod back until the network block works |
-| `kubectl` | Runs second. Downloads `kubectl` for the agent, and checks it |
+| `kubectl` | Runs second. Gives the agent `kubectl`, from a copy on the disk or a download, and checks it each time |
 | `canvas` | OpenHands, the agent itself, and the sandboxes it starts on ports 8101 to 8103 |
 | `docker` | Rootless Docker for the agent's builds and tests |
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
@@ -106,7 +106,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | Problem | Likely cause |
 |---|---|
 | `canvas-0` stays at `Init:0/2` | `guard` waits until GitHub answers and the home network doesn't. Check `kubectl get networkpolicy -n openhands`, then the internet and DNS. It retries by itself |
-| `canvas-0` stays at `Init:1/2` | It can't download `kubectl` from `dl.k8s.io`. Run `kubectl logs -n openhands canvas-0 -c kubectl`. It retries by itself |
+| `canvas-0` stays at `Init:1/2` | It has no copy of this version of `kubectl`, and can't download it from `dl.k8s.io`. Run `kubectl logs -n openhands canvas-0 -c kubectl`. It retries by itself |
 | `canvas-0` stays `Pending` | `desktop-worker-01` is off or full |
 | 403 after a successful login | `ALLOWED_EMAIL` or `UI_HOST` is wrong. OpenHands also refuses host names missing from `OH_ALLOWED_HOSTS`, which comes from `UI_HOST` |
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |

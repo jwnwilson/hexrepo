@@ -113,6 +113,7 @@ case "$*" in
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "get statefulset roam "*image*) echo "${RUNNING_IMAGE-}" ;;
   "get statefulset roam "*) echo "${SECRETS_VERSION-}" ;;
+  "wait "*) exit "${PULL_EXIT:-0}" ;;
   "logs "*) echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123 now" ;;
   *"pi-roam login --link"*)
     echo "Open http://127.0.0.1:8799/_pi-roam/sign-in/owner/#abc123" ;;

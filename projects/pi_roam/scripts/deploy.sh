@@ -8,7 +8,7 @@ shopt -s extglob
 
 NODE=desktop-worker-01
 NAMESPACE=pi-roam
-ROLLOUT_TIMEOUT=10m # The first download is over 1 GB
+ROLLOUT_TIMEOUT=10m
 SANDBOX_TRIES=120 # The same, with 5 seconds between them
 
 case "${1:-}" in
@@ -160,16 +160,22 @@ wait_for_sandboxes() {
   done
 }
 
+pod_id() { kubectl get pod roam-0 -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.uid}'; }
+
 kubectl apply -f infra/app/namespace.yaml
+../openhands/scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml"
+old_pod=$(pod_id)
 if ! "$keeps_secrets"; then save_secrets; fi
 save_settings
 prepare_sandboxes
+SECONDS=0
 sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 restart_sandboxes
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/hooks --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
+[[ "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-manager --timeout="$ROLLOUT_TIMEOUT"
 wait_for_sandboxes
 for number in {1..5}; do

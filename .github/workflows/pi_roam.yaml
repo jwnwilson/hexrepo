@@ -60,6 +60,7 @@ env:
     projects/openhands/src/harness
     projects/openhands/src/harness_helper
     projects/pi_roam/scripts/deploy.sh
+    projects/openhands/scripts/pull-images.sh
     projects/pi_roam/scripts/render.sh
     projects/pi_roam/scripts/check-sandboxes.sh
     projects/pi_roam/scripts/sandbox-settings.sh

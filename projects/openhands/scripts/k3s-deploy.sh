@@ -6,7 +6,7 @@ set -euo pipefail
 
 NODE=desktop-worker-01
 NAMESPACE=openhands
-ROLLOUT_TIMEOUT=10m # The first download is about 2 GB
+ROLLOUT_TIMEOUT=10m
 
 case "${1:-}" in
   "") keeps_secrets=false ;;
@@ -81,9 +81,14 @@ save_secrets() {
   fi
 }
 
+pod_id() { kubectl get pod canvas-0 -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.uid}'; }
+
 kubectl apply -f infra/k3s/app/namespace.yaml
+./scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml"
+old_pod=$(pod_id)
 saved=""
 if ! "$keeps_secrets"; then save_secrets; fi
+SECONDS=0
 sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 
 # Pods only read these secrets when they start
@@ -94,6 +99,7 @@ fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
+[[ "$(pod_id)" == "$old_pod" ]] || echo "OpenHands restarted, and was away for up to $SECONDS seconds."
 kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
   env PYTHONPATH=/opt/harness/src python3 -m harness.canvas_app chat-extras task-board ||
   echo "The chat extras or the task board page were not installed. Run the deploy again to retry." >&2
