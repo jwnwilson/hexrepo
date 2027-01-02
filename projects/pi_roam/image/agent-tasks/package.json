@@ -1,0 +1,12 @@
+{
+	"name": "hexrepo-agent-tasks-on-the-server",
+	"private": true,
+	"description": "Lets our plugin, which is mounted in src, use the packages beside it. The Dockerfile adds them.",
+	"type": "module",
+	"dependencies": {
+		"rcarmo-plugins": "https://codeload.github.com/rcarmo/pi-roam-plugins/tar.gz/ffeb89ec3a5ef16573b847edb6c258ffad673031"
+	},
+	"chord": {
+		"plugins": ["src"]
+	}
+}

@@ -12,7 +12,7 @@ from stand_ins import DIGEST, OTHER_DIGEST, recorded, run
 PROJECT = Path(__file__).resolve().parents[1]
 RULES = PROJECT.parent / "openhands/src/harness_helper"
 IN_POD = {
-    "agent-tasks": "/opt/pi-plugins/agent-tasks",
+    "agent-tasks": "/opt/pi-plugins/agent-tasks/src",
     "rules-domain": "/opt/harness-helper/src/harness_helper/domain",
     "rules-adaptor": "/opt/harness-helper/src/harness_helper/adaptor",
     "rules-interactor": "/opt/harness-helper/src/harness_helper/interactor",

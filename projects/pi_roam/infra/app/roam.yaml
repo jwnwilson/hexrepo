@@ -145,7 +145,7 @@ spec:
             - {name: notion, mountPath: /etc/roam-notion, readOnly: true}
             # Our plugin and the task rules. Whole folders, because Kubernetes only
             # updates those in a running pod. See scripts/update-code.sh
-            - {name: agent-tasks, mountPath: /opt/pi-plugins/agent-tasks, readOnly: true}
+            - {name: agent-tasks, mountPath: /opt/pi-plugins/agent-tasks/src, readOnly: true}
             - {name: rules-domain, mountPath: /opt/harness-helper/src/harness_helper/domain, readOnly: true}
             - {name: rules-adaptor, mountPath: /opt/harness-helper/src/harness_helper/adaptor, readOnly: true}
             - {name: rules-interactor, mountPath: /opt/harness-helper/src/harness_helper/interactor, readOnly: true}

@@ -52,6 +52,15 @@ configMapGenerator:
       - ../../../plugin/sign-in.ts
       - ../../../plugin/store.ts
       - ../../../plugin/styles.ts
+      - ../../../plugin/usage-breakdown.module.css
+      - ../../../plugin/usage-breakdown.ts
+      - ../../../plugin/usage-breakdown.tsx
+      - ../../../plugin/usage-charts.tsx
+      - ../../../plugin/usage-groups.ts
+      - ../../../plugin/usage-ledger.ts
+      - ../../../plugin/usage-report.ts
+      - ../../../plugin/usage-server.ts
+      - ../../../plugin/usage-store.ts
       - ../../../plugin/usage.tsx
       - ../../../plugin/web.tsx
       - ../../../plugin/worker.ts

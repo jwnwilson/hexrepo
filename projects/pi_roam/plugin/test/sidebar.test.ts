@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type KindName, until } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -118,11 +119,18 @@ it("lists the plugins together above the projects, with icons of one size and a 
 
 it("opens the usage of all sessions from the coding sidebar, without a session", async () => {
 	const page = await openPage({ plugins: [await installed(), await rcarmo()], as: owner, viewport: DESKTOP }, context);
-	const { browser } = page;
+	const { browser, server } = page;
 	try {
+		const ledger = new DatabaseSync(join(server.dataDir, "usage/ledger.sqlite"));
+		ledger.exec(`INSERT INTO daily_usage(day, session, provider, model, total, cost)
+			VALUES (date('now'), 'gone', 'faux', 'one', 10, 2)`);
+		ledger.close();
 		await page.open("/?app=pi.coding.app");
 		await browser.click(USAGE);
-		await browser.wait(`document.querySelector('[data-usage-pane="ready"] [data-usage-report]')?.checkVisibility()`);
+		await browser.wait(`document.querySelector('[data-usage-breakdown] tbody td')?.checkVisibility()`);
+		await browser.wait(
+			`document.querySelector('[data-usage-chart="tokens"] [data-usage-segment="faux/one"]') !== null`,
+		);
 		assert.ok(
 			await browser.evaluate(`document.querySelector('${USAGE}')?.checkVisibility()`),
 			"the sidebar is there",

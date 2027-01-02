@@ -55,7 +55,7 @@ docker run -d --name "$NAME" --platform linux/amd64 --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp \
   --tmpfs /home/pi:uid=10001,gid=10001,mode=0700,exec \
   -v "$key:/etc/roam-key:ro" \
-  -v "$code/agent-tasks:/opt/pi-plugins/agent-tasks:ro" \
+  -v "$code/agent-tasks:/opt/pi-plugins/agent-tasks/src:ro" \
   -v "$code/rules-domain:$rules/domain:ro" -v "$code/rules-adaptor:$rules/adaptor:ro" \
   -v "$code/rules-interactor:$rules/interactor:ro" \
   "$IMAGE" pi-roam server --host 0.0.0.0 --port 8799 --public-host pi.example.com > /dev/null
@@ -108,7 +108,7 @@ check "loads the Plan plugin" \
 check "explains every plugin in its guide" \
   "names=\$(find /opt/pi-plugins -name plugin.json -not -path '*/node_modules/*' -exec jq -r .name {} +) &&
     test -n \"\$names\" && for name in \$names; do
-      grep -qF \"name: \\\"\$name\\\"\" /opt/pi-plugins/agent-tasks/guide-plugins.tsx || exit 1
+      grep -qF \"name: \\\"\$name\\\"\" /opt/pi-plugins/agent-tasks/src/guide-plugins.tsx || exit 1
     done"
 # As the plugin runs it, so with its packages, and as locked down as here
 check "changes an image" "node --input-type=module -e '
@@ -156,7 +156,7 @@ check "switches Notion tasks on and off" \
   "on=\$HOME/.local/state/agent-tasks/on; notion-tasks resume && test -f \$on && notion-tasks pause && test ! -e \$on"
 # Not the folders above, which Kubernetes owns: tests/test_live_code.py checks those
 check "keeps the other plugins and settings from the agent" \
-  "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path \( -path /opt/pi-plugins/agent-tasks -o -path '$rules/*' \) -prune -o \( ! -user root -o -type f -perm /022 -o -type d -perm /022 \) -print)\" || exit 1; done"
+  "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path \( -path /opt/pi-plugins/agent-tasks/src -o -path '$rules/*' \) -prune -o \( ! -user root -o -type f -perm /022 -o -type d -perm /022 \) -print)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"
 check "refuses the agent as the owner" "$sign_in -o /dev/null -w '%{http_code}' | grep -qx 403"
 report "signs in the owner after the login" login_signs_in
