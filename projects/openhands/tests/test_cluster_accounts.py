@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -75,7 +76,7 @@ def run(target: Path, *command: str, answer: str = "", **env: str) -> tuple[int,
     return done.returncode, done.stdout + done.stderr
 
 
-def outputs(target: Path, values: dict[str, object]) -> None:
+def outputs(target: Path, values: Mapping[str, object]) -> None:
     text = json.dumps({name: {"value": value} for name, value in values.items()})
     (target.parent / "outputs").write_text(text)
 
