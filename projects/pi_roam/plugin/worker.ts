@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
-import { chord, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { chord, defineExtension, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import {
 	HarnessPlugins,
 	SessionHarness,
@@ -25,11 +25,18 @@ import { SandboxesKind, SessionHistory } from "./contract.ts";
 import { GOAL_GATE } from "./goal-gate.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
 import { tasksPlugin } from "./plugin.ts";
+import { REVIEW_SECTION } from "./review-section.ts";
 import { lacksMachine, NOT_KNOWN, noMachine, refusal, usesMachine } from "./sandbox-gate.ts";
 
 export default defineFacet((host) => {
 	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
 		self.contribute(HarnessPlugins, [AUTOMATION_GATE]);
+		return {};
+	});
+	contribute(host, tasksPlugin.id("review-section"), (self) => {
+		self.contribute(HarnessPlugins, [
+			defineExtension({ name: tasksPlugin.id("review-section"), sections: [REVIEW_SECTION] }),
+		]);
 		return {};
 	});
 	contribute(host, tasksPlugin.id("goal-gate"), (self) => {
