@@ -113,8 +113,13 @@ def _tool() -> Tool:
 
 
 def _openhands() -> httpx.Client:
-    headers = {"X-Session-API-Key": setting("LOCAL_BACKEND_API_KEY")}
-    return httpx.Client(base_url=BASE_URL, headers=headers, timeout=TIMEOUT_SECONDS)
+    """On the cluster it is in another pod. It answers only to its public name."""
+    headers = {
+        "X-Session-API-Key": setting("LOCAL_BACKEND_API_KEY"),
+        "Host": setting("UI_HOST"),
+    }
+    url = os.environ.get("OPENHANDS_URL") or BASE_URL
+    return httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT_SECONDS)
 
 
 @contextmanager
