@@ -41,6 +41,7 @@ spec:
               - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
+              - BLOCKED_ADDRESSES
     # The Kubernetes API, and nothing else on that machine. Policies see its real
     # address, not the service's. The deploy looks it up: this repo is public.
     - to:
@@ -135,6 +136,7 @@ spec:
               - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
+              - BLOCKED_ADDRESSES
       ports:
         - {port: 443, protocol: TCP}
 ---

@@ -16,7 +16,10 @@ def last_line(instruction: str) -> str:
 
 
 def test_source_images_are_pinned() -> None:
-    sources = re.findall(r"^FROM (\S+)|--from=(\S+)", DOCKERFILE, re.MULTILINE)
+    # `skill` is a folder of this repo, which `make image` names
+    sources = re.findall(
+        r"^FROM (\S+)|--from=(?!skill )(\S+)", DOCKERFILE, re.MULTILINE
+    )
 
     assert sources
     for source in ("".join(pair) for pair in sources):

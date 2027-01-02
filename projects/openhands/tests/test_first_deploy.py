@@ -103,7 +103,7 @@ def test_apps_need_the_new_platform(tmp_path: Path) -> None:
     login.write_text("login")
 
     code, log = run(
-        tmp_path, RASPBERRY / "scripts/deploy-apps.sh", CLUSTER_LOGIN=str(login)
+        tmp_path, RASPBERRY / "scripts/deploy-apps.sh", NEW_CLUSTER=str(login)
     )
 
     assert code != 0

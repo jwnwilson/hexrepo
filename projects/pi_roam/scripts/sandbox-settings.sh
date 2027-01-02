@@ -6,6 +6,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source ../raspberry_kube/scripts/target.sh
 settings=$(kubectl get configmap sandbox-settings -n pi-roam --ignore-not-found \
   -o jsonpath='{.metadata.name} {.data.number} {.data.memoryGb} {.data.cpus}')
 # A name, so that settings without values don't look like none

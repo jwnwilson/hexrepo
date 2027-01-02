@@ -1,13 +1,13 @@
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
-  name: letsencrypt
+  name: CERTIFICATE_ISSUER
 spec:
   acme:
     server: ACME_SERVER
     email: ACME_EMAIL # The deploy fills it in: this repo is public
     privateKeySecretRef:
-      name: letsencrypt
+      name: CERTIFICATE_ISSUER
     solvers:
       - http01:
           ingress:

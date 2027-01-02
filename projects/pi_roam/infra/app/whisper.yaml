@@ -26,7 +26,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
-        kubernetes.io/hostname: desktop-worker-01
+        kubernetes.io/hostname: AGENT_NODE
       tolerations:
         - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
       securityContext:

@@ -1,10 +1,19 @@
 #!/bin/bash
 # Builds a small cluster from empty machines in Docker with the real playbook, and
-# checks it. Touches no real node. Needs about 3 GB of memory and 5 minutes.
-# shellcheck disable=SC2016 # The machines expand what is in single quotes
+# checks it. "home" is a control plane and a worker. "rented" is one server with a
+# public address and its firewall. Touches no real node. Each needs about 3 GB of
+# memory and 5 minutes, and both can run at once.
+# Usage: check-nodes.sh home | rented
+# shellcheck disable=SC2016,SC2329 # The machines expand what is in single quotes, and
+# report calls the functions
 set -euo pipefail
 
 cd "$(dirname "$0")/../infra/nodes"
+kind=${1:-}
+if [[ $kind != home && $kind != rented ]]; then
+  echo "Usage: check-nodes.sh home | rented" >&2
+  exit 2
+fi
 name=nodes-check-$$
 work=$(mktemp -d)
 STEP_LIMIT=720 # Seconds. Longer than the playbook gives one node to join
@@ -45,7 +54,8 @@ report() { # description, command...
   fi
 }
 # shellcheck disable=SC2120 # report passes the arguments
-play() { "$ANSIBLE_PLAYBOOK" -i "$work/inventory.yaml" -e kubeconfig="$work/login.yaml" \
+inventory=$work/inventory.yaml
+play() { "$ANSIBLE_PLAYBOOK" -i "$inventory" -e kubeconfig="$work/login.yaml" \
   -e '{"boot_time_command": "systemctl show --value -p UserspaceTimestampMonotonic"}' playbook.yaml "$@"; }
 on() { docker exec "$name-$1" "${@:2}"; }
 
@@ -60,11 +70,13 @@ docker network rm "$name" > /dev/null
 docker network create --subnet "$range" "$name" > /dev/null
 address() { python3 -c 'import ipaddress, sys; print(ipaddress.ip_network(sys.argv[1])[int(sys.argv[2])])' "$range" "$1"; }
 
-{
+start_inventory() {
   echo "cluster:"
   echo "  vars: {ansible_user: pi, ansible_host: 127.0.0.1, ansible_ssh_private_key_file: $work/key}"
   echo "  children:"
-} > "$work/inventory.yaml"
+  printf '    control_plane:\n      hosts:\n'
+}
+start_inventory > "$inventory"
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 machine() { # name, last part of its address, inventory settings
   local port
@@ -74,16 +86,81 @@ machine() { # name, last part of its address, inventory settings
     -v /lib/modules:/lib/modules:ro -p "127.0.0.1:$port:22" nodes-check > /dev/null
   docker exec -i "$name-$1" sh -c 'install -d -o pi -m 700 /home/pi/.ssh &&
     cat > /home/pi/.ssh/authorized_keys && chown pi /home/pi/.ssh/authorized_keys' < "$work/key.pub"
-  echo "        $1: {ansible_port: $port, node_address: $(address "$2"), $3}" >> "$work/inventory.yaml"
+  echo "        $1: {ansible_port: $port, node_address: $(address "$2"), $3}" >> "$inventory"
 }
-printf '    control_plane:\n      hosts:\n' >> "$work/inventory.yaml"
+starts() { report "$1 starts" sh -c "for _ in \$(seq 60); do docker exec $name-$1 systemctl is-active ssh && exit; sleep 1; done; exit 1"; }
+
+if [[ $kind == rented ]]; then
+  machine rented 4 ""
+  printf '    workers: {hosts: {}}\n' >> "$inventory"
+  # Another machine on the internet
+  docker run -d --network "$name" --name "$name-visitor" nodes-check sleep infinity > /dev/null
+  starts rented
+  admin() { echo "{\"firewall_addresses\": [\"$1\"], \"agent_node\": \"rented\"}"; }
+  report "a dry run works on an empty machine" play --check --diff -e "$(admin 192.0.2.1/32)"
+  locked_out() { ! play -e "$(admin 192.0.2.1/32)" && ! on rented test -e /usr/local/bin/k3s; }
+  report "a wrong address stops it before K3s is installed" locked_out
+  opens_again() {
+    for _ in {1..40}; do
+      on rented nft list table inet agents_firewall || return 0
+      sleep 2
+    done
+    return 1
+  }
+  report "and the server opens again by itself" opens_again
+  # Docker passes this computer's connections on from the first address
+  mine=$(admin "$(address 1)/32")
+  report "with the right one, the cluster installs" play -e "$mine"
+  # DNS for pods only becomes ready once it can reach the Kubernetes API
+  pods_work() {
+    for _ in {1..60}; do # K3s makes it a little after it starts
+      on rented k3s kubectl get -n kube-system deployment/coredns && break
+      sleep 2
+    done
+    on rented k3s kubectl rollout status -n kube-system deployment/coredns --timeout=3m
+  }
+  report "pods work behind the firewall" pods_work
+  on rented sh -c 'for port in 80 8472; do setsid python3 -m http.server $port > /dev/null 2>&1 & done'
+  visit() { on visitor curl -sk -o /dev/null -m 5 "$1://$(address 4):$2"; }
+  refused() { # Nothing answers at all
+    local port code
+    for port in 22 6443 8472 10250; do
+      code=0
+      visit https "$port" || code=$?
+      ((code == 28)) || { echo "Port $port: curl ended with $code"; return 1; }
+    done
+  }
+  report "anybody can open a website" visit http 80
+  report "but not SSH, the Kubernetes API, or what nodes use" refused
+  on rented systemctl restart k3s # Kubernetes writes its own rules again
+  report "also after K3s restarts" refused
+  again_rented() { play -e "$mine" && ! grep -E 'changed=[1-9]' "$work/log"; }
+  report "running it again changes nothing" again_rented
+  still_closed() {
+    ! play -e "$(admin 192.0.2.1/32)" || return 1
+    for _ in {1..40}; do
+      if grep -qF "$(address 1)" <<< "$(on rented nft list table inet agents_firewall)"; then
+        refused
+        return
+      fi
+      sleep 2
+    done
+    return 1
+  }
+  report "a wrong address later brings the last rules back" still_closed
+  docker restart "$name-rented" > /dev/null
+  starts rented
+  report "the firewall is there after a restart" on rented systemctl is-active agents-firewall
+  report "and refuses the same" refused
+  exit
+fi
+
 machine master 2 'node_taints: ["node-role.kubernetes.io/control-plane:NoSchedule"], cable_and_wifi: true, restart_every_night: true'
-printf '    workers:\n      hosts:\n' >> "$work/inventory.yaml"
+printf '    workers:\n      hosts:\n' >> "$inventory"
 machine worker 3 'node_labels: [dedicated=inference, node-type=llm-api], node_taints: ["dedicated=inference:NoSchedule"]'
 
-for machine in master worker; do
-  report "$machine starts" sh -c "for _ in \$(seq 60); do docker exec $name-$machine systemctl is-active ssh && exit; sleep 1; done; exit 1"
-done
+starts master
+starts worker
 
 # A cluster set up by hand, like the first one
 on worker touch /usr/local/bin/k3s

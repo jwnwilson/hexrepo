@@ -172,7 +172,7 @@ locked_down() { # name, user, folders to write in, more arguments
 docker run --rm --platform linux/amd64 --user 0 -v "$NAME-ssh:/ssh" \
   -v "$NAME-socket:/socket" "$IMAGE" chown 10001:10001 /ssh /socket
 locked_down "$SANDBOX" 10001 /run/sshd-config --restart always \
-  --hostname sandbox-0 -p 127.0.0.1::2222 \
+  --hostname sandbox-0 -p 127.0.0.1::2222 -e PREVIEW_DOMAIN=example.com \
   -v "$NAME-home:/home/pi" -v "$NAME-ssh:/var/lib/sandbox-ssh" \
   -v "$NAME-socket:/run/docker-agent" \
   -v "$made_up/public:/run/ssh-keys:ro" "$IMAGE" /opt/sandbox/bin/start
@@ -206,6 +206,10 @@ report "has them in a login shell too" over_ssh right "bash -lc '$tools'"
 # shellcheck disable=SC2016 # The same
 report "gives a sandbox no Claude key" over_ssh right \
   'test -z "${ANTHROPIC_API_KEY+set}" && test ! -e /etc/roam-key'
+
+# shellcheck disable=SC2016 # The same
+report "can show a preview at its own address" over_ssh right \
+  'test "$SANDBOX_URLS" = https://sandbox-pi-1.example.com && node /opt/sandbox/sandbox.mjs list'
 
 # The server trusts what a command here answers, and the agent owns the home folder
 real_command() { # the agent's ~/.bashrc

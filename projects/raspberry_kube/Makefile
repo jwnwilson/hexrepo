@@ -12,6 +12,8 @@ ROLLOUT_TIMEOUT ?= 300s
 	nodes-check nodes-apply nodes-test platform-apply platform-test \
 	secret edge-plan edge-apply edge-forget dns-plan dns-apply tf-test
 
+# Which cluster: home, or the full path of a target's folder. See README.md
+export TARGET ?= home
 DNS_TF := terraform -chdir=infra/tf/aws/dns
 # Terraform can't read an `aws login` session itself
 DNS_LOGIN = TF_VAR_ingress_ip=$$(./scripts/tunnel-address.sh) || exit 1; \
@@ -27,12 +29,44 @@ EDGE_LOGIN = DIGITALOCEAN_TOKEN=$$(ENV_FILE=../raspberry_kube/.env.edge ../openh
 	creds=$$(aws configure export-credentials --format env) \
 	|| { echo "Sign in to AWS first: aws login"; exit 1; }; \
 	export DIGITALOCEAN_TOKEN TF_VAR_ssh_key_fingerprint; eval "$$creds"
-# The login that nodes-apply saves
-NEW_CLUSTER ?= $(HOME)/.kube/new-cluster.yaml
-ANSIBLE := 2.21.7
-ANSIBLE_PLAYBOOK := uvx --from ansible-core==$(ANSIBLE) ansible-playbook
+export ANSIBLE := 2.21.7
+# These two change a whole cluster, so they never guess which
+NAMED = [ "$(origin TARGET)" != file ] || { echo "Say which cluster, such as TARGET=~/clusters/acme"; exit 1; }
 # The server Terraform made, unless you give another with IP=<address>
 SERVER = ip="$(IP)"; [ -n "$$ip" ] || ip=$$(./scripts/edge-address.sh) || exit 1
+
+# What only home has. These use the usual login, which is home's
+.PHONY: home-only
+temporal-up temporal-down temporal-status secrets-check edge-plan edge-apply edge-forget tunnel-server \
+tunnel-deploy tunnel-status traefik-check agent-access-on agent-access-off agent-access-verify dns-plan dns-apply: home-only
+home-only:
+	@[ "$(TARGET)" = home ] || { echo "Only for home"; exit 1; }
+
+.PHONY: check up verify down
+## Check a target's tools, settings and cluster. Changes nothing
+check:
+	@./scripts/check.sh
+
+## Set up a target's whole cluster, or bring it up to date. Asks first
+up:
+	@$(NAMED); ./scripts/up.sh
+
+## Check a target's nodes, apps, certificates, sites and agents
+verify:
+	@./scripts/verify.sh
+
+## Delete a target. Asks first, and refuses a protected one
+down:
+	@$(NAMED); ./scripts/down.sh
+
+.PHONY: backup restore
+## Copy Pi Roam's sessions and settings to ~/cluster-backups. Stops it meanwhile. Asks first
+backup:
+	@./scripts/backup.sh save
+
+## Put a copy back, over what is there: make restore FILE=... TARGET=... Asks first
+restore:
+	@$(NAMED); ./scripts/backup.sh restore "$(FILE)"
 
 ## Scale Temporal back up: DB first, then server/UI, then workers
 temporal-up:
@@ -61,19 +95,12 @@ tunnel-check:
 secrets-check:
 	@./scripts/check-secrets.sh
 
-## Install OpenHands and Pi Roam on the new cluster. Asks first
+## Install the agents on a new cluster. Asks first
 apps-apply:
-	@read -p "This installs OpenHands and Pi Roam on the new cluster. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
-	@CLUSTER_LOGIN="$(NEW_CLUSTER)" ./scripts/deploy-apps.sh
+	@bash -c 'source scripts/target.sh && confirm "This installs $$APPS on the new cluster." && ./scripts/deploy-apps.sh'
 
-## Check nodes, apps, certificates, sites and both agents, on the cluster kubectl uses
-# "make" and not $(MAKE), which would run all of this even for make -n
-cluster-verify:
-	@failed=0; ./scripts/check-cluster.sh || failed=1; \
-	echo "OpenHands"; make -s -C ../openhands k3s-verify k3s-claude-status || failed=1; \
-	echo "Pi Roam"; make -s -C ../pi_roam verify || failed=1; \
-	echo "What the agents may do"; ./scripts/agent-access-verify.sh || failed=1; \
-	[ $$failed = 0 ] && echo "Everything works." || { echo "Something failed. See the lines above."; exit 1; }
+## The same as verify
+cluster-verify: verify
 
 ## Save the clipboard as a secret: make secret NAME=DIGITALOCEAN_TOKEN
 secret:
@@ -94,31 +121,28 @@ edge-forget:
 	@$(EDGE_LOGIN); $(EDGE_TF) init -input=false > /dev/null && $(EDGE_TF) state rm digitalocean_droplet.tunnel
 
 ## Show what nodes-apply would change on each node. Changes nothing
-nodes-check: infra/nodes/inventory.yaml
-	@cd infra/nodes && $(ANSIBLE_PLAYBOOK) -i inventory.yaml playbook.yaml --check --diff
+nodes-check:
+	@./scripts/nodes.sh check
 
 ## Turn fresh machines into a K3s cluster. Refuses nodes it didn't set up. Asks first
-nodes-apply: infra/nodes/inventory.yaml
-	@grep -E '^ +[a-z0-9-]+:$$|ansible_host' infra/nodes/inventory.yaml
-	@read -p "This installs K3s on the machines above, and may restart them. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
-	@cd infra/nodes && $(ANSIBLE_PLAYBOOK) -i inventory.yaml playbook.yaml
+nodes-apply:
+	@./scripts/nodes.sh apply
 
 ## Build a small cluster in Docker with the same playbook. Touches no real node
 nodes-test:
-	@ANSIBLE_PLAYBOOK="$$(uv tool run --from ansible-core==$(ANSIBLE) which ansible-playbook)" ./scripts/check-nodes.sh
+	@ANSIBLE_PLAYBOOK="$$(uv tool run --from ansible-core==$(ANSIBLE) which ansible-playbook)" ./scripts/check-nodes.sh home & home=$$!; \
+	ANSIBLE_PLAYBOOK="$$(uv tool run --from ansible-core==$(ANSIBLE) which ansible-playbook)" ./scripts/check-nodes.sh rented; rented=$$?; \
+	wait $$home && [ $$rented = 0 ]
 
-## Install Traefik, cert-manager, Rancher and monitoring on the new cluster. Asks first
+## Install Traefik, cert-manager, Rancher and monitoring on a new cluster. Asks first
 platform-apply:
-	@KUBECONFIG="$(NEW_CLUSTER)" kubectl get nodes
-	@read -p "This installs or updates the platform on the cluster above. Type new-cluster to go on: " name; [ "$$name" = "new-cluster" ]
-	@CLUSTER_LOGIN="$(NEW_CLUSTER)" ./scripts/deploy-platform.sh
+	@bash -c 'source scripts/target.sh && KUBECONFIG=$$NEW_LOGIN kubectl get nodes && \
+		confirm "This installs or updates the platform on the cluster above." && ./scripts/deploy-platform.sh'
 
 ## Install the platform on an empty cluster in Docker. Touches no real cluster
 platform-test:
-	@./scripts/check-platform.sh
-
-infra/nodes/inventory.yaml:
-	@echo "Copy infra/nodes/inventory.example.yaml to infra/nodes/inventory.yaml, and fill in your machines."; exit 1
+	@./scripts/check-platform.sh tunnel
+	@./scripts/check-platform.sh direct
 
 ## Install or update the tunnel on its server. Add IP=<address> for one Terraform didn't make
 tunnel-server:
@@ -146,8 +170,8 @@ traefik-check:
 
 ## Show Traefik and its last messages
 traefik-status:
-	kubectl get pods -n traefik -o wide
-	kubectl logs -n traefik deployment/traefik --tail=20
+	@./scripts/on-target.sh kubectl get pods -n traefik -o wide
+	@./scripts/on-target.sh kubectl logs -n traefik deployment/traefik --tail=20
 
 ## Let the agents read the cluster, and OpenHands' agent run things in agent-work. Asks first
 agent-access-on:
@@ -168,6 +192,8 @@ tf-test:
 	$(DNS_TF) test
 	$(EDGE_TF) init -backend=false -input=false > /dev/null
 	$(EDGE_TF) test
+	@for folder in infra/tf/server/* infra/tf/dns/* infra/tf/auth/*; do echo "$$folder"; \
+		terraform -chdir=$$folder init -backend=false -input=false > /dev/null && terraform -chdir=$$folder test || exit 1; done
 
 ## Show what dns-apply would change
 dns-plan:

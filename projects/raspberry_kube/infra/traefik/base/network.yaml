@@ -1,4 +1,4 @@
-# Only the tunnel may connect. Traefik may reach DNS, the Kubernetes API and any pod,
+# Who may connect depends on the entry: see ../tunnel and ../direct. Traefik may reach DNS, the Kubernetes API and any pod,
 # but not the home network or the internet.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -7,15 +7,6 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: frp}
-          podSelector:
-            matchLabels: {app: frpc}
-      ports:
-        - {port: 8000, protocol: TCP}
-        - {port: 8443, protocol: TCP}
   egress:
     - to:
         - namespaceSelector: {}
