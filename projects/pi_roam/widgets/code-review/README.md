@@ -14,7 +14,13 @@ python3 /path/to/hexrepo/projects/pi_roam/widgets/code-review/build.py < /tmp/re
 In Pi Roam Code Mode, create and open the widget in the shared session:
 
 ```js
-const html = await tools.read({path:'/tmp/review.html'});
+const path = '/tmp/review.html';
+const lines = Number((await tools.bash({command:'wc -l < /tmp/review.html'})).output);
+const pages = [];
+for (let offset = 1; offset <= lines; offset += 6) {
+  pages.push(await tools.read({path, offset, limit:6}));
+}
+const html = pages.join('\n');
 const {widget} = await tools.pi__html_widgets__widget__make({name:'Code review', html});
 await tools.pi__things__workspace__open({thing:widget});
 ```
@@ -29,6 +35,6 @@ Read the widget HTML for its embedded `snapshot` (`id` and ordered `files`, each
 ['s', ['comment:'+snapshot.id+':'+uniqueId], {anchor:'0:file', author:'Review agent', body:'...', at:Date.now()}]
 ```
 
-Use a fresh ID per message so concurrent replies don't overwrite one another. Authors are display labels, not verified signatures. Widget state is capped at 1 MiB; start another review if it fills up. Share the session only with intended reviewers and grant write access to commenters.
+Use a fresh ID per message so concurrent replies don't overwrite one another. Authors are display labels, not verified signatures. Widget state is capped at 1 MiB; start another review if it fills up. Share only with intended reviewers. Widget Read access permits commenting; reserve Write (which can replace the HTML) for maintainers.
 
 Run the parser tests here with `python3 -m unittest`.

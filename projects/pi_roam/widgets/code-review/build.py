@@ -63,8 +63,13 @@ def parse(patch):
 def render(patch):
     data = dict(id=hashlib.sha256(patch.encode()).hexdigest(), files=parse(patch))
     template = Path(__file__).with_name('widget.html').read_text()
-    return template.replace('/*SNAPSHOT*/null', json.dumps(data).replace('<', r'\u003c'))
+    # Keep even a very long source line readable through Roam's paged file tool.
+    payload = json.dumps(data, ensure_ascii=True)
+    chunks = [json.dumps(payload[i:i + 2048]).replace('<', r'\u003c')
+              for i in range(0, len(payload), 2048)]
+    expression = 'JSON.parse([\n' + ',\n'.join(chunks) + '\n].join(""))'
+    return template.replace('/*SNAPSHOT*/null', expression)
 
 
 if __name__ == '__main__':
-    print(render(sys.stdin.read()))
+    print(render(sys.stdin.buffer.read().decode('utf-8', 'replace')))
