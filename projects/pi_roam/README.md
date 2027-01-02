@@ -170,7 +170,7 @@ The first time that you use a higher number, for each new sandbox:
 2. Add its SSH machine in Global, as in [Set up the sandboxes](#set-up-the-sandboxes).
 3. Wait a minute, run `make sandbox-key` from an updated `main`, then **Test connection**.
 
-The page shows the memory that each uses, about every 30 seconds. [infra/app/sandbox-defaults](infra/app/sandbox-defaults) has the number, memory and CPUs for a first install only. On the cluster they are in the ConfigMap `sandbox-settings`. The [manager](manager) service makes the changes, because Pi Roam itself may not.
+The page shows the memory that each uses, about every 30 seconds. Its pie is green below 50% of the limit, yellow from 50%, and red from 75%. Docker's memory isn't in the pie. [infra/app/sandbox-defaults](infra/app/sandbox-defaults) has the number, memory and CPUs for a first install only. On the cluster they are in the ConfigMap `sandbox-settings`. The [manager](manager) service makes the changes, because Pi Roam itself may not.
 
 ### What a preview can't do
 
