@@ -96,7 +96,14 @@ def test_deploy_downloads_the_images_before_it_stops_anything(cluster: Path) -> 
     assert code == 0, output
     assert downloaded < steps.index("apply -f -")
 
+    # GitHub does only this before it waits for the agents
     (cluster / "bin/applied").unlink()
+    only = ("--keep-secrets", "--only-download")
+    code, output = run(cluster, "deploy.sh", *only, SECRETS_VERSION="c" * 64)
+    assert code == 0, output
+    assert recorded(cluster, "calls").count("\nwait ") == 2
+    assert recorded(cluster, "applied") == ""
+
     code, _ = run(cluster, "deploy.sh", PULL_EXIT="1")
     assert code == 1
     assert recorded(cluster, "applied") == ""

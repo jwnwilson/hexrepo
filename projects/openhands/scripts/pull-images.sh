@@ -70,7 +70,9 @@ trap remove EXIT
 kubectl create -n "$namespace" -f - <<< "$(print_pod)" > /dev/null
 if ! kubectl wait -n "$namespace" "pod/$POD" --for=jsonpath='{.status.phase}'=Succeeded \
   --timeout="$TIMEOUT" > /dev/null; then
-  kubectl get events -n "$namespace" --field-selector "involvedObject.name=$POD" >&2 || true
-  echo "The images could not be downloaded. Nothing was changed, and the old version still runs." >&2
+  # GitHub's log is public, and an error can name a server of the home network
+  kubectl get events -n "$namespace" --field-selector "involvedObject.name=$POD" |
+    sed -E 's/[0-9]+(\.[0-9]+){3}|([0-9a-fA-F]{0,4}:){3,}[0-9a-fA-F]*/<address>/g' >&2 || true
+  echo "The images could not be downloaded. Nothing was changed, settings and who has access included." >&2
   exit 1
 fi

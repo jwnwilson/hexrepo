@@ -101,6 +101,7 @@ def pulls(tmp_path: Path) -> Path:
 case "$1" in
   create) cat > "{tmp_path}/pod.yaml" ;;
   wait) exit "${{WAIT_EXIT:-0}}" ;;
+  get) echo "lookup ghcr.io on 192.0.2.53:53 and [2001:db8::1]:53: no such host" ;;
 esac""",
     )
     manifests = [
@@ -140,6 +141,8 @@ def test_it_fails_and_cleans_up_when_a_download_fails(pulls: Path) -> None:
 
     assert result.returncode == 1
     assert "Nothing was changed" in result.stderr
+    # The log is public
+    assert "lookup ghcr.io on <address>:53 and [<address>]:53" in result.stderr
     assert (pulls / "calls").read_text().splitlines()[-1].startswith("delete ")
 
 
