@@ -77,7 +77,9 @@ names=$(./scripts/names.sh | python3 -c 'import json, sys; print(json.dumps(sys.
 export TF_VAR_name=$TARGET_NAME TF_VAR_domain=$DOMAIN TF_VAR_names=$names
 if [[ $part == server ]]; then
   TF_VAR_ssh_public_key=$(./scripts/ssh-key.sh public)
-  export TF_VAR_ssh_public_key
+  # For a provider with a firewall of its own
+  TF_VAR_admin_addresses=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1].split()))' "$ADMIN_ADDRESSES")
+  export TF_VAR_ssh_public_key TF_VAR_admin_addresses
 elif [[ $part == dns ]]; then
   # To delete records it doesn't matter, and the server may be gone already
   TF_VAR_address=192.0.2.1

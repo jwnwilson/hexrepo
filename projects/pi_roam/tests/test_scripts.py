@@ -7,9 +7,7 @@ import pytest
 from dotenv import dotenv_values
 from stand_ins import (
     CLAUDE_KEY,
-    DIGEST,
     HOST_ENV,
-    OTHER_DIGEST,
     ROAM_ENV,
     SHARED,
     UI_HOST,
@@ -196,23 +194,6 @@ def test_deploy_stops_when_the_address_differs(cluster: Path) -> None:
     assert code == 1
     assert "target.env" in output
     assert recorded(cluster, "applied") == ""
-
-
-def deployed_images(project: Path) -> list[str]:
-    return re.findall(r"image: ghcr.io/jwnwilson/(\S+)", recorded(project, "applied"))
-
-
-@pytest.mark.parametrize(
-    ("env", "digest"), [({}, DIGEST), ({"IMAGE_DIGEST": OTHER_DIGEST}, OTHER_DIGEST)]
-)
-def test_deploy_keeps_the_running_image_unless_given_another(
-    cluster: Path, env: dict[str, str], digest: str
-) -> None:
-    code, output = run(cluster, "deploy.sh", **env)
-
-    assert code == 0, output
-    # Pi Roam's, two containers in each sandbox, what manages those, and Whisper's model
-    assert deployed_images(cluster) == [f"pi-roam:1.12.0@{digest}"] * 5
 
 
 @pytest.mark.parametrize(

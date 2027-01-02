@@ -365,7 +365,7 @@ def test_images_are_pinned(manifests: list[Manifest]) -> None:
     for pod in pod_specs(manifests):
         for item in containers(pod):
             # The deploy fills in ours, and tests/test_scripts.py checks that
-            pinned = r"\S+:[\w.-]+@(sha256:[0-9a-f]{64}|IMAGE_DIGEST)"
+            pinned = r"\S+:[\w.-]+@(sha256:[0-9a-f]{64}|(SANDBOX_)?IMAGE_DIGEST)"
             assert re.fullmatch(pinned, item["image"]), item["name"]
 
 

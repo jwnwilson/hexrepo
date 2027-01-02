@@ -230,6 +230,8 @@ def test_a_server_whose_installation_failed_is_not_forgotten(target: Path) -> No
     assert "costs money" in output
     given = (target.parent / "environment-of-terraform").read_text()
     assert "TF_VAR_exists=true" in given
+    # For a provider that has a firewall of its own
+    assert 'TF_VAR_admin_addresses=["198.51.100.7/32", "203.0.113.0/24"]' in given
 
 
 def test_another_provider_waits_until_the_first_server_is_gone(target: Path) -> None:
@@ -267,7 +269,8 @@ def test_every_provider_gives_the_same_answers(part: str, expected: set[str]) ->
         assert re.search(r'(?m)^ +backend "local" \{\}', text), folder
         assert (folder / ".terraform.lock.hcl").exists()
         if part == "server":
-            assert re.search(r'(?m)^resource "\w+" "server"', text), folder
+            # Only the machine, or an address alone would count as one that costs money
+            assert len(re.findall(r'(?m)^resource "\w+" "server"', text)) == 1, folder
 
 
 @pytest.mark.parametrize("fails_at", ["wait pod roam-0", "apply -f", "exec backup"])

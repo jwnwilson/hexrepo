@@ -26,46 +26,17 @@ ADD --chmod=644 --checksum=sha256:62b2a45b05ee59acb4a5341b33ee35e041395d378d418a
 ADD --chmod=644 --checksum=sha256:929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df https://huggingface.co/Systran/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f/tokenizer.json /opt/whisper-model/
 ADD --chmod=644 --checksum=sha256:ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf https://huggingface.co/Systran/faster-whisper-small.en/resolve/d1d751a5f8271d482d14ca55d9e2deeebbae577f/vocabulary.txt /opt/whisper-model/
 
-# The Notion tasks: the rules, which OpenHands shares, and the plugin that runs
-# them. All root's, so the agent can't change them.
+# What the Notion tasks' rules need. The rules themselves and our plugin aren't in the
+# image: they are mounted in these folders, so that they can change while Pi Roam runs.
+# All root's, so the agent can't change them.
 COPY pi_roam/pyproject.toml pi_roam/uv.lock /opt/harness-helper/
 RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
   --python /usr/bin/python3 --project /opt/harness-helper \
   && rm /opt/harness-helper/.venv/.lock
-COPY openhands/src/harness_helper /opt/harness-helper/src/harness_helper
 COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
-RUN mkdir -p /opt/pi-plugins/agent-tasks
-COPY --chmod=644 \
-  pi_roam/plugin/automation-gate.ts \
-  pi_roam/plugin/board.module.css pi_roam/plugin/board.tsx \
-  pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
-  pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
-  pi_roam/plugin/forks.ts pi_roam/plugin/goal-gate.ts \
-  pi_roam/plugin/guide.module.css pi_roam/plugin/guide.tsx \
-  pi_roam/plugin/guide-plugins.tsx pi_roam/plugin/history.ts \
-  pi_roam/plugin/inbox.ts pi_roam/plugin/manager.ts pi_roam/plugin/messages.ts \
-  pi_roam/plugin/names.ts pi_roam/plugin/notice.tsx pi_roam/plugin/occupancy.ts \
-  pi_roam/plugin/package.json pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
-  pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
-  pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
-  pi_roam/plugin/sandbox-gate.ts pi_roam/plugin/sandbox-keeper.ts \
-  pi_roam/plugin/sandbox-list.module.css \
-  pi_roam/plugin/sandbox-list.tsx pi_roam/plugin/sandbox-pool.tsx pi_roam/plugin/sandbox-sight.ts \
-  pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
-  pi_roam/plugin/session-runs.ts \
-  pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
-  pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
-  pi_roam/plugin/styles.ts \
-  pi_roam/plugin/usage-breakdown.module.css pi_roam/plugin/usage-breakdown.ts \
-  pi_roam/plugin/usage-breakdown.tsx pi_roam/plugin/usage-charts.tsx \
-  pi_roam/plugin/usage-groups.ts pi_roam/plugin/usage-ledger.ts \
-  pi_roam/plugin/usage-report.ts pi_roam/plugin/usage-server.ts \
-  pi_roam/plugin/usage-store.ts pi_roam/plugin/usage.tsx \
-  pi_roam/plugin/web.tsx pi_roam/plugin/worker.ts \
-  /opt/pi-plugins/agent-tasks/
-# The board's page, which OpenHands shares too
-COPY --chmod=644 openhands/apps/task-board/extension.js \
-  /opt/pi-plugins/agent-tasks/board-page.js
+RUN cd /opt/harness-helper && mkdir -p /opt/pi-plugins/agent-tasks/src \
+  src/harness_helper/domain src/harness_helper/adaptor src/harness_helper/interactor
+COPY --chmod=644 pi_roam/image/agent-tasks/package.json /opt/pi-plugins/agent-tasks/
 # Schedules and webhooks, by T3 Labs. It has all of Pi Roam's access, so read what
 # changed before you raise the commit. Root's too, like the plugin above. No install
 # scripts, because none are needed.

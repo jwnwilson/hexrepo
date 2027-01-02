@@ -73,8 +73,10 @@ def test_tests_the_same_plugins_and_packages_as_in_the_image() -> None:
     versions = tested["devDependencies"] | tested["dependencies"]
     commit = versions["rcarmo-plugins"].rsplit("/", 1)[-1]
     packages = json.loads((IMAGE / "rcarmo/package.json").read_text())["dependencies"]
+    ours = json.loads((IMAGE / "agent-tasks/package.json").read_text())
 
     assert f"/pi-roam-plugins.git#{commit}:shared " in DOCKERFILE
+    assert ours["dependencies"] == tested["dependencies"]
     assert packages.items() <= versions.items()
 
 
@@ -123,16 +125,3 @@ def test_build_only_sees_the_files_it_needs() -> None:
     assert lines[0] == "*"
     assert all(line.startswith("!") for line in lines[1:])
     assert not re.search(r"env|pem|tfstate|\*", "".join(lines[1:]))
-
-
-def test_every_plugin_file_is_in_the_image() -> None:
-    # A forgotten one stops Pi Roam from starting
-    folder = IMAGE.parent / "plugin"
-    needed = {
-        path.name
-        for path in folder.iterdir()
-        # Not the types of a file that the build copies, which only the checks need
-        if path.suffix in {".ts", ".tsx", ".css"} and ".d.ts" not in path.name
-    } | {"plugin.json"}
-    for text in (DOCKERFILE, (IMAGE / "Dockerfile.dockerignore").read_text()):
-        assert needed <= set(re.findall(r"pi_roam/plugin/([\w.-]+)", text))

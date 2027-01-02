@@ -3,7 +3,8 @@
 # With --keep-secrets it needs no settings, and leaves the ones on the cluster as
 # they are. GitHub deploys that way. With --only-download as well, it stops after it has
 # downloaded the images. GitHub waits for working agents after that, not before.
-# It keeps the image that is running, unless IMAGE_DIGEST names another.
+# Pi Roam keeps the image that is running, unless IMAGE_DIGEST names another. The same
+# goes for the sandboxes and SANDBOX_IMAGE_DIGEST.
 set -euo pipefail
 shopt -s extglob
 
@@ -47,13 +48,13 @@ if ! kubectl get node "$AGENT_NODE" > /dev/null; then
   exit 1
 fi
 
-running() { # Prints one value of what is installed, or nothing
-  kubectl get statefulset roam -n "$NAMESPACE" --ignore-not-found -o jsonpath="{.spec.template.$1}"
+running() { # roam or sandbox, value. Prints one value of what is installed, or nothing
+  kubectl get statefulset "$1" -n "$NAMESPACE" --ignore-not-found -o jsonpath="{.spec.template.$2}"
 }
 # Pods only read most secrets when they start, so a change to one restarts them.
 # The Notion settings are read before every pass, so they don't need that.
 if "$keeps_secrets"; then
-  version=$(running 'metadata.annotations.pi-roam/secrets')
+  version=$(running roam 'metadata.annotations.pi-roam/secrets')
 else
   version=$(cat "$secrets"/!(notion.env) | shasum -a 256 | cut -d ' ' -f 1)
 fi
@@ -70,16 +71,20 @@ if "$keeps_secrets"; then
   fi
 fi
 # GitHub gives the image that it has just built. Set but empty is a mistake
-image=$(running 'spec.containers[?(@.name=="roam")].image')
+image=$(running roam 'spec.containers[?(@.name=="roam")].image')
 digest=${IMAGE_DIGEST-${image##*@}}
-if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-  echo "Which image? Set IMAGE_DIGEST to the digest that the Pi Roam workflow published." >&2
+sandbox_image=$(running sandbox 'spec.containers[?(@.name=="sandbox")].image')
+sandbox_image=${sandbox_image:-$digest} # None are installed yet
+sandbox_digest=${SANDBOX_IMAGE_DIGEST-${sandbox_image##*@}}
+for one in "$digest" "$sandbox_digest"; do
+  [[ "$one" =~ ^sha256:[0-9a-f]{64}$ ]] && continue
+  echo "Which image? Set IMAGE_DIGEST, and SANDBOX_IMAGE_DIGEST for the sandboxes, to the digest that the Pi Roam workflow published." >&2
   exit 1
-fi
+done
 settings=$(./scripts/sandbox-settings.sh)
 read -r sandboxes memory cpus <<< "$settings"
 ./scripts/render.sh "$sandboxes" "$memory" "$cpus" |
-  sed "s/SET_BY_DEPLOY/$version/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
+  sed "s/SET_BY_DEPLOY/$version/; s/SANDBOX_IMAGE_DIGEST/$sandbox_digest/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
@@ -180,22 +185,43 @@ old_pod=$(pod_id)
 if ! "$keeps_secrets"; then save_secrets; fi
 save_settings
 prepare_sandboxes
+# Before the rest, because a pod that starts needs them
+./scripts/update-code.sh send "$staging"
 SECONDS=0
 # One line for each address, or none
-awk -v addresses="$blocked" -v api="$kubernetes_api" '
-  BEGIN { count = split(addresses, each, " ") }
-  /- BLOCKED_ADDRESSES$/ {
-    for (i = 1; i <= count; i++) { line = $0; sub(/BLOCKED_ADDRESSES/, each[i] "/32", line); print line }
-    next
-  }
-  { sub(/KUBERNETES_API/, api); print }
-' "$staging/app.yaml" | kubectl apply -f -
+print_manifests() {
+  awk -v addresses="$blocked" -v api="$kubernetes_api" '
+    BEGIN { count = split(addresses, each, " ") }
+    /- BLOCKED_ADDRESSES$/ {
+      for (i = 1; i <= count; i++) { line = $0; sub(/BLOCKED_ADDRESSES/, each[i] "/32", line); print line }
+      next
+    }
+    { sub(/KUBERNETES_API/, api); print }
+  ' "$staging/app.yaml"
+}
+start_roam() {
+  print_manifests | kubectl apply -f - || return 1
+  kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
+}
+# First of all, or the new code would stay without a check if something else fails
+if ! start_roam; then
+  # Pi Roam doesn't start with a plugin that fails. The pod tries again by itself
+  ./scripts/update-code.sh undo "$staging"
+  # It may also have started with the new ones already, and keeps those until it loads again
+  if kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT" &&
+    ./scripts/update-code.sh reload "$staging"; then
+    echo "Pi Roam runs, with the old plugin and task rules." >&2
+  else
+    echo "Pi Roam may not run the old plugin and task rules. Look at 'make logs'." >&2
+  fi
+  exit 1
+fi
+[[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."
+./scripts/update-code.sh load "$staging"
 restart_sandboxes
 
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/hooks --timeout="$ROLLOUT_TIMEOUT"
-kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
-[[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."
 kubectl rollout status -n "$NAMESPACE" deployment/whisper --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-manager --timeout="$ROLLOUT_TIMEOUT"
 wait_for_sandboxes
