@@ -1,11 +1,12 @@
-// The Usage page's table: how much each project, person, session or model used, for all of them or those chosen.
+// The Usage page: how much each project, person, session or model used, and the charts, for all of them or those chosen.
 import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ThingViewProps, useAction, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useEffectEvent, useState } from "react";
-import type { UsageKind, UsageRow } from "./contract.ts";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import type { Breakdown, UsageKind, UsageRow } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./usage-breakdown.module.css";
+import { UsageCharts } from "./usage-charts.tsx";
 import { chosen, type Filter, GROUPINGS, type Group, type Grouping, groupsOf, optionsOf } from "./usage-groups.ts";
 
 const REFRESH_MS = 30_000;
@@ -19,15 +20,21 @@ const ALL: Filter = { project: "", person: "" };
 
 type UsageHeld = ThingViewProps<typeof UsageKind>["held"];
 
-export function UsageBreakdown({ held }: { readonly held: UsageHeld }) {
+type UsageBreakdownProps = {
+	readonly held: UsageHeld;
+	/** Shown instead without the Usage plugin, or to those who may not see whose use it was. */
+	readonly otherwise: ReactNode;
+};
+
+export function UsageBreakdown({ held, otherwise }: UsageBreakdownProps) {
 	const read = held.can.read;
 	const { overlap, error } = useAction(held);
 	const [days, setDays] = useState<Days>(7);
-	const [found, setFound] = useState<{ readonly days: Days; readonly rows: readonly UsageRow[] | null }>();
+	const [found, setFound] = useState<Breakdown | null>();
 	const load = useEffectEvent(async (signal: AbortSignal) => {
 		const result = await overlap((ctx: Context) => read!.breakdown({ days }, ctx));
 		// Another period may have been chosen meanwhile
-		if (result.kind === "done" && !signal.aborted) setFound({ days, rows: result.value.rows });
+		if (result.kind === "done" && !signal.aborted) setFound(result.value.found);
 	});
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another period is another question
 	useEffect(() => {
@@ -39,23 +46,23 @@ export function UsageBreakdown({ held }: { readonly held: UsageHeld }) {
 			clearInterval(timer);
 		};
 	}, [days]);
-	// Without the Usage plugin, the page says so itself
-	if (found?.rows === null) return null;
-	return <BreakdownCard days={days} onDays={setDays} problem={error} rows={found?.rows} />;
+	if (found === null) return otherwise;
+	return <BreakdownCard days={days} found={found} onDays={setDays} problem={error} />;
 }
 
 type BreakdownCardProps = {
 	readonly days: Days;
 	readonly onDays: (days: Days) => void;
 	readonly problem?: string | undefined;
-	/** Nothing until they are there. */
-	readonly rows: readonly UsageRow[] | undefined;
+	/** Nothing until it is there. */
+	readonly found: Breakdown | undefined;
 };
 
-export function BreakdownCard({ days, onDays, problem, rows }: BreakdownCardProps) {
+export function BreakdownCard({ days, found, onDays, problem }: BreakdownCardProps) {
 	const { t } = useMessages(messages);
 	const [by, setBy] = useState<Grouping>("project");
 	const [filter, setFilter] = useState(ALL);
+	const rows = found?.rows;
 	return (
 		<div className={styles.outer}>
 			<section aria-label={t("breakdown")} className={styles.card} data-usage-breakdown="">
@@ -100,6 +107,7 @@ export function BreakdownCard({ days, onDays, problem, rows }: BreakdownCardProp
 				{rows === undefined ? null : <UsageTable by={by} rows={chosen(rows, filter)} />}
 				<output className={styles.problem}>{problem}</output>
 			</section>
+			{found === undefined ? null : <UsageCharts filter={filter} found={found} />}
 		</div>
 	);
 }

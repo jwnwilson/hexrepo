@@ -18,7 +18,7 @@ export function serveUsage(host: FacetHost<PiRoamPrincipal>): void {
 				breakdown: async ({ days }, ctx) => {
 					// Never happens: only people get it
 					if (caller.kind !== "person") throw new Error("Only a person may read the usage");
-					return { rows: await breakdownFor(caller.person, days, runtime.value, ctx) };
+					return { found: await breakdownFor(caller.person, days, runtime.value, ctx) };
 				},
 			};
 		},

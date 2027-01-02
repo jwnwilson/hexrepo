@@ -128,7 +128,9 @@ it("opens the usage of all sessions from the coding sidebar, without a session",
 		await page.open("/?app=pi.coding.app");
 		await browser.click(USAGE);
 		await browser.wait(`document.querySelector('[data-usage-breakdown] tbody td')?.checkVisibility()`);
-		await browser.wait(`document.querySelector('[data-usage-pane="ready"] [data-usage-report]')?.checkVisibility()`);
+		await browser.wait(
+			`document.querySelector('[data-usage-chart="tokens"] [data-usage-segment="faux/one"]') !== null`,
+		);
 		assert.ok(
 			await browser.evaluate(`document.querySelector('${USAGE}')?.checkVisibility()`),
 			"the sidebar is there",

@@ -21,9 +21,11 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, type PagePerson, person, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { UsageKind, type UsageRow } from "../contract.ts";
+import { UsageAdmin } from "rcarmo-plugins/plugins/usage/contract.ts";
+import { type Breakdown, UsageKind, type UsageRow } from "../contract.ts";
 import { sessionFor } from "../sessions.ts";
 import { rememberSessions } from "../usage-breakdown.ts";
+import { reportOf } from "../usage-report.ts";
 import { eventually, piOf, rcarmo, startWorld, type World } from "./world.ts";
 
 let world: World;
@@ -80,17 +82,20 @@ function count(session: string, cost: number, day = today()): void {
 
 const remember = () => rememberSessions(world.server.host, world.server.dataDir, context);
 
-async function rowsFor(
+const rowsFor = async (...asked: Parameters<typeof breakdownOf>): Promise<UsageRow[] | null> =>
+	(await breakdownOf(...asked))?.rows ?? null;
+
+async function breakdownOf(
 	principal: PiRoamPrincipal,
 	days: 7 | 30 = 7,
 	{ world: { server }, thing }: Place = place,
-): Promise<UsageRow[] | null> {
+): Promise<Breakdown | null> {
 	return server.host.root(
 		async (ctx) => {
 			const held = await ctx.get(UsageKind.contract, { workspace: await piOf(ctx), thing });
 			const reader = withTicks(held, "read");
 			assert.ok(reader, "may not read it");
-			return (await reader.breakdown({ days }, ctx)).rows;
+			return (await reader.breakdown({ days }, ctx)).found;
 		},
 		context,
 		{ principal },
@@ -102,6 +107,18 @@ function rowOf(rows: readonly UsageRow[] | null, id: string): UsageRow {
 	assert.ok(row, "no such session");
 	return row;
 }
+
+/** Sums of fractions differ in the last digit by their order, and the charts show no tokens for thinking. */
+const rounded = (value: unknown) =>
+	JSON.parse(
+		JSON.stringify(value, (key, one) =>
+			key === "reasoning" ? undefined : typeof one === "number" ? Number(one.toFixed(6)) : one,
+		),
+	);
+const byRoute = (series: readonly { readonly provider: string; readonly model: string }[]) =>
+	rounded(
+		series.toSorted((one, other) => `${one.provider}/${one.model}`.localeCompare(`${other.provider}/${other.model}`)),
+	);
 
 const archive = async (workspace: WorkspaceId, parent: WorkspaceId) => {
 	const things = await thingsStore(world.server.host, context);
@@ -140,6 +157,75 @@ it("tells the project and starter of what the Usage plugin counted", async () =>
 	assert.deepEqual(of(task).slice(0, 4), ["HEX-1 - Footer", true, "Hexrepo", "task"]);
 	assert.ok(rowOf(rows, task).tokens > 0, "the real turn has tokens");
 	assert.equal(rowOf(await rowsFor(boss, 30), hers).cost, 7);
+});
+
+it("gives the charts what the Usage plugin gives them, and only what a filter leaves", async () => {
+	const [one, other] = ["charts1", "charts2"];
+	const database = new DatabaseSync(ledger());
+	const add = database.prepare(
+		`INSERT INTO daily_usage(day, session, provider, model, batches, cache_batches, input, output, cache_read,
+			cache_write, total, cost) VALUES (?, ?, ?, ?, ?, ?, ?, 20, 700, 200, ?, 0.5)`,
+	);
+	add.run(today(), one, "openrouter", "lab/large", 2, 2, 100, 1020);
+	add.run(today(3), one, "openrouter", "lab/large", 1, 1, 300, 1220);
+	// It doesn't say what came from the cache
+	add.run(today(3), other, "faux", "two", 3, 0, 50, 970);
+	// Before the first day, and another day than the first of the 30
+	add.run(today(7), other, "faux", "two", 1, 1, 50, 970);
+	const miss = database.prepare(
+		`INSERT INTO cache_rebills(id, session, conversation, entry_id, timestamp, provider, model, prev_prompt, rebilled,
+			cache_read, extra_cost) VALUES (?, ?, 'c', 1, ?, 'faux', 'two', 9000, 8000, 10, 0.1)`,
+	);
+	miss.run("m1", one, Date.now());
+	miss.run("m2", other, Date.now() - 1000);
+	// From before the plugin counted
+	miss.run("m4", "charts3", Date.now() - 2000);
+	miss.run("m3", other, Date.now() - 8 * 86_400_000);
+	database.close();
+
+	for (const days of [7, 30] as const) {
+		const found = (await breakdownOf(boss, days))!;
+		const ours = reportOf(found, found.rows);
+		const theirs = await world.server.host.root(
+			async (ctx) => (await ctx.get(UsageAdmin, {})).queryUsage({ scope: "instance", windowDays: days }, ctx),
+			context,
+			{ principal: boss },
+		);
+
+		assert.deepEqual([ours.startDate, ours.endDate], [theirs.startDate, theirs.endDate]);
+		assert.deepEqual(rounded(ours.days), rounded(theirs.days));
+		assert.deepEqual(rounded(ours.totals), rounded(theirs.totals));
+		assert.deepEqual(byRoute(ours.series), byRoute(theirs.series));
+		assert.deepEqual(
+			ours.cacheRebills.map(({ id }) => id),
+			theirs.cacheRebills.map(({ id }) => id),
+		);
+	}
+
+	const found = (await breakdownOf(boss))!;
+	const mine = reportOf(
+		found,
+		found.rows.filter(({ session }) => session === one),
+	);
+	assert.deepEqual(
+		mine.days.map(({ total }) => total),
+		[0, 0, 0, 1220, 0, 0, 1020],
+	);
+	assert.deepEqual(
+		mine.series.map(({ provider, model, total }) => [provider, model, total]),
+		[["openrouter", "lab/large", 2240]],
+	);
+	const others = reportOf(
+		found,
+		found.rows.filter(({ session }) => session === other),
+	);
+	// Nothing used isn't the same as nothing known
+	assert.deepEqual([others.days[6]?.observed, others.days[6]?.total], [true, 0]);
+	assert.equal(mine.totals.hitRatePercent, 63.64);
+	assert.deepEqual(
+		mine.cacheRebills.map(({ id }) => id),
+		["m1"],
+	);
 });
 
 it("still knows a session that was archived, and forgets it once its use is gone", async () => {

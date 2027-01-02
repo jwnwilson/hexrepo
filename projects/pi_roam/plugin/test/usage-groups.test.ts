@@ -14,6 +14,7 @@ const ROW: UsageRow = {
 	model: "anthropic/opus",
 	tokens: 100,
 	cost: 3,
+	days: [],
 };
 const ROWS: readonly UsageRow[] = [
 	ROW,

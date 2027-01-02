@@ -50,7 +50,7 @@ def test_tests_the_automations_plugin_that_the_image_has() -> None:
 
 def test_tests_the_same_plugins_and_packages_as_in_the_image() -> None:
     tested = json.loads((IMAGE.parent / "plugin/package.json").read_text())
-    versions = tested["devDependencies"]
+    versions = tested["devDependencies"] | tested["dependencies"]
     commit = versions["rcarmo-plugins"].rsplit("/", 1)[-1]
     packages = json.loads((IMAGE / "rcarmo/package.json").read_text())["dependencies"]
 

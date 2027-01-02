@@ -36,6 +36,36 @@ export const BoardKind = tasksPlugin.thing("board", {
 });
 export const BoardView = tasksPlugin.view("board");
 
+/** What one session and model used on one day, in UTC. */
+export const UsageDay = obj({
+	day: str(),
+	batches: num(),
+	/** Those of them that say what came from the cache. */
+	cacheBatches: num(),
+	input: num(),
+	output: num(),
+	cacheRead: num(),
+	cacheWrite: num(),
+	tokens: num(),
+	/** In US dollars, as the Usage plugin estimates it. */
+	cost: num(),
+});
+export type UsageDay = Static<typeof UsageDay>;
+
+/** A prompt that was paid for again, because the cache no longer had it. */
+export const CacheMiss = obj({
+	id: str(),
+	session: str(),
+	timestamp: num(),
+	provider: str(),
+	model: str(),
+	prevPromptTokens: num(),
+	reBilledTokens: num(),
+	cacheReadTokens: num(),
+	estimatedExtraCost: num(),
+});
+export type CacheMiss = Static<typeof CacheMiss>;
+
 /** The tokens of one session and model. */
 export const UsageRow = obj({
 	session: str(),
@@ -50,10 +80,12 @@ export const UsageRow = obj({
 		obj({ kind: lit("person"), id: str(), name: str() }),
 		obj({ kind: oneOf("task", "other", "unknown") }),
 	]),
+	/** With its provider, such as `anthropic/claude-opus`. */
 	model: str(),
+	/** All of `days` together. */
 	tokens: num(),
-	/** In US dollars, as the Usage plugin estimates it. */
 	cost: num(),
+	days: arr(UsageDay),
 });
 export type UsageRow = Static<typeof UsageRow>;
 
@@ -64,10 +96,20 @@ const UsageKindV1 = tasksPlugin.thing("usage", {
 	state: {},
 	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
 });
+export const UsageDays = union([lit(7), lit(30)]);
+export const Breakdown = obj({
+	/** How many days it covers. */
+	days: UsageDays,
+	/** Today, in UTC. */
+	lastDay: str(),
+	rows: arr(UsageRow),
+	misses: arr(CacheMiss),
+});
+export type Breakdown = Static<typeof Breakdown>;
 /** Says for which projects and people the tokens were. `null` without the Usage plugin. */
 export const UsageKind = UsageKindV1.evolve((edit) =>
 	edit
-		.addMethod("breakdown", obj({ days: union([lit(7), lit(30)]) }), obj({ rows: union([arr(UsageRow), nul()]) }))
+		.addMethod("breakdown", obj({ days: UsageDays }), obj({ found: union([Breakdown, nul()]) }))
 		.changeTick("read", { gives: ["breakdown"] }),
 );
 export const UsageView = tasksPlugin.view("usage");

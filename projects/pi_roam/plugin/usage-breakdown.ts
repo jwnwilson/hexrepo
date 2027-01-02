@@ -10,7 +10,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import type { UsageRow } from "./contract.ts";
+import type { Breakdown, UsageRow } from "./contract.ts";
 import { starterOf } from "./sandbox-sight.ts";
 import type { ServerCtx, ServerHost } from "./sessions.ts";
 import { type Counted, KEPT_DAYS, readLedger } from "./usage-ledger.ts";
@@ -26,9 +26,9 @@ const limited = (context: Context) => withAbortSignal(AbortSignal.timeout(READ_L
 
 /** Notes the project and starter of every live session in the ledger, and forgets those that are no longer in it. */
 export async function rememberSessions(host: ServerHost, dataDir: string, context: Context): Promise<void> {
-	const counted = readLedger(dataDir, KEPT_DAYS);
-	if (counted === undefined) return;
-	const ids = new Set(counted.map(({ session }) => session));
+	const ledger = readLedger(dataDir, KEPT_DAYS);
+	if (ledger === undefined) return;
+	const ids = new Set(ledger.counted.map(({ session }) => session));
 	const known = await host.root(readKnown, limited(context));
 	const live = await host.root((ctx) => liveOf([...ids], ctx), limited(context));
 	// One that is archived meanwhile fails alone
@@ -74,12 +74,13 @@ async function remember(id: WorkspaceId, before: Remembered | undefined, ctx: Se
 /** What was used in the last `days` days, or nothing without the Usage plugin or for a reader who may not know it. */
 export async function breakdownFor(
 	reader: PersonId,
-	days: number,
+	days: Breakdown["days"],
 	{ host, dataDir }: { readonly host: ServerHost; readonly dataDir: string },
 	context: Context,
-): Promise<UsageRow[] | null> {
-	const counted = readLedger(dataDir, days);
-	if (counted === undefined || !(await canOpenAll(reader, host, context))) return null;
+): Promise<Breakdown | null> {
+	const ledger = readLedger(dataDir, days);
+	if (ledger === undefined || !(await canOpenAll(reader, host, context))) return null;
+	const { counted, misses, lastDay } = ledger;
 	const ids = [...new Set(counted.map(({ session }) => session))];
 	const readAll = async (ctx: ServerCtx) => [await readKnown(ctx), await liveOf(ids, ctx)] as const;
 	let [known, live] = await host.root(readAll, limited(context));
@@ -89,7 +90,7 @@ export async function breakdownFor(
 		[known, live] = await host.root(readAll, limited(context));
 	}
 	const names = namesIn(known, live);
-	return counted.map((one) => rowOf(one, known, live, names));
+	return { days, lastDay, rows: counted.map((one) => rowOf(one, known, live, names)), misses: [...misses] };
 }
 
 /**
@@ -121,12 +122,13 @@ function namesIn(known: Known, live: ReadonlySet<string>): ReadonlyMap<string, s
 }
 
 function rowOf(
-	{ session, model, tokens, cost }: Counted,
+	counted: Counted,
 	known: Known,
 	live: ReadonlySet<string>,
 	names: ReadonlyMap<string, string>,
 ): UsageRow {
-	const row = { session, model, tokens, cost };
+	const { session } = counted;
+	const row = { ...counted, days: [...counted.days] };
 	const found = known.get(session);
 	if (found === undefined) {
 		return { ...row, name: "", isOpen: false, project: { kind: "unknown" }, starter: { kind: "unknown" } };

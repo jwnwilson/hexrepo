@@ -1,5 +1,5 @@
-// Shows the Usage plugin's pane as a page of its own, because that plugin only offers it beside a session, with our own
-// breakdown above it. Pi Roam lists every plugin's panes, so nothing of the plugin is copied here.
+// Shows the Usage plugin's figures as a page of its own, because that plugin only offers them beside a session. Those who
+// may not see whose use it was get the plugin's own pane, which Pi Roam lists like every plugin's.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { MonitoringIcon, NotAvailable, type ThingViewProps, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { SessionParts, type SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
@@ -30,10 +30,10 @@ export function UsagePage({ held }: ThingViewProps<typeof UsageKind>) {
 	const Pane = pane.component;
 	return (
 		<div className={styles.page}>
-			<UsageBreakdown held={held} />
-			<div className={styles.pane}>
-				<Pane conversation={NO_CONVERSATION} onPiece={stay} piece={NO_PIECE} session={NO_SESSION} />
-			</div>
+			<UsageBreakdown
+				held={held}
+				otherwise={<Pane conversation={NO_CONVERSATION} onPiece={stay} piece={NO_PIECE} session={NO_SESSION} />}
+			/>
 		</div>
 	);
 }

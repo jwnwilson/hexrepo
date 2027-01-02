@@ -26,6 +26,7 @@ export const messages = tasksPlugin.messages({
 		total: "Total",
 		moreGroups: (count: number) => `${count} more`,
 		noUsage: "Nothing used in this period.",
+		unfinishedDay: "* Today isn't over yet. Days are in UTC.",
 		guide: "Plugin guide",
 		guideLead: "These plugins are installed. Choose one to see how to use it.",
 		askAgent: "Ask an agent",

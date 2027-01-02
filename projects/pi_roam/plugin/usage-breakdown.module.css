@@ -5,19 +5,16 @@
 	overflow-y: auto;
 }
 
-/* The pane below scrolls by itself otherwise, inside what is left of the page */
-.pane > * {
-	block-size: auto;
-	overflow: visible;
-}
-
-/* As wide as the charts below */
+/* As wide as the plugin's own pane */
 .outer {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
 	box-sizing: border-box;
 	inline-size: 100%;
 	max-inline-size: 52rem;
 	margin-inline: auto;
-	padding: var(--semantic-dimension-space-padding-medium) var(--semantic-dimension-space-padding-medium) 0;
+	padding: var(--semantic-dimension-space-padding-medium);
 }
 
 .card {
