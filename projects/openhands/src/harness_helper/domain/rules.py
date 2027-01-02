@@ -28,6 +28,7 @@ BLOCKED_REASONS = {
 
 NOT_STARTED = "{tool} would not start the session."
 NOT_CONTINUED = "{tool} would not take your reply. Please send it again."
+NOT_CHECKED = "{tool} would not let the agent look at this again."
 
 
 class Step(Enum):
@@ -50,23 +51,24 @@ def next_step(run: Run, status: str | None, now: datetime, tool_name: str) -> De
     return replace(decision, reason=decision.reason.format(tool=tool_name))
 
 
-def _next_step_for_unsent_reply(status: str, is_late: bool) -> Decision:
+def _next_step_for_unsent_reply(status: str, is_late: bool, reason: str) -> Decision:
     if is_late:
-        return Decision(Step.BLOCK, NOT_CONTINUED)
+        return Decision(Step.BLOCK, reason)
     # Someone else's turn has to end first
     return Decision(Step.WAIT if status == "running" else Step.LAUNCH)
 
 
 def _next_step(run: Run, status: str | None, now: datetime) -> Decision:
     is_late = now - run.started_at >= TIME_LIMIT
+    not_sent = NOT_CHECKED if run.is_check else NOT_CONTINUED
     if status is None and run.is_launched:
         return Decision(Step.BLOCK, BLOCKED_REASONS["deleting"])
     if status is None and is_late:
         return Decision(Step.BLOCK, NOT_STARTED)
     if status is None:
-        return Decision(Step.BLOCK if run.is_reply else Step.LAUNCH, NOT_CONTINUED)
+        return Decision(Step.BLOCK if run.is_reply else Step.LAUNCH, not_sent)
     if not run.is_launched:
-        return _next_step_for_unsent_reply(status, is_late)
+        return _next_step_for_unsent_reply(status, is_late, not_sent)
     has_ended = status == "finished" or status in BLOCKED_REASONS
     if has_ended and now - run.started_at < START_GRACE:
         return Decision(Step.WAIT)

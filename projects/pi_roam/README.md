@@ -133,7 +133,7 @@ A friend who signs out, or clears their browser, needs a new invite. Pi Roam may
 
 ### When a sandbox is cleaned
 
-About ten minutes after its last session is archived, or at once if you press **Free it**, a sandbox is cleaned and restarts.
+About ten minutes after its last session is archived, or at once if you press **Free it**, a sandbox is cleaned and restarts. **Sandboxes** shows **Cleaning**, then **Restarting**, and nobody gets it until it is free.
 
 | What | After cleaning |
 |---|---|
@@ -170,7 +170,7 @@ The first time that you use a higher number, for each new sandbox:
 2. Add its SSH machine in Global, as in [Set up the sandboxes](#set-up-the-sandboxes).
 3. Wait a minute, run `make sandbox-key` from an updated `main`, then **Test connection**.
 
-The page shows the memory that each uses, about every 30 seconds. [infra/app/sandbox-defaults](infra/app/sandbox-defaults) has the number, memory and CPUs for a first install only. On the cluster they are in the ConfigMap `sandbox-settings`. The [manager](manager) service makes the changes, because Pi Roam itself may not.
+The page shows the memory that each uses, about every 30 seconds. Its pie is green below 50% of the limit, yellow from 50%, and red from 75%. Docker's memory isn't in the pie. [infra/app/sandbox-defaults](infra/app/sandbox-defaults) has the number, memory and CPUs for a first install only. On the cluster they are in the ConfigMap `sandbox-settings`. The [manager](manager) service makes the changes, because Pi Roam itself may not.
 
 ### What a preview can't do
 
@@ -189,6 +189,19 @@ Pi Roam can take tasks from the same **Agent tasks** board as OpenHands, by the 
 4. Run `make setup`. Then copy each value and save it with `make secret NAME=...`: `NOTION_TOKEN`, `NOTION_DATABASE_ID` and `NOTION_VIEW_ID` (Pi Roam's view). `NOTION_TOKEN` must be the API token on the Pi Roam connection's own page, not a personal access token: that acts as you and can open everything you can, and Pi Roam's agent can read it.
 5. Choose a default model for new sessions in Pi Roam. Without one, every task ends as Blocked.
 6. Run `make deploy`, then `make notion-check`. When it finds no problems, run `make notion-resume`.
+
+### Messages to a task's owner
+
+When an agent needs somebody, the task's owner gets a message in their Pi Roam **Inbox**: when the task goes to In Review or Blocked, also after each reply, and when it [has waited for long](../openhands/README.md#8-start-tasks-from-notion-optional). It has the agent's words, and links to the task, its pull request and its session.
+
+1. In Notion, add a **Person** column called exactly **Owner** to Agent tasks.
+2. Choose who owns each task. Tasks without an owner are yours.
+
+- **Answer on the task**, not in the Inbox. **Done** only clears the message. It tells the agent nothing, and doesn't approve anything.
+- **Names must be the same** in Notion and Pi Roam, apart from capitals, because this connection can't read email addresses. It also needs to [read user information](#start-tasks-from-notion).
+- **A friend must have joined the task's project.** If an owner can't be reached, you get the message, and it says who it was for.
+- **Old messages stay** until you choose Done, or for a week, even if the task is finished by then.
+- Tasks that OpenHands works on only get comments, because OpenHands has no inbox.
 
 ### Tasks that need a sandbox
 
@@ -245,6 +258,42 @@ Open **Usage** in the sidebar, above your sessions. Only admins have that entry.
 - **Costs are estimates.** The [Claude Console](https://platform.claude.com/) has the real ones. Models on a ChatGPT plan may show a cost that you don't pay.
 - **Friends see these totals too**, with the names of the models, if they can sign in. They only see details of sessions that they can read.
 - It keeps 30 days, in Pi Roam's own data, and sends nothing anywhere.
+
+## Find out what the plugins do
+
+**Plugin guide** in the sidebar lists every plugin that this project adds. Open one to see what it does, how to use it, and requests to copy for an agent. Goals and Plan also open from there, beside one of your latest sessions.
+
+Friends find it with **Show all things**, at the bottom of the sidebar, then **Inherited** under the project.
+
+If you add a plugin, describe it in `plugin/guide-plugins.tsx`. `make check-image` fails until you do.
+
+## Plan work with an agent
+
+Each session can have a checklist that you and the agent share. This is the plugin [Plan](https://rcarmo.github.io/pi-roam-plugins/plugins/plan/) by Rui Carmo.
+
+1. In a session, press **+** and choose **Plan**. Or ask the agent to make a plan, and to wait for you.
+2. Change the steps with **Edit**. **Save and send** has the agent go on with the next one.
+
+- The agent ticks off steps as it finishes them. Check its work all the same: a tick is only its own word.
+- Every agent hears about these tools, which adds a little to the cost of each session, also of Notion tasks.
+
+## Give an agent a goal
+
+With a goal, an agent keeps working in its session until it meets the objective or reaches a limit. This is the plugin [Goals](https://rcarmo.github.io/pi-roam-plugins/plugins/goals/) by Rui Carmo.
+
+1. In a session, ask the agent for a new [plan](#plan-work-with-an-agent), also if an earlier one is finished.
+2. Press **+** and choose **Goals**, then **Set goal**. Say what to reach and how to check it.
+3. Set the limits: turns (12 if you change nothing), tokens or minutes. Then choose **Activate goal**.
+
+- **It ends when every step of the plan is done.** It also stops, as `blocked`, after three turns in a row that don't get further in the plan. Choose **Resume** to go on. So it stops after three turns without a plan, with one that was finished before, and sometimes when its plan is replaced partway.
+- **The limits are the real brake.** An agent can add steps and tick them off, and so go on until it reaches them.
+- **Only people start and resume goals.** Agents can read, pause and end one, and add notes. Otherwise an agent could keep itself running, and each turn costs money.
+- **Friends can start one too**, in any session that they can write in, and you pay for it.
+- Limits are checked between turns, so the last turn can go over.
+
+## Work with images
+
+Agents can resize, crop and convert the images in their session's folder, turn an SVG into a PNG, and make GIFs. Ask for it in a session. The [plugin guide](#find-out-what-the-plugins-do) has examples to copy. This is the plugin [Images](https://rcarmo.github.io/pi-roam-plugins/plugins/images/) by Rui Carmo, which has no page of its own. It sends nothing anywhere.
 
 ## Run tasks on a schedule
 
@@ -428,8 +477,8 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **The agent runs as the same user as Pi Roam.** It can read the Claude key, its GitHub token, the Notion token and Pi Roam's own data. The spending limit, the one-hour token, a Notion connection that only opens the task board, and the network block limit the damage. The one thing it can reach in OpenHands is the service behind the **Approve** button. It can't approve its own pull requests on GitHub, but it [could fake your approval](../openhands/README.md#approve-on-the-task). This is about sessions on **This device**, Notion tasks included. Sessions in a [sandbox](#work-with-friends-in-sandboxes) hold none of these secrets.
 - **The agent can restart and resize the sandboxes** too, because it runs beside Pi Roam, whose page does that through a small service. That service can do nothing else, and never deletes files. It keeps to the page's highest and lowest numbers, but it doesn't know who uses a sandbox, so an agent could switch off one in use. This is about sessions on **This device** again: a sandbox can't reach it.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
-- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard), [Usage](#see-what-the-agents-use) and [dictation](#dictate-a-message) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage: change both of its lines in `image/Dockerfile`, and `plugin/package.json`.
+- **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard), [Usage](#see-what-the-agents-use), [Plan](#plan-work-with-an-agent), [Goals](#give-an-agent-a-goal), [Images](#work-with-images) and [dictation](#dictate-a-message) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 

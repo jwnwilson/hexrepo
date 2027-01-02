@@ -8,9 +8,11 @@
 - **The Auth0 login signs in the owner** (`plugin/sign-in.ts`). It trusts `X-Forwarded-Email`, but only from another machine, because the network policy lets only the login and the webhooks' filter reach the pod. Keep both, or the agent's containers could sign in as the owner.
 - **Webhooks go round the login** through that filter, `infra/app/hooks.conf`. It passes on one path, with a list of headers, and never `X-Forwarded-Email`. Don't widen either. `make check-image` tries it in front of the real image.
 - **Agents can't use the Automations plugin's tools** (`plugin/automation-gate.ts`), or one could start work that nobody asked for.
+- **Agents can't start or resume a goal** (`plugin/goal-gate.ts`), or one could keep itself running and spend money.
 - Install only `@earendil-works/pi-roam` from npm. The package called plain `pi-roam` is somebody else's.
 - Its Claude key has a spending limit, and the agent can read it. Don't move it to a key without one.
 - **Notion tasks have one set of rules**, in `projects/openhands/src/harness_helper`, for both tools. The plugin in `projects/pi_roam/plugin` only starts, messages, stops and reads sessions. Never put a status, limit, message, or Notion or GitHub call in TypeScript.
+- **The server tells a task's owner** when it waits for them, in their Pi Roam inbox: `_notify` in `domain/task_runner.py` decides, `plugin/inbox.ts` delivers. See [its README](../../../../projects/pi_roam/README.md#messages-to-a-tasks-owner). Keep the "Done" of such a message from approving or starting anything.
 - **Pi Roam doesn't start if its plugin fails to load.** Run `make image` and `make check-image` after any change to it.
 - **Dictation** uses somebody else's plugin and our own Whisper (`infra/app/whisper.yaml`). Whisper logs what it hears unless `--log-format` leaves out the message, so keep that. The image deletes the plugin's `worker.ts`, which would let agents send the sound elsewhere. Before you raise its commit, read what changed, and look for new tools for agents.
 - The agent can read Pi Roam's Notion token, which the owner accepted. Its connection must only open the task board.

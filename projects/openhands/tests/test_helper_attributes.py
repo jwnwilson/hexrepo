@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from fake_notion import FakeNotion, text
 
 from harness_helper.adaptor.notion_attributes import attributes, tags
 from harness_helper.domain.models import Value
@@ -112,3 +113,21 @@ def test_a_card_shows_choices_but_not_the_agent() -> None:
     }
 
     assert tags(columns) == ("a", "b", "c", "d")
+
+
+@pytest.mark.parametrize(
+    ("columns", "expected"),
+    [
+        ({"Owner": {"type": "people", "people": [{"name": "Ana\n B"}]}}, ("Ana B",)),
+        # Without the permission to read names
+        ({"Owner": {"type": "people", "people": [{"id": "1"}]}}, ()),
+        ({"Owner": {"type": "rich_text", "rich_text": [text("Ana")]}}, ()),
+        ({}, ()),
+    ],
+    ids=["one", "no name", "another type", "no such column"],
+)
+def test_reads_who_owns_a_task(columns: dict[str, Any], expected: Any) -> None:
+    notion = FakeNotion()
+    notion.add(1, "To Do", **columns)
+
+    assert [task.owners for task in notion.board().tasks()] == [expected]

@@ -15,6 +15,7 @@ ARCHIVED = "Archived"
 AGENT = "Agent"
 PROJECT = "Project"  # Optional
 SANDBOX = "Sandbox"  # Optional
+OWNER_COLUMN = "Owner"  # Optional
 # What the page of a task shows in a place of its own
 SHOWN_ELSEWHERE = (STATUS, PULL_REQUEST, CONVERSATION, ARCHIVED)
 ID = "unique_id"  # Notion numbers the tasks itself, and allows one such column
@@ -147,6 +148,20 @@ def sandbox_columns(columns: Mapping[str, Any]) -> tuple[str, ...]:
 
 def needs_sandbox(columns: Mapping[str, Any]) -> bool:
     return any(columns[name]["checkbox"] for name in sandbox_columns(columns))
+
+
+def owner_columns(columns: Mapping[str, Any]) -> tuple[str, ...]:
+    is_there = columns.get(OWNER_COLUMN, {}).get("type") == "people"
+    return (OWNER_COLUMN,) if is_there else ()
+
+
+def owners(columns: Mapping[str, Any]) -> tuple[str, ...]:
+    """Their names, each on one line. Without those that Notion doesn't name."""
+    people = (
+        each for name in owner_columns(columns) for each in columns[name]["people"]
+    )
+    names = (" ".join((person.get("name") or "").split()) for person in people)
+    return tuple(filter(None, names))
 
 
 def attributes(columns: Mapping[str, Any]) -> tuple[Attribute, ...]:

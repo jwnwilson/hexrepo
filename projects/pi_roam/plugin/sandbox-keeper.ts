@@ -31,7 +31,18 @@ import {
 	WaitingTasks,
 } from "./contract.ts";
 import type { Manager } from "./manager.ts";
-import { claimed, cleaned, NEW, type Next, needsCheck, next, type Remembered, type Seen } from "./occupancy.ts";
+import {
+	claimed,
+	cleaned,
+	held,
+	isRestarting,
+	NEW,
+	type Next,
+	needsCheck,
+	next,
+	type Remembered,
+	type Seen,
+} from "./occupancy.ts";
 import { readSight, type SeenSandbox, type Sight, sandboxName, starterOf, type UsedBy } from "./sandbox-sight.ts";
 import type { ServerCtx, ServerHost } from "./sessions.ts";
 import { type ClaimRow, type Released, type SandboxRow, SandboxStore } from "./store.ts";
@@ -40,6 +51,8 @@ import { type ClaimRow, type Released, type SandboxRow, SandboxStore } from "./s
 const CLEAN = "/opt/sandbox/bin/clean";
 const CLEAN_LIMIT_MS = 60 * 60_000;
 const READ_LIMIT_MS = 20_000;
+/** After this, one that isn't back has a problem. */
+const RESTART_MAX_MS = 5 * 60_000;
 const REACH_LIMIT_MS = 10_000;
 const CHECK_LIMIT_MS = 20_000;
 const JOB_MAX = 60;
@@ -69,9 +82,11 @@ export const Shown = obj({
 	waiting: arr(ShownSession),
 	tasks: WaitingTasks,
 	pool: union([Pool, nul()]),
+	/** The names of those that restart now. */
+	restarting: arr(str()),
 });
 export type Shown = Static<typeof Shown>;
-export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [], pool: null };
+export const NOTHING: Shown = { at: 0, item: "", sandboxes: [], waiting: [], tasks: [], pool: null, restarting: [] };
 
 export type KeeperOptions = {
 	readonly host: () => ServerHost;
@@ -99,6 +114,8 @@ type Keys = ReadonlyMap<string, string | null>;
 export class SandboxKeeper {
 	readonly #options: KeeperOptions;
 	readonly #runs = new Map<string, Run>();
+	/** When the owner restarted each, until it is back. */
+	readonly #restarts = new Map<string, number>();
 	#last: { readonly shown: Shown; readonly keys: Keys } = { shown: NOTHING, keys: new Map() };
 	#looking: Promise<void> = Promise.resolve();
 	#places: Places = new Map();
@@ -172,6 +189,7 @@ export class SandboxKeeper {
 			// Nobody else may have it meanwhile. One in use isn't held, and needs no hold
 			await this.#hold([name]);
 			await this.#options.manager.restart(name, this.#options.signal);
+			this.#restarts.set(name, Date.now());
 			return { ok: true };
 		});
 	}
@@ -302,7 +320,10 @@ export class SandboxKeeper {
 		);
 		const keys = new Map(sight.sandboxes.map(({ name, publicKey }) => [name, publicKey]));
 		const sessions = await this.#describe(decided, sight, now);
-		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool }, keys);
+		// Or one that breaks soon after would seem to restart
+		for (const one of pool?.sandboxes ?? []) if (one.isReady) this.#restarts.delete(one.name);
+		const restarting = decided.filter((one) => this.#isRestarting(one, pool, now)).map(({ sandbox }) => sandbox.name);
+		await this.#tell({ at: now, item: sight.item, ...sessions, tasks: [...this.#tasks], pool, restarting }, keys);
 		for (const one of decided) if (one.next.shouldClean) this.#startCleaning(sight, one);
 	}
 
@@ -326,7 +347,16 @@ export class SandboxKeeper {
 			// It is free again at a later look, which tries once more
 			this.#options.log(`Could not restart ${name}: ${typeOf(error)}`);
 		}
-		return { ...decided, next: { ...decided.next, state: "cleaning" } };
+		return { ...decided, next: { ...decided.next, state: "cleaning", remember: held(Date.now()) } };
+	}
+
+	/** One that a session uses isn't kept from anybody, so then only the manager knows that it isn't back. */
+	#isRestarting({ sandbox: { name }, next: { state, remember } }: Decided, pool: Pool | null, now: number): boolean {
+		if (isRestarting(remember)) return true;
+		// Or one that is down would seem to restart for as long as it is
+		const isRecent = now - (this.#restarts.get(name) ?? Number.NEGATIVE_INFINITY) < RESTART_MAX_MS;
+		const isBack = pool?.sandboxes.find((one) => one.name === name)?.isReady ?? true;
+		return isRecent && !isBack && state !== "free";
 	}
 
 	/** Who uses the sandboxes and who waits for one, for people to read. */
@@ -468,7 +498,7 @@ export class SandboxKeeper {
 	#tellUnknown(now: number): Promise<void> {
 		const { shown, keys } = this.#last;
 		const sandboxes = shown.sandboxes.map((one) => ({ ...one, state: "unreachable" as const }));
-		return this.#tell({ ...shown, at: now, sandboxes }, keys);
+		return this.#tell({ ...shown, at: now, sandboxes, restarting: [] }, keys);
 	}
 
 	get #host(): ServerHost {

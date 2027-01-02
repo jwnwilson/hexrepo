@@ -7,7 +7,7 @@ import pytest
 from harness_helper.adaptor.files import FileStore
 from harness_helper.domain.errors import StateError
 from harness_helper.domain.models import Run
-from harness_helper.domain.state import KEEP_STARTS_FOR, Record, State
+from harness_helper.domain.state import KEEP_STARTS_FOR, Record, State, Wait
 
 NOW = datetime(2027, 1, 5, 12, 0, tzinfo=UTC)
 RUN = Run(
@@ -27,7 +27,8 @@ def test_starts_empty(tmp_path: Path) -> None:
 
 
 def test_remembers_a_run_across_restarts(tmp_path: Path) -> None:
-    state = State().start(RUN, RECORD)
+    waits = {"other": Wait(NOW, 2)}
+    state = State(waits=waits).start(RUN, RECORD)
 
     FileStore(tmp_path).save(state)
 

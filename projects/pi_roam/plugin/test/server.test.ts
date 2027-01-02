@@ -4,7 +4,12 @@ import { get, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
+	RequestInbox,
+} from "@earendil-works/pi-roam/v1";
 import { owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
 import { BoardKind, TaskBoard } from "../contract.ts";
 import { runPass } from "../pass.ts";
@@ -56,6 +61,9 @@ it("takes a task from To Do to Done with the real rules", async () => {
 	const options = { answer: world.ask, log: (line: string) => logged.push(line) };
 
 	assert.equal(await runPass(command, options, new AbortController().signal), 0, logged.join("\n"));
+	const me = await owner(world.server, context);
+	const inbox = (ctx: Ctx<PiRoamPrincipal>) => ctx.get(RequestInbox, {}).then((inbox) => inbox.count({}, ctx));
+	assert.equal(await world.server.host.root(inbox, context, { principal: me }), 2); // A question and a review
 });
 
 it("keeps one board, at the same address, after a restart", async () => {

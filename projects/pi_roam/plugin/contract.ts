@@ -22,6 +22,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
@@ -43,6 +44,25 @@ export const UsageKind = tasksPlugin.thing("usage", {
 	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
 });
 export const UsageView = tasksPlugin.view("usage");
+
+/**
+ * What each plugin does and how to use it. Like the board, there is one, and it holds nothing. Friends may read it too:
+ * they find it among the things that their project inherits.
+ */
+export const GuideKind = tasksPlugin.thing("plugin-guide", {
+	version: 1,
+	seed: { name: "Plugin guide", input: {} },
+	state: {},
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: viewer } },
+});
+export const GuideView = tasksPlugin.view("plugin-guide");
+
+/** Every session that the reader may open, the latest first. */
+export const RecentSessions = tasksPlugin.selection("recent-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "everything",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
 
 /** Why there is no answer. Data, not a thrown error, whose words Pi Roam would show on the page whatever they are. */
 export type Problem = { readonly error: string; readonly message: string };
@@ -88,6 +108,17 @@ export const SessionForks = tasksPlugin.remote("session-forks", {
 	admission: obj({}),
 	state: {},
 	methods: { fork: method(obj({ session: SessionId, answeredAt: int({ min: 0 }) }), Forked) },
+});
+
+/**
+ * A message in the inbox of a task's owner, for a week. Marking it as done only clears it there: it tells no agent, and
+ * approves nothing. `missed` are the owners in Notion that it couldn't reach.
+ */
+export const TaskNotice = tasksPlugin.request("notice", {
+	version: 1,
+	input: obj({ title: str(), task: str(), pull: str(), session: union([SessionId, nul()]), missed: str() }),
+	answeredBy: { atLeast: viewer },
+	describe: ({ title }) => title,
 });
 
 /** What a fork's transcript shows after the copied messages. */
@@ -215,7 +246,7 @@ export const Managed = union([obj({ ok: lit(true) }), obj({ error: oneOf("not_al
 export type Managed = Static<typeof Managed>;
 
 /** Shows what the sandboxes use, and lets the owner restart and resize them. */
-export const SandboxesKind = SandboxesKindV3.evolve((edit) =>
+const SandboxesKindV4 = SandboxesKindV3.evolve((edit) =>
 	edit
 		/** Nothing while the sandbox manager doesn't answer. */
 		.addState("pool", union([Pool, nul()]))
@@ -223,5 +254,13 @@ export const SandboxesKind = SandboxesKindV3.evolve((edit) =>
 		.addMethod("restart", obj({ name: str() }), Managed)
 		.addMethod("configure", PoolSettings, Managed)
 		.changeTick("manage", { gives: ["free", "restart", "configure"] }),
+);
+
+/** Tells a restart from a clean-up, which are both `cleaning` in `sandboxes`. */
+export const SandboxesKind = SandboxesKindV4.evolve((edit) =>
+	edit
+		/** The names of those that restart now. */
+		.addState("restarting", arr(str()))
+		.changeTick("read", { gives: ["sandboxes", "waiting", "pool", "restarting"] }),
 );
 export const SandboxesView = tasksPlugin.view("sandboxes");

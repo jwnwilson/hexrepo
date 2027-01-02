@@ -41,6 +41,42 @@
 	font-size: 0.875em;
 }
 
+.memory {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.pie {
+	flex: none;
+	inline-size: 20px;
+	block-size: 20px;
+	transform: rotate(-90deg);
+	fill: none;
+}
+
+.rim {
+	stroke: var(--semantic-color-text-secondary);
+	stroke-width: 1;
+}
+
+.slice {
+	stroke-width: 9;
+}
+
+/* Not the theme's colours: in some themes, its positive and warning ones aren't green and yellow */
+.pie[data-level="green"] .slice {
+	stroke: #0aac23;
+}
+
+.pie[data-level="yellow"] .slice {
+	stroke: #fbb315;
+}
+
+.pie[data-level="red"] .slice {
+	stroke: #dc3c3d;
+}
+
 .heading {
 	margin: 0 0 8px;
 	font-size: 1em;

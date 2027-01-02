@@ -8,6 +8,9 @@ import { messages } from "./messages.ts";
 import styles from "./sandbox-list.module.css";
 
 const MB_PER_GB = 1024;
+/** From these percentages on, the memory pie is yellow, then red. */
+const YELLOW_FROM = 50;
+const RED_FROM = 75;
 /** What Docker and the publisher may use beside each sandbox's own memory. */
 const BESIDE_GB = 2;
 const PROBLEMS = {
@@ -136,12 +139,30 @@ function ChangeForm({ pool, configure, close }: ChangeFormProps) {
 export function MemoryUsed({ sandbox, canManage }: { readonly sandbox: PoolSandbox; readonly canManage: boolean }) {
 	const { t } = useMessages(messages);
 	const { memoryUsedMb: used, memoryGb: limit, dockerMemoryUsedMb: docker, isUpToDate } = sandbox;
+	const percent = used === null || !limit ? null : Math.min(100, Math.round((used / (limit * MB_PER_GB)) * 100));
 	const words = [
-		used === null || limit === null ? "" : t("memoryUsed", inGb(used), limit),
+		used === null || limit === null || percent === null ? "" : t("memoryUsed", inGb(used), limit, percent),
 		docker === null ? "" : t("dockerMemoryUsed", inGb(docker)),
 		isUpToDate || !canManage ? "" : t("getsNewSize"),
 	];
-	return <span className={styles.about}>{words.filter(Boolean).join(" · ")}</span>;
+	return (
+		<span className={styles.memory}>
+			{percent === null ? null : <MemoryPie percent={percent} />}
+			<span className={styles.about}>{words.filter(Boolean).join(" · ")}</span>
+		</span>
+	);
+}
+
+/** Hidden from screen readers, because the words beside it say the same. */
+function MemoryPie({ percent }: { readonly percent: number }) {
+	const level = percent < YELLOW_FROM ? "green" : percent < RED_FROM ? "yellow" : "red";
+	return (
+		<svg aria-hidden="true" className={styles.pie} data-level={level} viewBox="0 0 20 20">
+			{/* A line as wide as the radius, so that its dash is a slice */}
+			<circle className={styles.slice} cx="10" cy="10" pathLength="100" r="4.5" strokeDasharray={`${percent} 100`} />
+			<circle className={styles.rim} cx="10" cy="10" r="9" />
+		</svg>
+	);
 }
 
 type RestartButtonProps = {

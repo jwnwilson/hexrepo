@@ -38,13 +38,12 @@ def test_other_peoples_code_is_pinned() -> None:
         assert re.fullmatch(f"{code}|{model}", source), source
 
 
-def test_the_usage_plugin_matches_the_code_it_shares() -> None:
-    # It imports from a folder beside it, which the image gets in a step of its own
-    commits = re.findall(
-        r"rcarmo/pi-roam-plugins\.git#(\w+):(plugins/usage|shared) ", DOCKERFILE
-    )
+def test_one_authors_plugins_match_the_code_they_share() -> None:
+    # They import from a folder beside them, which the image gets in a step of its own
+    commits = re.findall(r"rcarmo/pi-roam-plugins\.git#(\w+):(\S+) ", DOCKERFILE)
+    listed = json.loads((IMAGE / "rcarmo/package.json").read_text())["chord"]["plugins"]
 
-    assert {folder for _, folder in commits} == {"plugins/usage", "shared"}
+    assert {folder for _, folder in commits} == {*listed, "shared"}
     assert len({commit for commit, _ in commits}) == 1
 
 
@@ -66,11 +65,14 @@ def test_agents_get_no_tool_to_redirect_the_microphone() -> None:
     assert "rm /opt/pi-plugins/whisper-dictation/worker.ts" in DOCKERFILE
 
 
-def test_tests_the_usage_plugin_that_the_image_has() -> None:
-    package = json.loads((IMAGE.parent / "plugin/package.json").read_text())
-    tested = package["devDependencies"]["rcarmo-plugins"].rsplit("/", 1)[-1]
+def test_tests_the_same_plugins_and_packages_as_in_the_image() -> None:
+    tested = json.loads((IMAGE.parent / "plugin/package.json").read_text())
+    versions = tested["devDependencies"]
+    commit = versions["rcarmo-plugins"].rsplit("/", 1)[-1]
+    packages = json.loads((IMAGE / "rcarmo/package.json").read_text())["dependencies"]
 
-    assert f"/pi-roam-plugins.git#{tested}:plugins/usage " in DOCKERFILE
+    assert f"/pi-roam-plugins.git#{commit}:shared " in DOCKERFILE
+    assert packages.items() <= versions.items()
 
 
 def test_installs_the_official_package() -> None:

@@ -18,6 +18,14 @@ class Record:
     digest: str  # Of the title and text
 
 
+@dataclass(frozen=True)
+class Wait:
+    """How long a task has waited for its owner."""
+
+    since: datetime
+    checks: int = 0  # How many of them are behind it, see `waiting.py`
+
+
 def digest(title: str, text: str) -> str:
     return hashlib.sha256(f"{title}\n{text}".encode()).hexdigest()
 
@@ -30,6 +38,7 @@ class State:
     names: Mapping[str, str] = field(default_factory=dict)  # Given to conversations
     # The task of each conversation that has a sandbox
     sandboxes: Mapping[str, str] = field(default_factory=dict)
+    waits: Mapping[str, Wait] = field(default_factory=dict)
 
     def start(self, run: Run, record: Record | None) -> "State":
         oldest = run.started_at - KEEP_STARTS_FOR
@@ -37,8 +46,17 @@ class State:
         starts = kept if run.is_reply else (*kept, run.started_at)
         mine = {run.conversation_id: run.page_id} if run.needs_sandbox else {}
         sandboxes = {**self.sandboxes, **mine}
-        started = replace(self, current=run, starts=starts, sandboxes=sandboxes)
+        # Anything but a check is an answer, which ends the wait
+        state = self if run.is_check else self._end_wait(run)
+        started = replace(state, current=run, starts=starts, sandboxes=sandboxes)
         return started.remember(run.page_id, record) if record else started
+
+    def _end_wait(self, run: Run) -> "State":
+        kept = {page: wait for page, wait in self.waits.items() if page != run.page_id}
+        return replace(self, waits=kept)
+
+    def keep_wait(self, page_id: str, wait: Wait) -> "State":
+        return replace(self, waits={**self.waits, page_id: wait})
 
     def remember(self, page_id: str, record: Record) -> "State":
         return replace(self, records={**self.records, page_id: record})

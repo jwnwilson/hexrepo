@@ -9,6 +9,7 @@ from harness_helper.domain.models import (
     Comment,
     Look,
     Message,
+    Notice,
     Offer,
     Page,
     PullRequest,
@@ -60,6 +61,9 @@ class Agent(Protocol):
     def stop(self, conversation_id: str) -> None: ...
 
     def rename(self, conversation_id: str, title: str) -> None: ...
+
+    def notify(self, notice: Notice) -> None:
+        """Puts a message in the owners' inbox, if the tool has one."""
 
     def last_message(self, conversation_id: str) -> str: ...
 

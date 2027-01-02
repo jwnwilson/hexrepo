@@ -11,7 +11,7 @@ import httpx
 from harness.agent_profile import PROFILES
 from harness_helper.adaptor.http import call
 from harness_helper.domain.errors import Busy, Full, NotFound, ServiceError
-from harness_helper.domain.models import Task
+from harness_helper.domain.models import Notice, Task
 
 # Replies that only the OpenHands chat shows. See infra/agent/CLAUDE.md.
 HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
@@ -121,6 +121,9 @@ class OpenHandsAgent:
         # OpenHands may wait until the agent's current step is done
         path = f"{CONVERSATIONS}/{conversation_id}"
         self._call("PATCH", path, json={"title": title}, timeout=RENAME_TIMEOUT)
+
+    def notify(self, notice: Notice) -> None:
+        """Nothing to do: it has no inbox, so the comment on the task has to do."""
 
     def last_message(self, conversation_id: str) -> str:
         path = f"{CONVERSATIONS}/{conversation_id}/agent_final_response"

@@ -9,9 +9,16 @@ import {
 	type PersonId,
 	reportError,
 } from "@earendil-works/pi-roam/v1";
-import { admitOwner, Http, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	admitOwner,
+	Http,
+	ServerRuntime,
+	serveRequestTypes,
+	serveSelections,
+	thingServer,
+} from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { BoardKind, SessionForks, TaskBoard, UsageKind } from "./contract.ts";
+import { BoardKind, GuideKind, RecentSessions, SessionForks, TaskBoard, TaskNotice, UsageKind } from "./contract.ts";
 import { forkSession } from "./forks.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
@@ -37,6 +44,8 @@ export default defineFacet((host) => {
 	serveSignIn(host, { ownerFile: OWNER_FILE, isThisMachine });
 	thingServer(host, BoardKind, { implement: () => ({}) });
 	thingServer(host, UsageKind, { implement: () => ({}) });
+	thingServer(host, GuideKind, { implement: () => ({}) });
+	serveSelections(host, [RecentSessions]);
 	serveSandboxes(host, logSandboxes);
 	contribute(host, tasksPlugin.id("sandboxes-timer"), (self) => {
 		const sandboxes = self.get(Sandboxes, {});
@@ -80,6 +89,7 @@ export default defineFacet((host) => {
 		{ admit: (_params, { kind }) => constant(kind === "person" ? allow({}) : deny("Only for people")) },
 	);
 	contribute(host, tasksPlugin.id("tasks"), (self) => {
+		serveRequestTypes(self, [TaskNotice]);
 		const runtime = self.registry(ServerRuntime);
 		self.onLive(async (ctx) => {
 			const options = {

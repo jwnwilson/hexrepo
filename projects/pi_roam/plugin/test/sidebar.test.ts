@@ -10,10 +10,11 @@ import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { DESKTOP, openPage, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { tasksPlugin } from "../plugin.ts";
 import { LIST, TASK } from "./stand-in.ts";
-import { automations, boardIn, eventually, installed, usage, worldOn } from "./world.ts";
+import { automations, boardIn, eventually, installed, rcarmo, worldOn } from "./world.ts";
 
 const ENTRY = '[data-plugins] [data-plugin="board"] a[href*="/t/"]';
 const USAGE = '[data-plugins] [data-plugin="usage"] a[href*="/t/"]';
+const GUIDE = '[data-plugins] [data-plugin="guide"] a[href*="/t/"]';
 const AUTOMATIONS = "[data-automations-rail]";
 const WHITEBOARDS = '[data-coding-rail] button[title="Whiteboards"]';
 /** The project that holds the session. */
@@ -59,15 +60,20 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 	}
 });
 
-it("lists the plugins together above the projects, with a line between them", async () => {
+it("lists the plugins together above the projects, with icons of one size and a line below", async () => {
 	await answerWithStandIn();
-	const plugins = [await installed(), await automations(), join(import.meta.dirname, "whiteboard"), await usage()];
+	const plugins = [await installed(), await automations(), join(import.meta.dirname, "whiteboard"), await rcarmo()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
 	/** The top of each one on the screen, so that a hidden one doesn't count. */
 	const tops = (selector: string) =>
 		browser.evaluate<number[]>(
 			`[...document.querySelectorAll('${selector}')].filter((it) => it.checkVisibility()).map((it) => it.getBoundingClientRect().top)`,
+		);
+	/** How large each plugin's icon looks: its longer side, without the empty space around it. Not the ⋯ of a row. */
+	const iconSizes = () =>
+		browser.evaluate<number[]>(
+			`[...document.querySelectorAll('[data-plugins] svg path')].filter((it) => !it.closest("[data-icon-button]")).map((it) => it.getBoundingClientRect()).map(({ width, height }) => Math.max(width, height))`,
 		);
 	try {
 		const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
@@ -86,12 +92,13 @@ it("lists the plugins together above the projects, with a line between them", as
 				await tops(AUTOMATIONS),
 				await tops(WHITEBOARDS),
 				await tops(USAGE),
+				await tops(GUIDE),
 				await tops("[data-plugins-end]"),
 				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),
-				[1, 1, 1, 1, 1, 1],
+				[1, 1, 1, 1, 1, 1, 1],
 			);
 			const inOrder = found.flat();
 			assert.deepEqual(
@@ -99,6 +106,10 @@ it("lists the plugins together above the projects, with a line between them", as
 				[...inOrder].sort((a, b) => a - b),
 			);
 		});
+		const sizes = await iconSizes();
+		assert.equal(sizes.length, 5);
+		// As large as Pi Roam's own icons for the other plugins, give or take a rounding
+		assert.ok(Math.min(...sizes) > 13.5 && Math.max(...sizes) < 16.5, `icons of ${sizes.join(", ")} px`);
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);
@@ -106,7 +117,7 @@ it("lists the plugins together above the projects, with a line between them", as
 });
 
 it("opens the usage of all sessions from the coding sidebar, without a session", async () => {
-	const page = await openPage({ plugins: [await installed(), await usage()], as: owner, viewport: DESKTOP }, context);
+	const page = await openPage({ plugins: [await installed(), await rcarmo()], as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
 	try {
 		await page.open("/?app=pi.coding.app");
@@ -116,6 +127,30 @@ it("opens the usage of all sessions from the coding sidebar, without a session",
 			await browser.evaluate(`document.querySelector('${USAGE}')?.checkVisibility()`),
 			"the sidebar is there",
 		);
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("opens Goals and Plan beside a session from the guide to the plugins", async () => {
+	const page = await openPage({ plugins: [await installed(), await rcarmo()], as: owner, viewport: DESKTOP }, context);
+	const { browser } = page;
+	try {
+		const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
+		const words = { text: "Hello", title: "Footer", project: "Hexrepo" };
+		const world = worldOn(page.server, folder);
+		await world.ask({ ask: "start", conversation: "c1", folder: join(folder, "c1"), ...words });
+		for (const [plugin, pane] of [
+			["rcarmo.goals", "[data-goals-pane]"],
+			["rcarmo.plan", "[data-plan-pane]"],
+		]) {
+			await page.open("/?app=pi.coding.app");
+			await browser.click(GUIDE);
+			await browser.click(`[data-guide-plugin="${plugin}"] summary`);
+			await browser.click(`[data-guide-plugin="${plugin}"] [data-guide-sessions] a`);
+			await browser.wait(`document.querySelector('${pane}')?.checkVisibility()`);
+		}
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);

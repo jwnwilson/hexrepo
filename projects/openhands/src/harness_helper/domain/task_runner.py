@@ -15,6 +15,7 @@ from harness_helper.domain.models import (
     NOT_OPEN,
     WAITING,
     Comment,
+    Notice,
     PullRequest,
     Run,
     Status,
@@ -33,6 +34,7 @@ from harness_helper.domain.rules import (
     next_step,
 )
 from harness_helper.domain.state import Record, State, digest
+from harness_helper.domain.waiting import after_check, is_due, keep_waits
 
 logger = logging.getLogger(__name__)
 KEEP_NAMES = 500  # Also of tasks that left the board, because they can come back
@@ -64,12 +66,18 @@ class TaskRunner:
         if is_on:
             state, waiting = self._settle_reviews(state, waiting)
             state = self._close_pulls(state, tasks)
+            state = self._note_waits(state, waiting)
         if state.current:
             self._continue(state, state.current)
-        elif self._follow_owner(state, waiting) or not is_on:
+        elif (
+            self._follow_owner(state, waiting)
+            or not is_on
+            or self._answer(state, waiting)
+        ):
             return
-        elif not self._answer(state, waiting) and may_start(state.starts, self.now):
-            self._take_next(state, tasks)
+        # New tasks first, because many checks can be due at once
+        elif not (may_start(state.starts, self.now) and self._take_next(state, tasks)):
+            self._check_again(state, waiting)
 
     def _name_conversations(self, tasks: Sequence[Task]) -> None:
         """Only when a task's ID or title changed, so that the owner can choose
@@ -202,10 +210,13 @@ class TaskRunner:
 
     def _is_done(self, merger: Merger, task: Task) -> bool:
         try:
-            return merger.settle(task) is Status.DONE
+            status = merger.settle(task)
         except ServiceError as error:
             logger.warning("Could not check a pull request. %s", error)
             return False
+        if status is Status.BLOCKED:
+            self._notify(task.page_id, prompts.SEE_TASK)
+        return status is Status.DONE
 
     def _follow_owner(self, state: State, waiting: Sequence[Task]) -> bool:
         """The owner can also carry on a conversation in the tool itself."""
@@ -278,6 +289,7 @@ class TaskRunner:
         if not conversation:
             self.board.update(task.page_id, Status.BLOCKED)
             self._say(task.page_id, prompts.GONE)
+            self._notify(task.page_id, prompts.GONE)
             self.store.save(state.remember(task.page_id, record))
             return
         changed = (task.title, text) if text and known and new != old else None
@@ -305,18 +317,85 @@ class TaskRunner:
             if not comment.is_ours
         )
 
+    # Tasks that nobody answers
+
+    def _note_waits(self, state: State, waiting: Sequence[Task]) -> State:
+        current = state.current.page_id if state.current else None
+        pages = (task.page_id for task in waiting)
+        waits = keep_waits(state.waits, pages, current, self.now)
+        if waits == state.waits:
+            return state
+        noted = replace(state, waits=waits)
+        self.store.save(noted)
+        return noted
+
+    def _check_again(self, state: State, waiting: Sequence[Task]) -> None:
+        """Starts a turn for one task that has waited for long."""
+        for task in waiting:
+            wait = state.waits.get(task.page_id)
+            conversation = task.conversation_id
+            if not conversation or is_of_another_tool(task, self.tool.name):
+                continue
+            if wait is None or not is_due(wait, self.now):
+                continue
+            try:
+                seen = self._seen_if_unanswered(state, task)
+                is_there = self.agent.status(conversation) is not None
+            except ServiceError as error:
+                logger.warning("Could not check a waiting task. %s", error)
+                continue
+            if seen is None:
+                continue
+            state = state.keep_wait(task.page_id, after_check(wait, self.now))
+            if is_there:
+                record = state.records.get(task.page_id) or Record(seen, "")
+                self._check(state, task, conversation, record)
+                return
+            self.store.save(state)
+            self._say(task.page_id, prompts.REMINDER)
+            self._notify(task.page_id, prompts.REMINDER, is_check=True)
+
+    def _seen_if_unanswered(self, state: State, task: Task) -> tuple[str, ...] | None:
+        """Its comments, or None if there is an answer, which couldn't be sent yet."""
+        known = state.records.get(task.page_id)
+        comments = self.board.comments(task.page_id)
+        is_in_review = task.status == Status.IN_REVIEW
+        seen = known.seen if known else None
+        if new_replies(comments, seen, is_in_review=is_in_review):
+            return None
+        return tuple(comment.id for comment in comments)
+
+    def _check(
+        self, state: State, task: Task, conversation: str, record: Record
+    ) -> None:
+        run = Run(
+            task.page_id,
+            task.title,
+            conversation,
+            self.now,
+            is_launched=False,
+            message=prompts.CHECK,
+            is_reply=True,
+            is_check=True,
+        )
+        started = state.start(run, record)
+        self.store.save(started)
+        self._launch(started, run)
+
     # New tasks
 
-    def _take_next(self, state: State, tasks: Sequence[Task]) -> None:
+    def _take_next(self, state: State, tasks: Sequence[Task]) -> bool:
+        """Whether there was one."""
         task = self._next_ready(tasks)
         if task is None:
-            return
+            return False
         text = self.board.read(task.page_id)
         if not text:
             reason = prompts.CANNOT_READ if text is None else prompts.EMPTY
             self.board.update(task.page_id, Status.BLOCKED)
             self._say(task.page_id, reason, prompts.START_AGAIN)
-            return
+            self._notify(task.page_id, prompts.notice_text(reason, prompts.START_AGAIN))
+            return True
         comments = self.board.comments(task.page_id)
         message = prompts.first_message(
             task.title,
@@ -341,6 +420,7 @@ class TaskRunner:
         started = state.start(run, Record(seen, digest(task.title, text)))
         self.store.save(started)
         self._launch(started, run)
+        return True
 
     def _ready(self, tasks: Sequence[Task]) -> tuple[Task, ...]:
         return tuple(
@@ -382,8 +462,10 @@ class TaskRunner:
     # The current turn
 
     def _launch(self, state: State, run: Run) -> None:
-        link = self._link(run)
-        self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
+        # In a check, the task still waits: the owner can approve it, and it is merged
+        if not run.is_check:
+            link = self._link(run)
+            self.board.update(run.page_id, Status.IN_PROGRESS, conversation=link)
         try:
             self._start_or_send(run)
         except NoSandbox:
@@ -444,11 +526,11 @@ class TaskRunner:
                 self._deliver(run)
             case Step.STOP:
                 self.agent.stop(run.conversation_id)
-                self._block(run, decision.reason)
+                self._fail(run, decision.reason)
             case Step.BLOCK if decision.reason == BLOCKED_REASONS["error"]:
-                self._block(run, prompts.failed(self._failure(run)), has_failed=True)
+                self._fail(run, prompts.failed(self._failure(run)), has_failed=True)
             case Step.BLOCK:
-                self._block(run, decision.reason)
+                self._fail(run, decision.reason)
         self.store.save(state.finish())
 
     def _current_task(self, run: Run) -> Task | None:
@@ -480,7 +562,8 @@ class TaskRunner:
     def _deliver(self, run: Run) -> None:
         link = self.board.task(run.page_id).pull_request
         message, is_dropped = self._last_words(run)
-        if is_dropped and run.is_reply:
+        # In a check, nobody asked for that
+        if is_dropped and run.is_reply and not run.is_check:
             closer = Closer(self.board, self.pull_requests)
             status, outcome = closer.close(run.page_id, link)
             self._say(run.page_id, message, outcome)
@@ -493,15 +576,29 @@ class TaskRunner:
             return
         self.board.update(run.page_id, Status.IN_REVIEW, pull_request=pull.url)
         self._say(run.page_id, message, prompts.HOW_TO_APPROVE)
+        text = prompts.notice_text(message)
+        self._notify(run.page_id, text, is_check=run.is_check)
         logger.info("Session %s finished %s", run.conversation_id, pull.url)
 
-    def _block(self, run: Run, reason: str = "", has_failed: bool = False) -> None:
-        self.board.update(run.page_id, Status.BLOCKED)
+    def _fail(self, run: Run, reason: str, has_failed: bool = False) -> None:
+        self._block(run, reason, has_failed, is_kept=run.is_check)
+
+    def _block(
+        self,
+        run: Run,
+        reason: str = "",
+        has_failed: bool = False,
+        is_kept: bool = False,
+    ) -> None:
+        if not is_kept:
+            self.board.update(run.page_id, Status.BLOCKED)
         logger.info("Session %s needs the owner. %s", run.conversation_id, reason)
         message, _ = self._last_words(run)
         # It may be about the same error
         shown = prompts.without_secrets(message) if has_failed else message
         self._say(run.page_id, reason, shown, prompts.REPLY_HERE)
+        text = prompts.notice_text(reason, shown)
+        self._notify(run.page_id, text, is_check=run.is_check)
 
     def _link(self, run: Run) -> str:
         return f"{self.tool.conversation_url}/{run.conversation_id}"
@@ -527,6 +624,27 @@ class TaskRunner:
         except ServiceError as error:
             logger.warning("Could not read why the agent stopped. %s", error)
             return ""
+
+    def _notify(self, page_id: str, text: str, *, is_check: bool = False) -> None:
+        """Tells the owners that the task waits for them. Extra to the comment on the
+        task, so a failure only means no message."""
+        try:
+            task = self.board.task(page_id)
+            if task.status not in WAITING:
+                return
+            title = prompts.notice_title(task.name, task.status, is_check=is_check)
+            self.agent.notify(
+                Notice(
+                    conversation_id=task.conversation_id or "",
+                    title=title,
+                    text=text,
+                    owners=task.owners,
+                    task=task.link,
+                    pull_request=task.pull_request,
+                )
+            )
+        except ServiceError as error:
+            logger.warning("Could not tell the owner of a task. %s", error)
 
     def _say(self, page_id: str, *parts: str) -> None:
         """The status is already set, so a failure here must not hold up the rest."""
