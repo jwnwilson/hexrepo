@@ -10,7 +10,7 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `sessions.ts` | Starts, messages, stops and reads sessions. Finds or creates the project for each |
 | `sign-in.ts`, `sign-in-page.ts` | Sign in the owner after the Auth0 login, without an owner link |
 | `store.ts` | Remembers which session belongs to which task |
-| `server.ts` | The timer, the board's and Usage's entries in the sidebar, the links from Notion to a session, and who may use the board |
+| `server.ts` | The timer, our entries in the sidebar, the links from Notion to a session, and who may use the board |
 | `contract.ts` | How the page reaches the server |
 | `commands.ts` | Asks the rules one thing for the page |
 | `web.tsx` | Shows the pages in the coding app, beside its sidebar, and adds the board's tile on Home |
@@ -18,10 +18,13 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `usage-breakdown.tsx`, `usage-breakdown.module.css`, `usage-groups.ts` | The breakdown's table and filters, and the sums behind them |
 | `usage-server.ts`, `usage-breakdown.ts`, `usage-store.ts` | Say which project and person each session's tokens were for. They note that while the session is live, because Pi Roam doesn't tell later |
 | `usage-ledger.ts` | Reads the Usage plugin's own database, and never writes to it. Check it when you raise that plugin's commit |
+| `guide.tsx`, `guide.module.css` | The guide to the plugins |
+| `guide-plugins.tsx` | What the guide says about each plugin. Add yours here |
 | `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |
 | `fork.tsx`, `fork.module.css` | Show **Fork from here** under each answer, and the line in a fork that leads back |
 | `forks.ts` | Makes the fork: checks who asks, has Pi Roam make a session like the original as that person, and has the history copied |
 | `automation-gate.ts` | Stops agents from using the Automations plugin |
+| `goal-gate.ts` | Stops agents from starting or resuming a goal |
 | `history.ts`, `worker.ts` | Read and write a session's history, inside that session's own process |
 | `styles.ts` | Adds styles in a way that Pi Roam allows |
 | `board.tsx`, `board.module.css` | Show the page, in Pi Roam's light and dark theme |

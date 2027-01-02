@@ -24,7 +24,7 @@ import { owner, type PagePerson, person, thingsStore, within } from "@earendil-w
 import { UsageKind, type UsageRow } from "../contract.ts";
 import { sessionFor } from "../sessions.ts";
 import { rememberSessions } from "../usage-breakdown.ts";
-import { eventually, piOf, startWorld, usage, type World } from "./world.ts";
+import { eventually, piOf, rcarmo, startWorld, type World } from "./world.ts";
 
 let world: World;
 let pi: WorkspaceId;
@@ -36,7 +36,7 @@ const today = (daysAgo = 0) => new Date(Date.now() - daysAgo * 86_400_000).toISO
 
 /** All tests share it, so each looks only at its own sessions. */
 before(async () => {
-	world = await startWorld(["Done"], [await usage()]);
+	world = await startWorld(["Done"], [await rcarmo()]);
 	pi = await world.root(piOf);
 	boss = await owner(world.server, context);
 	place = { world, thing: await usageIn(world, boss) };

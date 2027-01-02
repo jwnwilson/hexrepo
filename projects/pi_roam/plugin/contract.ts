@@ -22,6 +22,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
@@ -70,6 +71,25 @@ export const UsageKind = UsageKindV1.evolve((edit) =>
 		.changeTick("read", { gives: ["breakdown"] }),
 );
 export const UsageView = tasksPlugin.view("usage");
+
+/**
+ * What each plugin does and how to use it. Like the board, there is one, and it holds nothing. Friends may read it too:
+ * they find it among the things that their project inherits.
+ */
+export const GuideKind = tasksPlugin.thing("plugin-guide", {
+	version: 1,
+	seed: { name: "Plugin guide", input: {} },
+	state: {},
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: viewer } },
+});
+export const GuideView = tasksPlugin.view("plugin-guide");
+
+/** Every session that the reader may open, the latest first. */
+export const RecentSessions = tasksPlugin.selection("recent-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "everything",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
 
 /** Why there is no answer. Data, not a thrown error, whose words Pi Roam would show on the page whatever they are. */
 export type Problem = { readonly error: string; readonly message: string };
