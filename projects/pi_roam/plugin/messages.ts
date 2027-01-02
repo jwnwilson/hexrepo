@@ -110,5 +110,6 @@ export const messages = tasksPlugin.messages({
 		done: "Done",
 		missed: (owners: string) => `For ${owners}, who can't get messages about this task here.`,
 		notReached: "Pi Roam can't be reached. Try again.",
+		sendFailed: "Couldn't send. Try again.",
 	},
 });
