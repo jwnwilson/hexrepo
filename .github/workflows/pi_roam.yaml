@@ -236,6 +236,18 @@ jobs:
         kubectl get namespace pi-roam
         # This log is public, so hide the home network's addresses if an error shows one
         kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    # A part whose files didn't change keeps the image it has
+    - name: Choose the images
+      env:
+        DIGEST: ${{ needs.publish.outputs.digest }}
+        NEW_ROAM: ${{ needs.test.outputs.roam }}
+        NEW_SANDBOXES: ${{ needs.test.outputs.sandboxes }}
+      run: |
+        [[ "$NEW_ROAM" != true ]] || echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+        [[ "$NEW_SANDBOXES" != true ]] || echo "SANDBOX_IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+    # Before the wait, or an agent could start during the download and be interrupted
+    - name: Download the images
+      run: ./scripts/deploy.sh --keep-secrets --only-download
     # Agents carry on while the plugin and task rules change
     - name: Wait until no agent is working
       if: ${{ !inputs.skip_wait && needs.test.outputs.restarts == 'true' }}
@@ -248,15 +260,7 @@ jobs:
         git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
           { echo "::error::main has a newer version. Its own run deploys it, unless its tests failed."; exit 1; }
     - name: Deploy
-      env:
-        DIGEST: ${{ needs.publish.outputs.digest }}
-        NEW_ROAM: ${{ needs.test.outputs.roam }}
-        NEW_SANDBOXES: ${{ needs.test.outputs.sandboxes }}
-      # The other part keeps the image it has
-      run: |
-        [[ "$NEW_ROAM" != true ]] || export IMAGE_DIGEST="$DIGEST"
-        [[ "$NEW_SANDBOXES" != true ]] || export SANDBOX_IMAGE_DIGEST="$DIGEST"
-        ./scripts/deploy.sh --keep-secrets
+      run: ./scripts/deploy.sh --keep-secrets
     # Pi Roam may still be starting the first time
     - name: Check the login and the agent's limits
       run: |

@@ -170,6 +170,7 @@ def images(project: Path) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("env", "roam", "sandbox"),
     [
+        ({}, DIGEST, DIGEST),
         ({"IMAGE_DIGEST": OTHER_DIGEST}, OTHER_DIGEST, DIGEST),
         ({"SANDBOX_IMAGE_DIGEST": OTHER_DIGEST}, DIGEST, OTHER_DIGEST),
         # The first install of the sandboxes

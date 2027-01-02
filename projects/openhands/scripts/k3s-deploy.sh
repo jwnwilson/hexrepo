@@ -1,17 +1,20 @@
 #!/bin/bash
 # Checks the settings, then installs or updates OpenHands on the K3s cluster.
 # With --keep-secrets it needs no settings, and leaves the ones on the cluster as
-# they are. GitHub deploys that way.
+# they are. GitHub deploys that way. With --only-download as well, it stops after it has
+# downloaded the images. GitHub waits for working agents after that, not before.
 set -euo pipefail
 
 NODE=desktop-worker-01
 NAMESPACE=openhands
 ROLLOUT_TIMEOUT=10m
 
-case "${1:-}" in
+only_downloads=false
+case "$*" in
   "") keeps_secrets=false ;;
   --keep-secrets) keeps_secrets=true ;;
-  *) echo "Usage: k3s-deploy.sh [--keep-secrets]" >&2; exit 1 ;;
+  "--keep-secrets --only-download") keeps_secrets=true only_downloads=true ;;
+  *) echo "Usage: k3s-deploy.sh [--keep-secrets [--only-download]]" >&2; exit 1 ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -85,6 +88,7 @@ pod_id() { kubectl get pod canvas-0 -n "$NAMESPACE" --ignore-not-found -o jsonpa
 
 kubectl apply -f infra/k3s/app/namespace.yaml
 ./scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml"
+if "$only_downloads"; then exit 0; fi
 old_pod=$(pod_id)
 saved=""
 if ! "$keeps_secrets"; then save_secrets; fi
@@ -99,7 +103,7 @@ fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
-[[ "$(pod_id)" == "$old_pod" ]] || echo "OpenHands restarted, and was away for up to $SECONDS seconds."
+[[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "OpenHands restarted, and was away for up to $SECONDS seconds."
 kubectl exec -n "$NAMESPACE" canvas-0 -c canvas -- \
   env PYTHONPATH=/opt/harness/src python3 -m harness.canvas_app chat-extras task-board ||
   echo "The chat extras or the task board page were not installed. Run the deploy again to retry." >&2

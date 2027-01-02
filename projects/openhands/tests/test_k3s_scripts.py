@@ -177,7 +177,13 @@ def test_deploy_downloads_the_images_before_it_stops_anything(cluster: Path) -> 
     assert result.returncode == 0, result.stderr
     assert downloaded < steps.index("apply -f -")
 
+    # GitHub does only this before it waits for the agents
     (cluster / "bin/applied").unlink()
+    only = run(cluster, "k3s-deploy.sh", "--keep-secrets", "--only-download")
+    assert only.returncode == 0, only.stderr
+    assert calls(cluster).count("\nwait ") == 2
+    assert applied(cluster) == ""
+
     assert run(cluster, "k3s-deploy.sh", PULL_EXIT="1").returncode == 1
     # Not even a secret, or the next deploy wouldn't see that it changed
     assert applied(cluster) == ""

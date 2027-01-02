@@ -220,8 +220,8 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 
 GitHub deploys to the cluster, but not to Hetzner. When a change to what runs there reaches `main`, the **OpenHands Harness Test** workflow tests it. If the tests pass, it:
 
-1. Waits up to an hour until no agent is working, because a deploy restarts them.
-2. Downloads the new images while the old version still runs. If that fails, the deploy stops and nothing has changed.
+1. Downloads the new images while the old version still runs. If that fails, the deploy stops and nothing has changed, secrets included.
+2. Waits up to an hour until no agent is working, because a deploy restarts them.
 3. Deploys, and says in its log how long the app was away.
 4. Runs the same checks as `make k3s-verify`. If something fails, GitHub emails you.
 
