@@ -1,6 +1,9 @@
 """Adds our Apps to OpenHands and turns them on. Safe to run again.
 
-OpenHands copies an App when it is installed, so every deploy does this.
+OpenHands copies an App when it is installed, so every deploy does this. It reads the
+new one before it deletes the old, so one that it refuses leaves the old one in place.
+Except while the backend of any App runs: then the old one goes first, and if the new one
+is refused, there is none until this runs again.
 """
 
 import logging
@@ -26,8 +29,21 @@ logger = logging.getLogger(__name__)
 
 
 def install(client: httpx.Client, name: str) -> None:
-    body = {"source": f"{APPS_DIR}/{name}", "force": True}
-    client.post(f"{EXTENSIONS}/install", json=body).raise_for_status()
+    folder = os.environ.get("APPS_DIR") or APPS_DIR
+    body = {"source": f"{folder}/{name}", "force": True}
+    answer = client.post(f"{EXTENSIONS}/install", json=body)
+    if answer.status_code == httpx.codes.CONFLICT:
+        # It replaces no App while the backend of any App runs. Ours have none, so
+        # nothing is lost if it is removed first
+        remove(client, name)
+        answer = client.post(f"{EXTENSIONS}/install", json={**body, "force": False})
+    answer.raise_for_status()
+
+
+def remove(client: httpx.Client, name: str) -> None:
+    answer = client.delete(f"{EXTENSIONS}/installed/{name}")
+    if answer.status_code != httpx.codes.NOT_FOUND:
+        answer.raise_for_status()
 
 
 def is_starting(error: httpx.HTTPError) -> bool:

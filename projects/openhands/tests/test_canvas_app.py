@@ -33,7 +33,9 @@ def run(handler: Handler, *names: str) -> tuple[int, list[Request]]:
 
     def record(request: httpx.Request) -> httpx.Response:
         assert request.headers["X-Session-API-Key"] == KEY
-        seen.append((request.method, request.url.path, json.loads(request.content)))
+        seen.append(
+            (request.method, request.url.path, json.loads(request.content or "null"))
+        )
         return handler(request)
 
     client = httpx.Client(transport=httpx.MockTransport(record), base_url="http://x")
@@ -50,6 +52,38 @@ def test_installs_then_turns_on() -> None:
             INSTALL,
             {"source": f"{canvas_app.APPS_DIR}/chat-extras", "force": True},
         ),
+        ("PATCH", TURN_ON, {"enabled": True}),
+    ]
+
+
+def test_installs_from_the_folder_that_a_deploy_filled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On the cluster, a deploy sends the Apps into the running pod."""
+    monkeypatch.setenv("APPS_DIR", "/tmp/sent")
+
+    status, seen = run(lambda _: httpx.Response(200, json={}), "task-board")
+
+    assert status == 0
+    assert seen[0][2]["source"] == "/tmp/sent/task-board"
+
+
+@pytest.mark.parametrize("removed", [200, 404], ids=["had it", "lost it last time"])
+def test_installs_while_the_backend_of_another_app_runs(removed: int) -> None:
+    """OpenHands then refuses every forced install, such as when its VS Code App is on."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            return httpx.Response(removed)
+        return httpx.Response(409 if b'"force":true' in request.content else 200)
+
+    status, seen = run(answer)
+
+    source = f"{canvas_app.APPS_DIR}/chat-extras"
+    assert status == 0
+    assert seen[1:] == [
+        ("DELETE", TURN_ON, None),
+        ("POST", INSTALL, {"source": source, "force": False}),
         ("PATCH", TURN_ON, {"enabled": True}),
     ]
 

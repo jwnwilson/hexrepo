@@ -1,9 +1,11 @@
 """Runs the real K3s scripts in a copy of the project, with stand-ins for the
 commands that would reach the cluster."""
 
+import json
 import os
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -119,6 +121,7 @@ case "$*" in
   kustomize*|*--dry-run=client*) exec "$real" "$@" ;;
 esac
 echo "$*" >> "$here/calls"
+if [[ -n "${EXEC_FAILS:-}" && "$*" == *"$EXEC_FAILS"* ]]; then exit 1; fi
 case "$*" in
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
   "get endpointslices"*) echo "${API_ADDRESS-203.0.113.7}" ;;
@@ -127,10 +130,13 @@ case "$*" in
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
   "wait "*) exit "${PULL_EXIT:-0}" ;;
   "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
-  "exec "*) exit "${EXEC_EXIT:-0}" ;;
+  "rollout status"*statefulset/canvas*) exit "${CANVAS_EXIT:-0}" ;;
+  "rollout status"*deployment/harness-helper*) exit "${HELPER_EXIT:-0}" ;;
+  "get secret canvas github-app github-app-key "*) printf %s "${VERSIONS-11 12 13}" ;;
+  "exec -i "*) cat > "$here/sent.tar"; exit "${SEND_EXIT:-0}" ;;
   "get secret login "*) printf %s "${CLUSTER_HOST-UI_HOST}" | base64 ;;
   "get secret "*) exit "${SECRETS_EXIT:-0}" ;;
-  "apply -f -")
+  "apply "*"-f -")
     content=$(cat)
     if [[ -n "${REJECT:-}" && "$content" == *"$REJECT"* ]]; then exit 1; fi
     echo "$content" >> "$here/applied"
@@ -189,6 +195,32 @@ def test_deploy_downloads_the_images_before_it_stops_anything(cluster: Path) -> 
     assert applied(cluster) == ""
 
 
+FIRST, LAST = "apply -l app!=harness-helper -f -", "apply -l app=harness-helper -f -"
+CANVAS_READY = "rollout status -n openhands statefulset/canvas"
+
+
+def test_a_new_helper_starts_after_an_old_one_has_gone(cluster: Path) -> None:
+    """OpenHands' pod had the helper in it once. Two at the same time could start
+    the same task, so that pod has to be replaced first."""
+    result = run(cluster, "k3s-deploy.sh")
+    made = calls(cluster)
+
+    assert result.returncode == 0, result.stderr
+    assert made.index(FIRST) < made.index(CANVAS_READY) < made.index(LAST)
+
+    (cluster / "bin/calls").unlink()
+    assert run(cluster, "k3s-deploy.sh", CANVAS_EXIT="1").returncode == 1
+    assert FIRST in calls(cluster)
+    assert LAST not in calls(cluster)
+
+
+def test_a_helper_that_does_not_start_fails_the_deploy(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh", HELPER_EXIT="1")
+
+    assert result.returncode == 1
+    assert "harness helper did not start" in result.stderr
+
+
 def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
     run(cluster, "k3s-deploy.sh")
 
@@ -233,6 +265,29 @@ def test_deploy_only_interrupts_work_when_a_secret_changed(
     run(cluster, "k3s-deploy.sh", SECRET_STATE=state)
 
     assert calls(cluster).count("rollout restart") == restarts
+
+
+def test_a_changed_secret_reaches_the_helper_even_after_a_failed_deploy(
+    cluster: Path,
+) -> None:
+    """The next deploy no longer sees that a secret changed, but its version stays new."""
+    env = {"SECRET_STATE": "configured", "CANVAS_EXIT": "1"}
+    assert run(cluster, "k3s-deploy.sh", **env).returncode == 1
+    assert LAST not in calls(cluster)
+
+    assert run(cluster, "k3s-deploy.sh").returncode == 0
+    assert "secret-versions: 11 12 13" in applied(cluster)
+
+
+@pytest.mark.parametrize("versions", ["", "11 12"])
+def test_the_helper_is_left_alone_if_its_secrets_are_unknown(
+    cluster: Path, versions: str
+) -> None:
+    result = run(cluster, "k3s-deploy.sh", VERSIONS=versions)
+
+    assert result.returncode == 1
+    assert "versions of the harness helper's secrets" in result.stderr
+    assert LAST not in calls(cluster)
 
 
 def test_deploy_stops_before_the_cluster_when_a_setting_is_missing(
@@ -286,11 +341,48 @@ def test_deploy_installs_the_app_when_openhands_is_ready(cluster: Path) -> None:
     )
 
 
-def test_a_failed_app_install_does_not_fail_the_deploy(cluster: Path) -> None:
-    result = run(cluster, "k3s-deploy.sh", EXEC_EXIT="1")
+def test_deploy_sends_only_what_openhands_needs_of_each_app(cluster: Path) -> None:
+    """They aren't mounted, or a change to a page would restart OpenHands."""
+    result = run(cluster, "k3s-deploy.sh")
+    with tarfile.open(cluster / "bin/sent.tar") as sent:
+        files = {member.name for member in sent if member.isfile()}
+
+    made = calls(cluster)
+    assert result.returncode == 0, result.stderr
+    assert made.index("exec -i") < made.index("harness.canvas_app")
+    expected = set()
+    for name in ("chat-extras", "task-board"):
+        manifest = json.loads(
+            (PROJECT / "apps" / name / "canvas-extension.json").read_text()
+        )
+        needed = ["canvas-extension.json", manifest["entrypoint"], manifest.get("icon")]
+        expected |= {f"{name}/{file.removeprefix('./')}" for file in needed if file}
+    assert files == expected
+
+
+@pytest.mark.parametrize(
+    "env", [{"EXEC_FAILS": "harness.canvas_app"}, {"SEND_EXIT": "1"}]
+)
+def test_a_page_that_was_not_installed_fails_the_deploy_at_the_end(
+    cluster: Path, env: dict[str, str]
+) -> None:
+    """Otherwise the old page would stay, and nobody would notice."""
+    result = run(cluster, "k3s-deploy.sh", **env)
+
+    assert result.returncode == 1
+    assert "were not installed" in result.stderr
+    assert "Deployed." not in result.stdout
+    assert LAST in calls(cluster)
+    assert "harness.weekly_review" in calls(cluster)
+
+
+def test_a_weekly_review_that_is_not_scheduled_does_not_fail_the_deploy(
+    cluster: Path,
+) -> None:
+    result = run(cluster, "k3s-deploy.sh", EXEC_FAILS="harness.weekly_review")
 
     assert result.returncode == 0
-    assert "The chat extras or the task board page were not installed" in result.stderr
+    assert "weekly skills review was not scheduled" in result.stderr
 
 
 def test_a_board_that_does_not_start_does_not_fail_the_deploy(cluster: Path) -> None:

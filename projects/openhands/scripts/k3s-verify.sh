@@ -34,6 +34,9 @@ url_needs_login() { [[ $(curl -s -o /dev/null -m 15 -w '%{http_code}' "$1") =~ ^
 in_pod() { # container, script
   kubectl exec -n "$NAMESPACE" canvas-0 -c "$1" -- sh -c "$2"
 }
+in_helper() { # container, script
+  kubectl exec -n "$NAMESPACE" deploy/harness-helper -c "$1" -- sh -c "$2"
+}
 # The most powerful container the agent can start
 as_docker_root() {
   in_pod canvas "docker run --rm --privileged --pid=host --network=host $PROBE_IMAGE sh -c '$1'"
@@ -96,9 +99,10 @@ check "agent can sign in to Kubernetes" in_pod canvas \
   "kubectl auth whoami | grep -q system:serviceaccount:$NAMESPACE:agent"
 check "agent cannot read Kubernetes secrets" in_pod canvas \
   "test \"\$(kubectl auth can-i get secrets -n $NAMESPACE)\" = no"
-for name in docker github-token harness-helper; do
+for name in docker github-token; do
   check "$name has no Kubernetes login" in_pod "$name" "! ls /var/run/secrets/kubernetes.io"
 done
+check "harness helper has no Kubernetes login" in_helper harness-helper "! ls /var/run/secrets/kubernetes.io"
 check "agent cannot become root" in_pod canvas "! sudo -n true"
 check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"
@@ -127,7 +131,14 @@ check "task board cannot see that key" kubectl exec -n "$NAMESPACE" deploy/board
   sh -c "! test -e /etc/approver"
 check_blocked "the approval service" "$board_address:8011"
 
-check "harness helper can read the key that approves, if it has one" in_pod harness-helper \
+check "harness helper is running" kubectl rollout status -n "$NAMESPACE" deployment/harness-helper --timeout=10s
+check "harness helper can reach OpenHands" in_helper harness-helper \
+  "curl -fsS -m 10 -o /dev/null -H 'Host: $ui_host' \"\$OPENHANDS_URL/\""
+check "harness helper has a GitHub token" in_helper harness-helper "test -s /run/harness/github-token"
+check "harness helper can save its records" in_helper harness-helper "test -w /var/lib/notion-station"
+check "harness helper can read its Notion settings, if it has any" in_helper harness-helper \
+  "! test -e /etc/notion/NOTION_TOKEN || test -r /etc/notion/NOTION_TOKEN"
+check "harness helper can read the key that approves, if it has one" in_helper harness-helper \
   "! test -e /etc/approver/key/approver-app.pem || test -r /etc/approver/key/approver-app.pem"
 check "agent cannot see that key" in_pod canvas "! test -e /etc/approver"
 check "agent cannot open the harness helper" in_pod canvas \

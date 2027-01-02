@@ -202,6 +202,28 @@ def test_each_secret_only_goes_to_its_own_service(
     }
 
 
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [(None, "http://127.0.0.1:8000"), ("http://canvas:8000", "http://canvas:8000")],
+    ids=["beside OpenHands", "in a pod of its own"],
+)
+def test_it_asks_openhands_by_the_name_that_openhands_accepts(
+    monkeypatch: pytest.MonkeyPatch, url: str | None, expected: str
+) -> None:
+    """OpenHands refuses every name but its public one and its own machine's."""
+    monkeypatch.setenv("LOCAL_BACKEND_API_KEY", "key")
+    monkeypatch.setenv("UI_HOST", "agents.example.com")
+    monkeypatch.delenv("OPENHANDS_URL", raising=False)
+    if url:
+        monkeypatch.setenv("OPENHANDS_URL", url)
+
+    with openhands._openhands() as client:
+        request = client.build_request("GET", "/api/conversations/x")
+
+    assert str(request.url) == f"{expected}/api/conversations/x"
+    assert request.headers["Host"] == "agents.example.com"
+
+
 def test_a_job_that_fails_does_not_stop_the_next(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

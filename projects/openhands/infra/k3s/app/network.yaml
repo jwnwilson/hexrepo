@@ -18,6 +18,9 @@ spec:
     - from:
         - podSelector:
             matchLabels: {app: login}
+        # Has OpenHands' key anyway, and no agent runs in that pod
+        - podSelector:
+            matchLabels: {app: harness-helper}
       ports:
         - {port: 8000, protocol: TCP}
   egress:

@@ -28,6 +28,7 @@ APPS_OF_OPENHANDS="
   openhands/login
   openhands/sandbox-login
   openhands/board
+  openhands/harness-helper
 "
 APPS_OF_LLM="
   default/llm-api

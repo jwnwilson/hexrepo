@@ -208,7 +208,7 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 
 | Command | What it does |
 |---|---|
-| `make k3s-deploy` | Install or update. Only restarts OpenHands if something changed |
+| `make k3s-deploy` | Install or update. Only restarts OpenHands if its own pod or a secret changed |
 | `make k3s-verify` | Check the login and the agent's limits |
 | `make k3s-status`, `make k3s-logs`, `make k3s-shell` | Look at the running pods |
 | `make k3s-claude-status` | Check the Claude login |
@@ -221,13 +221,13 @@ It needs steps 1, 2 and 4 of [Set up from nothing](#set-up-from-nothing), and a 
 GitHub deploys to the cluster, but not to Hetzner. When a change to what runs there reaches `main`, the **OpenHands Harness Test** workflow tests it. If the tests pass, it:
 
 1. Downloads the new images while the old version still runs. If that fails, the deploy stops and nothing has changed, secrets included.
-2. Waits up to an hour until no agent is working, because a deploy restarts them.
+2. Checks whether OpenHands will restart (`scripts/will-restart.sh`). If so, it waits up to an hour until no agent is working. A change to the [harness helper](#the-harness-helper), the task board or the chat extras restarts no agent, so it doesn't wait.
 3. Deploys, and says in its log how long the app was away.
 4. Runs the same checks as `make k3s-verify`. If something fails, GitHub emails you.
 
 - **While an app restarts,** opening or reloading it shows a page that says so, and that loads the app once it is back. The page is `infra/k3s/app/error.html`, which Pi Roam's login uses too. A tab that is already open shows the app as disconnected until then.
 - **To deploy again, or without waiting,** open the workflow under **Actions** and choose **Run workflow** on `main`. **Don't wait** interrupts working agents.
-- **If a deploy fails,** the next change tries again. GitHub compares with the tag `deployed-openhands` (or `deployed-pi-roam`), which moves after each deploy that passed.
+- **If a deploy fails,** the next change tries again. GitHub compares with the tag `deployed-openhands` (or `deployed-pi-roam`), which moves after each deploy that passed and is removed while one runs, so reverting a failed one deploys too.
 - **To undo a change,** revert its pull request. That deploys too. An older deploy stops if `main` has a newer version.
 - **Your settings never go to GitHub.** It keeps the ones on the cluster. After you change `.env.k3s`, run `make k3s-deploy` yourself. If a change needs a new setting, do that before you merge it.
 - **It logs in with `KUBE_CONFIG`,** the secret that [aipet's deploy](../aipet/README.md#deployment) uses too. When its Rancher token expires, the deploy stops before it changes anything.
@@ -251,7 +251,8 @@ What to know:
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - Deploying an older version leaves newer parts running. To remove the task board, run `kubectl delete deployment,service,networkpolicy board -n openhands`.
-- The node's name is in `canvas.yaml` and `board.yaml`.
+- **Before you go back to a version with the harness helper inside `canvas-0`** (until January 2027), run `kubectl delete deployment,networkpolicy harness-helper -n openhands`, then `kubectl wait --for=delete pod -l app=harness-helper -n openhands --timeout=6m`. Otherwise two of them run, and each approval gets two answers.
+- The node's name is in `canvas.yaml`, `board.yaml` and `harness-helper.yaml`.
 - **To change the address,** allow its callback URL in Auth0. Change it in `infra/k3s/app/ingress.yaml`, `board.yaml` and `UI_HOST` in `.env.k3s`, then run `make k3s-apply`, `make k3s-deploy` and `make k3s-verify`. The old address stops working, and so do links to it. GitHub's deploy refuses to run until `make k3s-deploy` has saved the new address.
 
 ### Try a pull request in a sandbox
@@ -399,7 +400,7 @@ A small program that does the jobs around the agents that must not be left to an
 1. Records your [approvals](#approve-on-the-task) on GitHub. Only on the home cluster.
 2. Moves [Notion tasks](#8-start-tasks-from-notion-optional) along: starts them, passes on your replies, and merges what you approved.
 
-It runs beside OpenHands as a user of its own, so agents can't read its keys: the container `harness-helper` in `canvas-0` on the cluster, and `harness-helper.timer` on Hetzner. Its records are in a folder still called `notion-station`, its old name, so that nothing is lost.
+It runs apart from OpenHands, so agents can't read its keys, and updating it doesn't interrupt them: the deployment `harness-helper` on the cluster, and `harness-helper.timer`, with a user of its own, on Hetzner. While OpenHands is away, it tries again every 30 seconds. Its records are in a folder still called `notion-station`, its old name, so that nothing is lost.
 
 The code is in `src/harness_helper`, in hexrepo's layers:
 
@@ -473,7 +474,7 @@ The agent does have internet access, and can read its own GitHub token and Claud
 | Login works, but the page says 403 | `ALLOWED_EMAIL` or `UI_HOST` is wrong. Fix it, then run `make deploy` |
 | The agent stops answering | Run `make claude-status`. The login may have expired, or your plan's limit may be used up |
 | A Notion task stays at To Do | Run `make notion-check`. If that works, tasks may be paused, or the daily limit reached |
-| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. If you commented "approve", also look at the answer below it, and at `kubectl logs -n openhands canvas-0 -c harness-helper` |
+| An approved pull request isn't merged | Its checks may still be running, something was pushed after you approved, or its task isn't In Review. If you commented "approve", also look at the answer below it, and at `kubectl logs -n openhands deploy/harness-helper -c harness-helper` |
 | The board can't tell what can be approved | Approve on GitHub, then look at `kubectl logs -n openhands deploy/board -c approver` |
 | The agent can't push | Run `make logs` and look for `Kept the previous token` |
 | **Agent tasks** says Notion isn't set up | Follow "To start tasks from Notion here" in [Run it on K3s](#run-it-on-k3s) |

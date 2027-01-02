@@ -138,7 +138,14 @@ jobs:
       run: ./scripts/k3s-deploy.sh --keep-secrets --only-download
     - name: Wait until no agent is working
       if: ${{ !inputs.skip_wait }}
-      run: ./scripts/wait-for-agents.sh openhands
+      run: |
+        # A change to the harness helper or a page restarts no agent
+        answer=$(./scripts/will-restart.sh) || echo "Couldn't tell whether OpenHands will restart."
+        if [[ "$answer" == no ]]; then
+          echo "OpenHands keeps running, so there is nothing to wait for."
+        else
+          ./scripts/wait-for-agents.sh openhands
+        fi
     # Or running an old deploy again would bring the old version back
     - name: Stop if main has a newer version
       run: |
@@ -146,6 +153,18 @@ jobs:
         # shellcheck disable=SC2086 # One argument for each path
         git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
           { echo "::error::main has a newer version. Its own run deploys it, unless its tests failed."; exit 1; }
+    # If this deploy fails, the cluster may have part of it. Then the next change deploys
+    # again, also one that only takes this one back
+    - name: Forget the last deploy
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: repos/${{ github.repository }}/git/refs/tags/deployed-openhands
+      run: |
+        gh api --silent -X DELETE "$TAG" || {
+          code=0
+          git ls-remote --exit-code origin "${TAG#*/git/}" > /dev/null || code=$?
+          [[ $code == 2 ]] || { echo "::error::Couldn't remove the tag of the last deploy. Nothing was deployed."; exit 1; }
+        } # 2 means that there is no such tag
     - name: Deploy
       run: ./scripts/k3s-deploy.sh --keep-secrets
     # OpenHands may still be starting the first time
