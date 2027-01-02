@@ -1,5 +1,5 @@
 # Pi Roam and the tools its agent needs. Public, so it holds no secrets.
-# Build from projects/: docker build -f pi_roam/image/Dockerfile .
+# Build with `make image`, which starts from projects/ and adds the skill's folder
 FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -105,6 +105,8 @@ COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 COPY --chmod=755 pi_roam/image/sandbox/start pi_roam/image/sandbox/clean \
   pi_roam/sandbox/bin/open-pr /opt/sandbox/bin/
 COPY --chmod=644 pi_roam/image/sandbox/AGENTS.md /opt/sandbox/
+# Shows a preview, also of a repository that doesn't have hexrepo's skills
+COPY --from=skill --chmod=644 sandbox.mjs /opt/sandbox/
 COPY --chmod=644 pi_roam/image/sandbox/profile.sh /etc/profile.d/sandbox.sh
 # What open-pr talks to. It runs beside a sandbox, in a container of its own.
 COPY pi_roam/sandbox/pyproject.toml pi_roam/sandbox/uv.lock /opt/sandbox-github/

@@ -3,7 +3,7 @@ kind: Ingress
 metadata:
   name: pi-roam
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt
+    cert-manager.io/cluster-issuer: CERTIFICATE_ISSUER
     # The page holds a live connection that can sit quiet for a long time
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
@@ -13,10 +13,10 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts: [roam.jwnwilson.co.uk]
+    - hosts: [roam.TARGET_DOMAIN]
       secretName: pi-roam-tls
   rules:
-    - host: roam.jwnwilson.co.uk
+    - host: roam.TARGET_DOMAIN
       http:
         paths:
           - path: /

@@ -102,4 +102,4 @@ def test_refuses_a_name_that_is_no_project(name: object) -> None:
 def test_a_broken_choice_never_stops_the_tasks(tmp_path: Path, content: bytes) -> None:
     (tmp_path / "default-project").write_bytes(content)
 
-    assert ProjectChoice(tmp_path).default() == "Hexrepo"
+    assert ProjectChoice(tmp_path, "Hexrepo").default() == "Hexrepo"

@@ -56,6 +56,10 @@ HOW_TO_APPROVE = (
     "To merge this, choose **Approve** on the task board, comment **approve** here, or "
     "approve the pull request on GitHub. The agent gets anything else you write."
 )
+HOW_TO_MERGE = (
+    "To accept this, review the pull request on GitHub and merge it there. The task then "
+    "becomes Done by itself. The agent gets anything you write here."
+)
 REFUSED = (
     "GitHub refused the merge. It may have conflicts. Reply to ask the agent to fix "
     "it, or set Status to In Review to try again."
@@ -175,10 +179,10 @@ has an open pull request, update that one.
 - Leave the pull request as a draft while you need an answer from the owner.
 - The task gets a link to your pull request by itself, also while it is a draft. That \
 goes by the branch, so never open it from another one.
-- The repository is public. Never put secrets or personal details in it, such \
-as the names of the people on the task.
-- Never merge or approve a pull request, and never push to main. Once the owner \
-approves it, on GitHub or with the comment "approve" on the task, it is merged for you.
+- Treat the repository as public, even if it isn't. Never put secrets or personal \
+details in it, such as the names of the people on the task.
+- Never merge or approve a pull request, and never push to main. The owner does \
+that, or approves it and then it is merged for you.
 - {CLOSING}
 - End every turn with a short message to the owner: what you did, or what you need. \
 It is posted on the task.

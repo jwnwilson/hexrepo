@@ -1,6 +1,7 @@
 name: Cluster Platform Test
 
-# Installs Traefik, cert-manager, Rancher and monitoring on an empty cluster in Docker
+# Installs Traefik, cert-manager, Rancher and monitoring on empty clusters in Docker: one
+# like home's, and one server with a public address
 on:
   pull_request:
     branches: [ main ]
@@ -10,6 +11,8 @@ on:
       - projects/raspberry_kube/infra/nodes/group_vars/**
       - projects/raspberry_kube/scripts/*platform.sh
       - projects/raspberry_kube/scripts/deploy-traefik.sh
+      - projects/raspberry_kube/scripts/target.sh
+      - projects/raspberry_kube/targets/**
       - projects/raspberry_kube/Makefile
       - projects/openhands/scripts/kubernetes-api-address.sh
       - .github/workflows/cluster_platform.yaml
@@ -25,9 +28,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: [tunnel, direct]
     steps:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
     - name: Test
-      run: make -C projects/raspberry_kube platform-test
+      run: projects/raspberry_kube/scripts/check-platform.sh ${{ matrix.entry }}

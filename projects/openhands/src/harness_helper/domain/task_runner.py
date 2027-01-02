@@ -575,7 +575,9 @@ class TaskRunner:
             self._block(run, prompts.WANTS_TO_CLOSE if is_dropped else "")
             return
         self.board.update(run.page_id, Status.IN_REVIEW, pull_request=pull.url)
-        self._say(run.page_id, message, prompts.HOW_TO_APPROVE)
+        approves = self.tool.merges_approved
+        how = prompts.HOW_TO_APPROVE if approves else prompts.HOW_TO_MERGE
+        self._say(run.page_id, message, how)
         text = prompts.notice_text(message)
         self._notify(run.page_id, text, is_check=run.is_check)
         logger.info("Session %s finished %s", run.conversation_id, pull.url)

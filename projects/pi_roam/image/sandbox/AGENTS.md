@@ -11,8 +11,9 @@ the people here. Don't look for a way round it.
 
 ## Publish with `open-pr`
 
-You can read GitHub, but not write to it. Wherever hexrepo's skills say
-`git push`, `gh pr create`, `gh pr edit` or `gh pr ready`, commit your work and run:
+You can read GitHub, but not write to it. Wherever a skill or another
+guide says `git push`, `gh pr create`, `gh pr edit` or `gh pr ready`, commit your work
+and run:
 
 ```bash
 git switch -c friends/<what-it-is>     # once, for a new piece of work
@@ -26,7 +27,7 @@ If the task names a branch, such as `agent/notion-...`, work on that one instead
 `friends/...`, and leave out `--for`.
 
 Instead of `publish-media.sh`, run `open-pr media <file>...`. It prints the
-Markdown for each image. They are public at once.
+Markdown for each image. Everybody who can read the repository sees them at once.
 
 ## If the owner drops the task
 
@@ -38,16 +39,22 @@ the message from the task says about closing it, and both are done for you.
 If a task asks you to start a sandbox, this live preview is what it means.
 
 Start a live preview at the beginning of a job, before you change anything, and
-post its address in the session. Hexrepo's `code-workflow` skill has the command,
-under "To show your work while you do it". There is one address here, so a new
-preview replaces the last.
+post its address in the session. From the folder of the app, with its own command for
+development and the port that it uses:
+
+```bash
+node /opt/sandbox/sandbox.mjs start "$(git branch --show-current)" --live "npm run dev" --port 3000
+```
+
+It prints the address. There is one here, so a new preview replaces the last. If the
+repository has a `code-workflow` skill, see "To show your work while you do it" there.
 
 A project with a Docker Compose file needs no changes. From its folder, with the
 port that its web app has in the Compose file:
 
 ```bash
 docker compose pull --ignore-buildable && docker compose build   # first, because a preview has two minutes to start
-node <hexrepo>/.agents/skills/code-workflow/scripts/sandbox.mjs start "$(git branch --show-current)" \
+node /opt/sandbox/sandbox.mjs start "$(git branch --show-current)" \
   --live "docker compose up" --port 3000
 ```
 

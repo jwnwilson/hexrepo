@@ -58,7 +58,7 @@ const CHECK_LIMIT_MS = 20_000;
 const JOB_MAX = 60;
 
 /** Where a sandbox's previews are: behind the login, and counted from 1. */
-const previewAddress = (number: number) => `https://sandbox-pi-${number + 1}.jwnwilson.co.uk`;
+const previewAddress = (number: number) => `https://sandbox-pi-${number + 1}.${process.env.PREVIEW_DOMAIN}`;
 
 const WAIT_MAX_MS = 24 * 60 * 60_000;
 const WAITS_MAX = 50;

@@ -37,7 +37,7 @@ spec:
             - {name: OAUTH2_PROXY_HTTP_ADDRESS, value: "127.0.0.1:4181"}
             # The filter below, which is also in front of this
             - {name: OAUTH2_PROXY_UPSTREAMS, value: "http://127.0.0.1:8080"}
-            - {name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sandbox-pi-NUMBER.jwnwilson.co.uk/oauth2/callback"}
+            - {name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sandbox-pi-NUMBER.TARGET_DOMAIN/oauth2/callback"}
             - {name: OAUTH2_PROXY_REVERSE_PROXY, value: "true"}
             - {name: OAUTH2_PROXY_TRUSTED_PROXY_IPS, value: 127.0.0.1}
             - {name: OAUTH2_PROXY_PROVIDER, value: oidc}
@@ -113,7 +113,7 @@ metadata:
   name: preview-NUMBER
   labels: {pi-roam/preview: "NUMBER"}
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt
+    cert-manager.io/cluster-issuer: CERTIFICATE_ISSUER
     # A live page holds a WebSocket that can sit quiet for a long time
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
@@ -124,10 +124,10 @@ spec:
   ingressClassName: nginx
   tls:
     # Its own, so that changing the number of sandboxes replaces no certificate
-    - hosts: [sandbox-pi-NUMBER.jwnwilson.co.uk]
+    - hosts: [sandbox-pi-NUMBER.TARGET_DOMAIN]
       secretName: preview-NUMBER-tls
   rules:
-    - host: sandbox-pi-NUMBER.jwnwilson.co.uk
+    - host: sandbox-pi-NUMBER.TARGET_DOMAIN
       http:
         paths:
           - path: /
@@ -186,5 +186,6 @@ spec:
               - 169.254.0.0/16
               - 172.16.0.0/12
               - 192.168.0.0/16
+              - BLOCKED_ADDRESSES
       ports:
         - {port: 443, protocol: TCP}
