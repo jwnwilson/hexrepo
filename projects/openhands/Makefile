@@ -168,8 +168,8 @@ k3s-status:
 
 k3s-logs:
 	@kubectl logs -n openhands canvas-0 --all-containers --prefix --tail=100
-	@kubectl logs -n openhands deployment/harness-helper --all-containers --prefix --tail=100
 	@kubectl logs -n openhands deployment/login --prefix --tail=50
+	@kubectl logs -n openhands deployment/harness-helper --all-containers --prefix --tail=100
 
 k3s-shell:
 	@kubectl $(IN_CANVAS) -it -- bash

@@ -9,7 +9,8 @@ metadata:
   # The deploy applies this last, by its label: see scripts/k3s-deploy.sh
   labels: {app: harness-helper}
 spec:
-  # Never two at once, or they could start the same task
+  # Never two at once, or they could start the same task. This covers a deploy, and the
+  # lock below a pod that was deleted
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: harness-helper}
@@ -73,7 +74,9 @@ spec:
             - |
               trap 'exit 0' TERM
               while true; do
-                if [ -e /etc/notion/NOTION_TOKEN ]; then sh /opt/harness-helper/run.sh; fi
+                if [ -e /etc/notion/NOTION_TOKEN ]; then
+                  flock -n -E 0 /var/lib/notion-station/.one-at-a-time sh /opt/harness-helper/run.sh
+                fi
                 sleep 30 & wait $!
               done
           env:

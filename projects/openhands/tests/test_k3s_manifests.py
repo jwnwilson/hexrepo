@@ -462,9 +462,13 @@ def test_there_are_never_two_harness_helpers(
     spec = find(manifests, "Deployment", "harness-helper")["spec"]
     run = (APP / "harness-helper.sh").read_text()
     longest_pass = int(re.findall(r"timeout (\d+) ", run)[0])
+    loop = container(helper, "harness-helper")["command"][-1]
 
     assert spec.get("replicas", 1) == 1
     assert spec["strategy"] == {"type": "Recreate"}
+    # That only covers a deploy. A deleted pod gets a successor while it still works
+    lock = re.findall(r"flock -n -E 0 (\S+) sh /opt/harness-helper/run.sh", loop)
+    assert [str(Path(one).parent) for one in lock] == ["/var/lib/notion-station"]
     # Kubernetes would otherwise stop it in the middle of a pass
     assert helper["terminationGracePeriodSeconds"] > longest_pass
 

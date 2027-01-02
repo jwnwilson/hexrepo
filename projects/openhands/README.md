@@ -251,7 +251,7 @@ What to know:
 - Docker runs without root, inside a user namespace. It can't limit the memory of single containers, only of all of them together.
 - If the certificate isn't ready after a few minutes, run `kubectl get order -n openhands -o yaml`. A `404` is a [known cert-manager bug](https://github.com/cert-manager/cert-manager/issues/8939). It tries again after an hour. Don't keep forcing it: each try can use one of the five certificates Let's Encrypt allows a week.
 - Deploying an older version leaves newer parts running. To remove the task board, run `kubectl delete deployment,service,networkpolicy board -n openhands`.
-- **Before you go back to a version with the harness helper inside `canvas-0`** (until January 2027), run `kubectl delete deployment,networkpolicy harness-helper -n openhands`. Otherwise two of them run, and each approval gets two answers.
+- **Before you go back to a version with the harness helper inside `canvas-0`** (until January 2027), run `kubectl delete deployment,networkpolicy harness-helper -n openhands`, then `kubectl wait --for=delete pod -l app=harness-helper -n openhands --timeout=6m`. Otherwise two of them run, and each approval gets two answers.
 - The node's name is in `canvas.yaml`, `board.yaml` and `harness-helper.yaml`.
 - **To change the address,** allow its callback URL in Auth0. Change it in `infra/k3s/app/ingress.yaml`, `board.yaml` and `UI_HOST` in `.env.k3s`, then run `make k3s-apply`, `make k3s-deploy` and `make k3s-verify`. The old address stops working, and so do links to it. GitHub's deploy refuses to run until `make k3s-deploy` has saved the new address.
 
