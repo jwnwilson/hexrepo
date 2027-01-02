@@ -6,7 +6,6 @@ import {
 	BuildIcon,
 	ComputerIcon,
 	type Held,
-	MonitoringIcon,
 	NotAvailable,
 	type RouteShape,
 	type ThingViewProps,
@@ -30,7 +29,7 @@ import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
 import { PLUGINS_SECTION } from "./rail-plugins.tsx";
 import { SANDBOXES_READ, SandboxesPage } from "./sandbox-list.tsx";
-import { UsagePage } from "./usage.tsx";
+import { UsageIcon, UsagePage } from "./usage.tsx";
 
 type Place = { readonly task: string | null };
 const NOTHING = [] as const;
@@ -65,7 +64,7 @@ export default defineFacet((_host, self) => {
 	});
 	thingPage(self, UsageKind, {
 		title: messages.message("usage"),
-		icon: MonitoringIcon,
+		icon: UsageIcon,
 		views: [{ id: UsageView, title: messages.message("usage"), area: "main", component: UsagePage }],
 	});
 	thingPage(self, SandboxesKind, {

@@ -59,7 +59,7 @@ it("opens the board from the coding sidebar, and a task from the board", async (
 	}
 });
 
-it("lists the plugins together above the projects, with a line between them", async () => {
+it("lists the plugins together above the projects, with icons of one size and a line below", async () => {
 	await answerWithStandIn();
 	const plugins = [await installed(), await automations(), join(import.meta.dirname, "whiteboard"), await usage()];
 	const page = await openPage({ plugins, as: owner, viewport: DESKTOP }, context);
@@ -68,6 +68,11 @@ it("lists the plugins together above the projects, with a line between them", as
 	const tops = (selector: string) =>
 		browser.evaluate<number[]>(
 			`[...document.querySelectorAll('${selector}')].filter((it) => it.checkVisibility()).map((it) => it.getBoundingClientRect().top)`,
+		);
+	/** How large each plugin's icon looks: its longer side, without the empty space around it. Not the ⋯ of a row. */
+	const iconSizes = () =>
+		browser.evaluate<number[]>(
+			`[...document.querySelectorAll('[data-plugins] svg path')].filter((it) => !it.closest("[data-icon-button]")).map((it) => it.getBoundingClientRect()).map(({ width, height }) => Math.max(width, height))`,
 		);
 	try {
 		const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
@@ -99,6 +104,10 @@ it("lists the plugins together above the projects, with a line between them", as
 				[...inOrder].sort((a, b) => a - b),
 			);
 		});
+		const sizes = await iconSizes();
+		assert.equal(sizes.length, 4);
+		// As large as Pi Roam's own icons for the other plugins, give or take a rounding
+		assert.ok(Math.min(...sizes) > 13.5 && Math.max(...sizes) < 16.5, `icons of ${sizes.join(", ")} px`);
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);
