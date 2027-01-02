@@ -27,8 +27,9 @@ RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
   --python /usr/bin/python3 --project /opt/harness-helper \
   && rm /opt/harness-helper/.venv/.lock
 COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
-RUN cd /opt/harness-helper && mkdir -p /opt/pi-plugins/agent-tasks \
+RUN cd /opt/harness-helper && mkdir -p /opt/pi-plugins/agent-tasks/src \
   src/harness_helper/domain src/harness_helper/adaptor src/harness_helper/interactor
+COPY --chmod=644 pi_roam/image/agent-tasks/package.json /opt/pi-plugins/agent-tasks/
 # Schedules and webhooks, by T3 Labs. It has all of Pi Roam's access, so read what
 # changed before you raise the commit. Root's too, like the plugin above. No install
 # scripts, because none are needed.
@@ -62,6 +63,12 @@ ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258
   /opt/pi-plugins/rcarmo/plugins/plan
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:shared \
   /opt/pi-plugins/rcarmo/shared
+# Our Usage page draws that plugin's charts. Pi Roam builds them in only from our plugin's
+# own packages, so they are there too, without the rest of the package.
+RUN mkdir -p /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/plugins \
+  && cd /opt/pi-plugins/rcarmo \
+  && cp -R package.json shared /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/ \
+  && cp -R plugins/usage /opt/pi-plugins/agent-tasks/node_modules/rcarmo-plugins/plugins/
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.

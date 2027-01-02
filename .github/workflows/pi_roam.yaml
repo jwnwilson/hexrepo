@@ -88,6 +88,7 @@ env:
   ROAM_IMAGE: >-
     projects/pi_roam/image/Dockerfile
     projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/agent-tasks
     projects/pi_roam/image/models.json
     projects/pi_roam/image/notion-tasks
     projects/pi_roam/image/pi.json
@@ -98,6 +99,7 @@ env:
   SANDBOX_IMAGE: >-
     projects/pi_roam/image/Dockerfile
     projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/agent-tasks
     projects/pi_roam/image/rcarmo
     projects/pi_roam/image/sandbox
     projects/pi_roam/sandbox/src

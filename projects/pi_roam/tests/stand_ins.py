@@ -108,10 +108,10 @@ case "$*" in
     args=()
     for one in "${@:8}"; do args+=("${one/#\/opt/$here/pod/opt}"); done
     "${args[@]}" ;;
-  "exec roam-0 "*"pi-roam apply") ! grep -q "// EXITS" "$here/pod/opt/pi-plugins/agent-tasks/worker.ts" ;;
+  "exec roam-0 "*"pi-roam apply") ! grep -q "// EXITS" "$here/pod/opt/pi-plugins/agent-tasks/src/worker.ts" ;;
   "exec roam-0 "*"pi-roam plugin list")
     state=required
-    if grep -q "// BROKEN" "$here/pod/opt/pi-plugins/agent-tasks/worker.ts"; then state="failed: server"; fi
+    if grep -q "// BROKEN" "$here/pod/opt/pi-plugins/agent-tasks/src/worker.ts"; then state="failed: server"; fi
     echo "installed  hexrepo.agent-tasks      $state      0.1.0" ;;
   "rollout status "*statefulset/roam*)
     [[ -z "${NEEDS_THE_PLUGIN:-}" ]] || ! grep -q "// BROKEN" "$here/maps.json" ;;
@@ -162,7 +162,7 @@ import yaml
 
 here = pathlib.Path(__file__).parent
 folders = {
-    "agent-tasks": "opt/pi-plugins/agent-tasks",
+    "agent-tasks": "opt/pi-plugins/agent-tasks/src",
     **{f"rules-{one}": f"opt/harness-helper/src/harness_helper/{one}"
        for one in ("domain", "adaptor", "interactor")},
 }

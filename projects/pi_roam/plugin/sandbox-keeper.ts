@@ -23,6 +23,7 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { type MachineHost, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	type Claimed,
+	type FreeSandboxes,
 	type Managed,
 	Pool,
 	type PoolSettings,
@@ -250,6 +251,13 @@ export class SandboxKeeper {
 		return sight === undefined || one === undefined ? undefined : { place: sight.place, machine: one.machine };
 	}
 
+	/** Those that nobody uses. It throws if it can't tell. */
+	async listFree(context: Context): Promise<FreeSandboxes> {
+		// First, for the same reason as in `free`
+		await this.#see(this.#within(READ_LIMIT_MS));
+		return this.#host.root((ctx) => this.#free(ctx), context);
+	}
+
 	/** Answers with the machine's home folder. */
 	makeFolder(machine: MachineId, folder: string, context: Context): Promise<string> {
 		return this.#host.root(async (ctx) => {
@@ -367,11 +375,10 @@ export class SandboxKeeper {
 	): Promise<Pick<Shown, "sandboxes" | "waiting">> {
 		return this.#host.root(async (ctx) => {
 			const store = await ctx.get(SandboxStore, {});
-			const describe = async (session: UsedBy, since: number): Promise<ShownSession> => ({
-				...session,
-				...(await this.#starterOf(session.id, ctx)),
-				since,
-			});
+			const describe = async (session: UsedBy, since: number): Promise<ShownSession> => {
+				const { by, isTask } = await this.#starterOf(session.id, ctx);
+				return { ...session, by, isTask, since };
+			};
 			const sandboxes = decided.map(async ({ sandbox: { name, number, sessions }, next: { state } }) => {
 				const since = (await claimOf(name, ctx))?.since ?? 0;
 				const users = await Promise.all(sessions.map((session) => describe(session, since)));
@@ -396,7 +403,7 @@ export class SandboxKeeper {
 			return await starterOf(session, ctx);
 		} catch (error) {
 			this.#options.log(`Could not tell who started a session: ${typeOf(error)}`);
-			return { by: "", isTask: false };
+			return { by: "", person: "", isTask: false };
 		}
 	}
 

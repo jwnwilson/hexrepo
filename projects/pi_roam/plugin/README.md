@@ -14,7 +14,11 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `contract.ts` | How the page reaches the server |
 | `commands.ts` | Asks the rules one thing for the page |
 | `web.tsx` | Shows the pages in the coding app, beside its sidebar, and adds the board's tile on Home |
-| `usage.tsx` | Shows the Usage plugin's pane as a page, without a session. It finds the pane by its name |
+| `usage.tsx` | The Usage page. Those who may not see the breakdown get the Usage plugin's own pane, which it finds by its name |
+| `usage-charts.tsx`, `usage-report.ts` | The Usage plugin's own charts, imported from it, and the sums they draw. Check both when you raise that plugin's commit |
+| `usage-breakdown.tsx`, `usage-breakdown.module.css`, `usage-groups.ts` | The breakdown's table and filters, and the sums behind them |
+| `usage-server.ts`, `usage-breakdown.ts`, `usage-store.ts` | Say which project and person each session's tokens were for. They note that while the session is live, because Pi Roam doesn't tell later |
+| `usage-ledger.ts` | Reads the Usage plugin's own database, and never writes to it. Check it when you raise that plugin's commit |
 | `guide.tsx`, `guide.module.css` | The guide to the plugins |
 | `guide-plugins.tsx` | What the guide says about each plugin. Add yours here |
 | `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |

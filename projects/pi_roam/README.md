@@ -103,7 +103,7 @@ Do this for each project that you want friends in, **before you invite the first
 1. Press **...** beside the project, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**:
    - **This device**, which is the server itself. Every session here then has to run in a sandbox, [Notion tasks](#tasks-that-need-a-sandbox) included.
    - **Agent to agent**, under **Agent tools**. With it on, friends could give orders to the sessions that run on the server, through the agents here.
-2. Under **Session defaults**, choose a model, and as the folder **Home** on a sandbox. Your new sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
+2. Under **Session defaults**, choose a model, and as the folder **Home** on a sandbox. Your new sessions start there. Until you choose one, they have no machine, because the project's first folder is on **This device**. Cleaning moves other folders away, so a default folder inside it would go missing.
 3. Look through the sessions that are already there. Friends can read all of them, so move or archive any they shouldn't see. Those that ran on the server can't go on here.
 4. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
 
@@ -115,8 +115,9 @@ To let someone in:
 
 1. Put their email address in `ALLOWED_EMAIL`, after yours, separated by a comma. `make secret NAME=ALLOWED_EMAIL` replaces the whole list, so copy all of it.
 2. Run `make deploy`.
-3. Press **...** beside [a project that is ready to share](#share-a-project), choose **Settings**, then **Create link**. Keep the role **Participant**, and under **Options** set **Uses** to **One use**.
-4. Send them the link. For another project, add them under **Add access** there, as a **Participant** too.
+3. On Pi Roam's Home page, under **Radius**, turn off **Open this Pi from anywhere**. While it is on, invite links open through Radius instead. That goes round the Auth0 login, and `ALLOWED_EMAIL` with it.
+4. Press **...** beside [a project that is ready to share](#share-a-project), choose **Settings**, then **Create link**. Keep the role **Participant**, and under **Options** set **Uses** to **One use**.
+5. Check that the link starts with `https://roam.jwnwilson.co.uk/`, and send it to them. For another project, add them under **Add access** there, as a **Participant** too.
 
 A Participant can read every session in the project that isn't private, and give its agent work. They can't start or archive sessions, so start one for them.
 
@@ -264,6 +265,15 @@ The board works while tasks are paused.
 **Usage** shows the tokens that each model used and roughly what they cost, for the last 7 or 30 days. It is the plugin [Usage](https://rcarmo.github.io/pi-roam-plugins/plugins/usage/) by Rui Carmo.
 
 Open **Usage** in the sidebar, above your sessions. Only admins have that entry. To see it beside a chat, press `Cmd+K` or `Ctrl+K` in a session and choose **Open usage pane**.
+
+**Breakdown**, at the top of that page, is our own. It adds up the same tokens by **Project**, **Person**, **Session** or **Model**, and you can narrow it to one project, one person, or both. The charts below follow your choice, and the 7 or 30 days.
+
+- **A session counts for whoever started it**, even if others write in it. Tasks from Notion have a line of their own, **Notion tasks**.
+- **A session counts for the project it is in now**, so moving it takes its earlier use along.
+- **Archived earlier:** Pi Roam doesn't say whose an archived or deleted session was, so the plugin notes that within a minute of its first use. Sessions archived before this was added are together as **Archived or deleted earlier**.
+- **Only admins of the whole Pi Roam see it.** They can open every project anyway, private ones too.
+
+About all of the figures:
 
 - **It covers every session on this Pi Roam**, and starts counting when it is installed. Earlier use isn't added to the totals, but the list of cache misses can show some.
 - **Costs are estimates.** The [Claude Console](https://platform.claude.com/) has the real ones. Models on a ChatGPT plan may show a cost that you don't pay.
@@ -476,7 +486,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **The agent can restart and resize the sandboxes** too, because it runs beside Pi Roam, whose page does that through a small service. That service can do nothing else, and never deletes files. It keeps to the page's highest and lowest numbers, but it doesn't know who uses a sandbox, so an agent could switch off one in use. This is about sessions on **This device** again: a sandbox can't reach it.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard), [Usage](#see-what-the-agents-use), [Plan](#plan-work-with-an-agent), [Goals](#give-an-agent-a-goal) and [Images](#work-with-images) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile` (`VERSION`), `scripts/check-image.sh`, `infra/app/kustomization.yaml` (twice) and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile` (`VERSION`), `scripts/check-image.sh`, `infra/app/kustomization.yaml` (twice) and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json` and `image/agent-tasks/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`. Look at the Usage page too, because it draws the Usage plugin's charts itself.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 

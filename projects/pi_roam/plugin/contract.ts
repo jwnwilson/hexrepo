@@ -36,13 +36,82 @@ export const BoardKind = tasksPlugin.thing("board", {
 });
 export const BoardView = tasksPlugin.view("board");
 
+/** What one session and model used on one day, in UTC. */
+export const UsageDay = obj({
+	day: str(),
+	batches: num(),
+	/** Those of them that say what came from the cache. */
+	cacheBatches: num(),
+	input: num(),
+	output: num(),
+	cacheRead: num(),
+	cacheWrite: num(),
+	tokens: num(),
+	/** In US dollars, as the Usage plugin estimates it. */
+	cost: num(),
+});
+export type UsageDay = Static<typeof UsageDay>;
+
+/** A prompt that was paid for again, because the cache no longer had it. */
+export const CacheMiss = obj({
+	id: str(),
+	session: str(),
+	timestamp: num(),
+	provider: str(),
+	model: str(),
+	prevPromptTokens: num(),
+	reBilledTokens: num(),
+	cacheReadTokens: num(),
+	estimatedExtraCost: num(),
+});
+export type CacheMiss = Static<typeof CacheMiss>;
+
+/** The tokens of one session and model. */
+export const UsageRow = obj({
+	session: str(),
+	/** Empty for one that the plugin knows nothing of. */
+	name: str(),
+	/** Whether a link to it works. */
+	isOpen: bool(),
+	/** `unknown`: archived or deleted before the plugin could note it. */
+	project: union([obj({ kind: lit("known"), id: str(), name: str() }), obj({ kind: oneOf("none", "unknown") })]),
+	/** `task`: the task rules, for a task on the board. `other`: an agent or a plugin. */
+	starter: union([
+		obj({ kind: lit("person"), id: str(), name: str() }),
+		obj({ kind: oneOf("task", "other", "unknown") }),
+	]),
+	/** With its provider, such as `anthropic/claude-opus`. */
+	model: str(),
+	/** All of `days` together. */
+	tokens: num(),
+	cost: num(),
+	days: arr(UsageDay),
+});
+export type UsageRow = Static<typeof UsageRow>;
+
 /** The Usage plugin's pane, as a page in the coding app's sidebar. Like the board, there is one, and it holds nothing. */
-export const UsageKind = tasksPlugin.thing("usage", {
+const UsageKindV1 = tasksPlugin.thing("usage", {
 	version: 1,
 	seed: { name: "Usage", input: {} },
 	state: {},
 	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
 });
+export const UsageDays = union([lit(7), lit(30)]);
+export const Breakdown = obj({
+	/** How many days it covers. */
+	days: UsageDays,
+	/** Today, in UTC. */
+	lastDay: str(),
+	rows: arr(UsageRow),
+	misses: arr(CacheMiss),
+});
+export type Breakdown = Static<typeof Breakdown>;
+/** Says for which projects and people the tokens were. `null` without the Usage plugin. */
+export const UsageKind = UsageKindV1.evolve((edit) =>
+	edit
+		.addMethod("breakdown", obj({ days: UsageDays }), obj({ found: union([Breakdown, nul()]) }))
+		.changeTick("read", { gives: ["breakdown"] }),
+);
 export const UsageView = tasksPlugin.view("usage");
 
 /**
@@ -179,7 +248,10 @@ const SandboxesKindV1 = tasksPlugin.thing("sandboxes", {
 
 const Granted = obj({ granted: lit(true) });
 const REFUSED = { granted: lit(false), sandbox: str() };
-const FREE = { free: arr(obj({ name: str(), machine: MachineId })) };
+/** Sandboxes that a session could use. */
+export const FreeSandboxes = arr(obj({ name: str(), machine: MachineId }));
+export type FreeSandboxes = Static<typeof FreeSandboxes>;
+const FREE = { free: FreeSandboxes };
 // Exactly as it was, or a page from before can't read it
 const ClaimedV2 = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning"), ...FREE })]);
 
@@ -257,10 +329,15 @@ const SandboxesKindV4 = SandboxesKindV3.evolve((edit) =>
 );
 
 /** Tells a restart from a clean-up, which are both `cleaning` in `sandboxes`. */
-export const SandboxesKind = SandboxesKindV4.evolve((edit) =>
+const SandboxesKindV5 = SandboxesKindV4.evolve((edit) =>
 	edit
 		/** The names of those that restart now. */
 		.addState("restarting", arr(str()))
 		.changeTick("read", { gives: ["sandboxes", "waiting", "pool", "restarting"] }),
+);
+
+/** Tells an agent without a machine where it could work. */
+export const SandboxesKind = SandboxesKindV5.evolve((edit) =>
+	edit.addMethod("listFree", obj({}), FreeSandboxes).changeTick("work", { gives: ["claim", "listFree"] }),
 );
 export const SandboxesView = tasksPlugin.view("sandboxes");

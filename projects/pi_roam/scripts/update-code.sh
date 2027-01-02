@@ -13,7 +13,7 @@ TRIES=60 # With 5 seconds between them. Kubernetes takes a minute or two
 # Config maps, and their folders in the pod in the same order. As in infra/app/roam.yaml
 MAPS=(agent-tasks rules-adaptor rules-domain rules-interactor)
 RULES=/opt/harness-helper/src/harness_helper
-FOLDERS=(/opt/pi-plugins/agent-tasks "$RULES/adaptor" "$RULES/domain" "$RULES/interactor")
+FOLDERS=(/opt/pi-plugins/agent-tasks/src "$RULES/adaptor" "$RULES/domain" "$RULES/interactor")
 
 step=${1:-}
 staging=${2:?Name a folder for the old version}
