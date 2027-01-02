@@ -14,9 +14,10 @@
 - Its Claude key has a spending limit, and the agent can read it. Don't move it to a key without one.
 - **Notion tasks have one set of rules**, in `projects/openhands/src/harness_helper`, for both tools. The plugin in `projects/pi_roam/plugin` only starts, messages, stops and reads sessions. Never put a status, limit, message, or Notion or GitHub call in TypeScript.
 - **The server tells a task's owner** when it waits for them, in their Pi Roam inbox: `_notify` in `domain/task_runner.py` decides, `plugin/inbox.ts` delivers. See [its README](../../../../projects/pi_roam/README.md#messages-to-a-tasks-owner). Keep the "Done" of such a message from approving or starting anything.
-- **Pi Roam doesn't start if its plugin fails to load.** Run `make image` and `make check-image` after any change to it.
+- **Our plugin and the task rules aren't in the image.** They are config maps with fixed names, in `infra/app/code`, and `scripts/update-code.sh` loads them while Pi Roam runs. Add new files there. Never give those maps names that change, or mount them with `subPath`: the first restarts Pi Roam for each change, the second never updates.
+- **Pi Roam doesn't start if its plugin fails to load.** A deploy brings back the old one, but don't rely on that. Run `make image` and `make check-image` after any change to it.
 - The agent can read Pi Roam's Notion token, which the owner accepted. Its connection must only open the task board.
-- **GitHub builds and deploys a new image** after the merge, without asking. `make deploy` keeps the image that is running, so it can't deliver a new one unless you set `IMAGE_DIGEST`.
+- **GitHub deploys after the merge**, without asking. It builds an image only for a part whose files changed: `ROAM_IMAGE` and `SANDBOX_IMAGE` in the workflow. Add a new file of the image to the right one. `make deploy` keeps the images that are running, unless you set `IMAGE_DIGEST` or `SANDBOX_IMAGE_DIGEST`.
 - The owner runs `make secret`, `make apply`, `make login-link` and `make destroy`.
 - **Friends work in sandboxes**, the pods `sandbox-0` and up. Read [Work with friends in sandboxes](../../../../projects/pi_roam/README.md#work-with-friends-in-sandboxes) before you change them.
 - **A project that friends are in has This device and Agent to agent disabled, and friends are Participants.** An Editor could undo that. Its sessions, Notion tasks included, run only in sandboxes (`isSandboxOnly` in `plugin/sessions.ts`).

@@ -143,6 +143,12 @@ spec:
               readOnly: true
             # The agent can read these too. See "What to know" in the README
             - {name: notion, mountPath: /etc/roam-notion, readOnly: true}
+            # Our plugin and the task rules. Whole folders, because Kubernetes only
+            # updates those in a running pod. See scripts/update-code.sh
+            - {name: agent-tasks, mountPath: /opt/pi-plugins/agent-tasks/src, readOnly: true}
+            - {name: rules-domain, mountPath: /opt/harness-helper/src/harness_helper/domain, readOnly: true}
+            - {name: rules-adaptor, mountPath: /opt/harness-helper/src/harness_helper/adaptor, readOnly: true}
+            - {name: rules-interactor, mountPath: /opt/harness-helper/src/harness_helper/interactor, readOnly: true}
 
         # Rootless Docker for the agent. "Privileged" only counts inside the
         # user namespace, and Docker itself runs as the agent's own user.
@@ -238,6 +244,14 @@ spec:
                   items:
                     - path: namespace
                       fieldRef: {fieldPath: metadata.namespace}
+        - name: agent-tasks
+          configMap: {name: agent-tasks}
+        - name: rules-domain
+          configMap: {name: rules-domain}
+        - name: rules-adaptor
+          configMap: {name: rules-adaptor}
+        - name: rules-interactor
+          configMap: {name: rules-interactor}
         - name: claude-key
           secret: {secretName: roam, defaultMode: 0440}
         - name: notion

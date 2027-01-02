@@ -25,57 +25,181 @@ def load(name: str) -> dict[str, Any]:
     return workflow
 
 
-def deployed_paths(name: str) -> list[str]:
+def deployed_paths(name: str, setting: str = "DEPLOYED") -> list[str]:
     """What the workflow compares, to see whether the cluster needs a deploy."""
-    paths: str = load(name)["env"]["DEPLOYED"]
+    paths: str = load(name)["env"][setting]
     return paths.split()
 
 
-def is_covered(file: Path, name: str) -> bool:
+def is_covered(file: Path, name: str, setting: str = "DEPLOYED") -> bool:
     path = file.relative_to(REPO).as_posix()
     return any(
         path == one or path.startswith(f"{one}/")
-        for one in deployed_paths(name)
+        for one in deployed_paths(name, setting)
         if not one.startswith(":")
     )
+
+
+def listed_files(settings: dict[str, Any]) -> list[str]:
+    resources: list[str] = settings.get("resources", [])
+    return resources + [
+        entry.split("=")[-1]
+        for generator in settings["configMapGenerator"]
+        for entry in generator["files"]
+    ]
 
 
 @pytest.mark.parametrize(("name", "app"), APPS.items())
 def test_every_file_on_the_cluster_starts_a_deploy(name: str, app: str) -> None:
     """A missing one would merge, and quietly never go live."""
-    folder = PROJECTS / app
-    settings = yaml.safe_load((folder / "kustomization.yaml").read_text())
-    listed = [
-        entry.split("=")[-1]
-        for generator in settings["configMapGenerator"]
-        for entry in generator["files"]
+    files = [
+        (file.parent / entry).resolve()
+        for file in (PROJECTS / app).rglob("kustomization.yaml")
+        for entry in listed_files(yaml.safe_load(file.read_text()))
     ]
-    files = [(folder / one).resolve() for one in [*settings["resources"], *listed]]
     # This also decides what is installed
     files.append(PROJECTS / SCRIPTS[name])
 
     assert [str(file) for file in files if not is_covered(file, name)] == []
 
 
-def test_every_file_in_the_image_starts_a_deploy() -> None:
+def copied_files() -> list[tuple[Path, str]]:
+    """Each file that the image gets from the repository, and where it goes."""
     dockerfile = (PROJECTS / "pi_roam/image/Dockerfile").read_text()
-    dockerfile = dockerfile.replace("\\\n", " ")
     # Not what it writes itself, after <<
     copies = re.findall(
-        r"^COPY (?!--from)(?:--\S+ )*(?!<<|--)(.+) \S+$", dockerfile, re.MULTILINE
+        r"^COPY (?!--from)(?:--\S+ )*(?!<<|--)(.+) (\S+)$",
+        dockerfile.replace("\\\n", " "),
+        re.MULTILINE,
     )
     # "<<EOF" is text inside the Dockerfile, not a file
-    sources = [one for copy in copies for one in copy.split() if one[:2] != "<<"]
-    files = [PROJECTS / one for one in sources]
+    files = [
+        (PROJECTS / one, target)
+        for sources, target in copies
+        for one in sources.split()
+        if one[:2] != "<<"
+    ]
     # `make image` names this folder, because it is outside `projects`
     skill = re.findall(
-        r"^COPY .*--from=skill (?:--\S+ )*(\S+) ", dockerfile, re.MULTILINE
+        r"^COPY .*--from=skill (?:--\S+ )*(\S+) (\S+)$", dockerfile, re.MULTILINE
     )
-    files += [REPO / ".agents/skills/code-workflow/scripts" / one for one in skill]
-
     assert skill
+    folder = REPO / ".agents/skills/code-workflow/scripts"
+    return files + [(folder / one, target) for one, target in skill]
+
+
+def test_every_file_in_the_image_starts_a_deploy() -> None:
+    files = [file for file, _ in copied_files()]
+
     assert len(files) > 10
     assert [str(file) for file in files if not is_covered(file, "pi_roam")] == []
+
+
+def test_a_change_in_the_image_reaches_the_part_that_uses_it() -> None:
+    """A part that isn't told keeps its old image, and nothing would say so."""
+    only = {
+        "ROAM_IMAGE": ("/opt/harness-helper", "/etc/pi/"),
+        "SANDBOX_IMAGE": ("/opt/sandbox", "/etc/profile.d/"),
+    }
+    both = PROJECTS / "pi_roam/image"
+    files = [
+        *copied_files(),
+        (both / "Dockerfile", "/"),
+        (both / "Dockerfile.dockerignore", "/"),
+    ]
+    for part, other in (
+        ("ROAM_IMAGE", "SANDBOX_IMAGE"),
+        ("SANDBOX_IMAGE", "ROAM_IMAGE"),
+    ):
+        missed = [
+            file.name
+            for file, target in files
+            if not target.startswith(only[other])
+            # Only Pi Roam's plugin and agents run these
+            and not (
+                part == "SANDBOX_IMAGE" and file.name in {"notion-tasks", "approve-pr"}
+            )
+            and not is_covered(file, "pi_roam", part)
+        ]
+        assert missed == []
+
+
+def parts(repo: Path, output: Path, event: str = "push") -> set[str]:
+    output.write_text("")
+    env = {
+        "GITHUB_SHA": git(repo, "rev-parse", "HEAD"),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_EVENT_NAME": event,
+    }
+    assert run_step(repo, "test", "changed()", app="pi_roam", **env) == 0
+    return {line.removesuffix("=true") for line in output.read_text().split()}
+
+
+@pytest.mark.parametrize(
+    ("changed", "expected"),
+    [
+        ("pi_roam/plugin/worker.ts", set()),
+        ("pi_roam/infra/app/code/kustomization.yaml", set()),
+        ("openhands/src/harness_helper/domain/rules.py", set()),
+        ("pi_roam/infra/app/roam.yaml", {"restarts"}),
+        ("pi_roam/image/models.json", {"roam", "restarts"}),
+        ("pi_roam/manager/src/x.py", {"sandboxes", "restarts"}),
+        ("pi_roam/image/Dockerfile", {"roam", "sandboxes", "restarts"}),
+    ],
+)
+def test_only_the_parts_that_changed_restart(
+    repo: Path, tmp_path: Path, changed: str, expected: set[str]
+) -> None:
+    assert parts(repo, tmp_path / "output") == {"roam", "sandboxes", "restarts"}
+
+    git(repo, "tag", "deployed-pi-roam")
+    commit(repo, f"projects/{changed}")
+
+    assert parts(repo, tmp_path / "output") == expected
+    # By hand, for a new install or to repair one
+    everything = {"roam", "sandboxes", "restarts"}
+    assert parts(repo, tmp_path / "output", "workflow_dispatch") == everything
+
+
+def test_a_deploy_that_fails_is_not_the_one_to_compare_with() -> None:
+    """Its image may run already, and a revert must replace it."""
+    steps = load("pi_roam")["jobs"]["deploy"]["steps"]
+    commands = [step.get("run", "") for step in steps]
+    deploy = commands.index("./scripts/deploy.sh --keep-secrets")
+
+    assert '-X DELETE "$TAG"' in commands[deploy - 1]
+    assert steps[deploy - 1]["env"]["TAG"].endswith("/git/refs/tags/deployed-pi-roam")
+
+
+@pytest.mark.parametrize(
+    ("has_tag", "can_remove", "goes_on"),
+    [(True, True, True), (False, False, True), (True, False, False)],
+)
+def test_a_deploy_stops_if_the_last_one_cannot_be_forgotten(
+    repo: Path, tmp_path: Path, has_tag: bool, can_remove: bool, goes_on: bool
+) -> None:
+    gh = tmp_path / "bin/gh"
+    gh.parent.mkdir()
+    gh.write_text(f"#!/bin/bash\nexit {0 if can_remove else 1}\n")
+    gh.chmod(0o755)
+    if has_tag:
+        git(repo, "tag", "deployed-pi-roam")
+    env = {
+        "PATH": f"{gh.parent}:{os.environ['PATH']}",
+        "TAG": "repos/a/b/git/refs/tags/deployed-pi-roam",
+    }
+
+    assert (run_step(repo, "deploy", "-X DELETE", "pi_roam", **env) == 0) is goes_on
+
+
+def test_a_failed_image_stops_the_deploy_but_a_missing_one_does_not() -> None:
+    # `cancelled()` switches off GitHub's own check that the jobs before it passed
+    condition = load("pi_roam")["jobs"]["deploy"]["if"]
+
+    assert condition.endswith(
+        "&& !cancelled() && needs.test.result == 'success' && "
+        "(needs.publish.result == 'success' || needs.publish.result == 'skipped')"
+    )
 
 
 @pytest.mark.parametrize("name", APPS)
@@ -133,13 +257,15 @@ def commit(folder: Path, name: str) -> str:
     return git(folder, "rev-parse", "HEAD")
 
 
-def run_step(folder: Path, job: str, marker: str, **env: str) -> int:
+def run_step(
+    folder: Path, job: str, marker: str, app: str = "openhands", **env: str
+) -> int:
     """Runs one real step of the workflow in another repository."""
-    workflow = load("openhands")
+    workflow = load(app)
     steps = workflow["jobs"][job]["steps"]
     script = next(s["run"] for s in steps if marker in s.get("run", ""))
     variables = {
-        "DEPLOYED": workflow["env"]["DEPLOYED"],
+        **workflow["env"],
         "GITHUB_WORKSPACE": str(folder),
     }
     return subprocess.run(

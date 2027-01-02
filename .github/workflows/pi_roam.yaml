@@ -66,6 +66,7 @@ env:
     projects/openhands/src/harness
     projects/openhands/src/harness_helper
     projects/pi_roam/scripts/deploy.sh
+    projects/pi_roam/scripts/update-code.sh
     projects/openhands/scripts/pull-images.sh
     projects/pi_roam/scripts/render.sh
     projects/pi_roam/scripts/check-sandboxes.sh
@@ -75,6 +76,42 @@ env:
     projects/raspberry_kube/targets/home
     .agents/skills/code-workflow/scripts/sandbox.mjs
     :!projects/pi_roam/plugin/test
+  # Of those, what changes while Pi Roam runs, so that nothing restarts
+  LIVE: >-
+    projects/pi_roam/plugin
+    projects/pi_roam/infra/app/code
+    projects/openhands/apps/task-board/extension.js
+    projects/openhands/src/harness_helper
+  # What the image holds for Pi Roam, and for the sandboxes and their manager. Only a
+  # part whose files changed gets a new image. tests/test_deploy_workflows.py in
+  # projects/openhands compares these with the Dockerfile
+  ROAM_IMAGE: >-
+    projects/pi_roam/image/Dockerfile
+    projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/agent-tasks
+    projects/pi_roam/image/approve-pr
+    projects/pi_roam/image/models.json
+    projects/pi_roam/image/notion-tasks
+    projects/pi_roam/image/pi.json
+    projects/pi_roam/image/rcarmo
+    projects/pi_roam/pyproject.toml
+    projects/pi_roam/uv.lock
+    projects/openhands/infra/host
+  SANDBOX_IMAGE: >-
+    projects/pi_roam/image/Dockerfile
+    projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/agent-tasks
+    projects/pi_roam/image/rcarmo
+    projects/pi_roam/image/sandbox
+    projects/pi_roam/sandbox/src
+    projects/pi_roam/sandbox/bin
+    projects/pi_roam/sandbox/pyproject.toml
+    projects/pi_roam/sandbox/uv.lock
+    projects/pi_roam/manager/src
+    projects/openhands/infra/host
+    projects/openhands/src/harness/__init__.py
+    projects/openhands/src/harness/github_token.py
+    .agents/skills/code-workflow/scripts/sandbox.mjs
 
 permissions:
   contents: read
@@ -89,6 +126,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.changes.outputs.deploy }}
+      roam: ${{ steps.parts.outputs.roam }}
+      sandboxes: ${{ steps.parts.outputs.sandboxes }}
+      restarts: ${{ steps.parts.outputs.restarts }}
     defaults:
       run:
         working-directory: projects/pi_roam
@@ -135,10 +175,28 @@ jobs:
         git fetch -q --depth=1 origin "$last:$last" || echo "Nothing was deployed from here yet."
         # shellcheck disable=SC2086 # One argument for each path
         git diff --quiet "$last" "$GITHUB_SHA" -- $DEPLOYED || echo "deploy=true" >> "$GITHUB_OUTPUT"
+    # Everything counts as changed on a run by hand, and without an earlier deploy to
+    # compare with
+    - name: See which parts need a new image or a restart
+      id: parts
+      if: github.ref == 'refs/heads/main'
+      working-directory: .
+      run: |
+        last=refs/tags/deployed-pi-roam
+        git fetch -q --depth=1 origin "$last:$last" || echo "Nothing was deployed from here yet."
+        changed() { # output, paths...
+          [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]] && git diff --quiet "$last" "$GITHUB_SHA" -- "${@:2}" || echo "$1=true" >> "$GITHUB_OUTPUT"
+        }
+        # shellcheck disable=SC2086 # One argument for each path
+        {
+          changed roam $ROAM_IMAGE
+          changed sandboxes $SANDBOX_IMAGE
+          changed restarts $(printf ':!%s ' $LIVE) $DEPLOYED
+        }
 
   publish:
     needs: test
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
+    if: github.ref == 'refs/heads/main' && (needs.test.outputs.roam == 'true' || needs.test.outputs.sandboxes == 'true')
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
@@ -169,10 +227,11 @@ jobs:
   # Starts without asking. Uses production credentials, which only main can use
   deploy:
     needs: [ test, publish ]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
+    # Also when there was no image to publish, which would skip this too
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true') && !cancelled() && needs.test.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     environment: production
     permissions:
-      contents: write # Only to move the tag at the end
+      contents: write # Only for the tag of the last deploy
     runs-on: ubuntu-latest
     timeout-minutes: 120
     concurrency:
@@ -195,13 +254,21 @@ jobs:
         kubectl get namespace pi-roam
         # This log is public, so hide the home network's addresses if an error shows one
         kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    # A part whose files didn't change keeps the image it has
+    - name: Choose the images
+      env:
+        DIGEST: ${{ needs.publish.outputs.digest }}
+        NEW_ROAM: ${{ needs.test.outputs.roam }}
+        NEW_SANDBOXES: ${{ needs.test.outputs.sandboxes }}
+      run: |
+        [[ "$NEW_ROAM" != true ]] || echo "IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+        [[ "$NEW_SANDBOXES" != true ]] || echo "SANDBOX_IMAGE_DIGEST=$DIGEST" >> "$GITHUB_ENV"
     # Before the wait, or an agent could start during the download and be interrupted
     - name: Download the images
-      env:
-        IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
       run: ./scripts/deploy.sh --keep-secrets --only-download
+    # Agents carry on while the plugin and task rules change
     - name: Wait until no agent is working
-      if: ${{ !inputs.skip_wait }}
+      if: ${{ !inputs.skip_wait && needs.test.outputs.restarts == 'true' }}
       run: ../openhands/scripts/wait-for-agents.sh pi-roam
     # Or running an old deploy again would bring the old version back
     - name: Stop if main has a newer version
@@ -210,9 +277,19 @@ jobs:
         # shellcheck disable=SC2086 # One argument for each path
         git -C "$GITHUB_WORKSPACE" diff --quiet HEAD FETCH_HEAD -- $DEPLOYED ||
           { echo "::error::main has a newer version. Its own run deploys it, unless its tests failed."; exit 1; }
-    - name: Deploy
+    # If this deploy fails, the cluster may have part of it. Then the next change deploys
+    # everything again, also one that only takes this one back
+    - name: Forget the last deploy
       env:
-        IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+        GH_TOKEN: ${{ github.token }}
+        TAG: repos/${{ github.repository }}/git/refs/tags/deployed-pi-roam
+      run: |
+        gh api --silent -X DELETE "$TAG" || {
+          code=0
+          git ls-remote --exit-code origin "${TAG#*/git/}" > /dev/null || code=$?
+          [[ $code == 2 ]] || { echo "::error::Couldn't remove the tag of the last deploy. Nothing was deployed."; exit 1; }
+        } # 2 means that there is no such tag
+    - name: Deploy
       run: ./scripts/deploy.sh --keep-secrets
     # Pi Roam may still be starting the first time
     - name: Check the login and the agent's limits
