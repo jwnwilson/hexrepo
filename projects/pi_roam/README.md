@@ -313,3 +313,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | **Agent tasks** is missing from the sidebar or Home, or says it isn't available | Only the owner can open it. Another admin sees it in the sidebar, but not what is in it. Check who you are in **Your settings** |
 | Nothing happens, and `make logs` says `Agent tasks: ...` | That line gives the reason |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |
+
+## Collaborative review
+
+Use the [code review widget](widgets/code-review/README.md) to discuss a Git patch with people and agents in a shared Pi Roam session.

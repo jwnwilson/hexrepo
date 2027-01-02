@@ -1,0 +1,53 @@
+"""Render a snapshot: git diff --no-color | python3 build.py > review.html."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+
+def parse(patch):
+    files = []
+    file = None
+    hunk = False
+    for line in patch.split('\n'):
+        if line.startswith('diff --git '):
+            path = line[11:].split(' b/', 1)[-1]
+            file = dict(path=path, rows=[], added=0, removed=0, status='Modified')
+            files.append(file)
+            hunk = False
+        elif file is None:
+            continue
+        elif match := re.match(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@', line):
+            a, b = map(int, match.groups())
+            file['rows'].append(['@', None, None, line])
+            hunk = True
+        elif hunk and line[:1] in ('+', '-', ' '):
+            tag = line[0]
+            file['rows'].append([tag, None if tag == '+' else a, None if tag == '-' else b, line[1:]])
+            a += tag != '+'
+            b += tag != '-'
+            file['added'] += tag == '+'
+            file['removed'] += tag == '-'
+        elif not hunk:
+            if line.startswith(('--- a/', '+++ b/')):
+                file['path'] = line[6:].rstrip('\t')
+            elif line.startswith('rename to '):
+                file.update(path=line[10:], status='Renamed')
+            elif line.startswith('new file mode'):
+                file['status'] = 'Added'
+            elif line.startswith('deleted file mode'):
+                file['status'] = 'Deleted'
+            elif line.startswith('Binary files '):
+                file['rows'].append(['@', None, None, 'Binary contents differ'])
+    return files
+
+
+def render(patch):
+    data = dict(id=hashlib.sha256(patch.encode()).hexdigest(), files=parse(patch))
+    template = Path(__file__).with_name('widget.html').read_text()
+    return template.replace('/*SNAPSHOT*/null', json.dumps(data).replace('<', r'\u003c'))
+
+
+if __name__ == '__main__':
+    print(render(sys.stdin.read()))
