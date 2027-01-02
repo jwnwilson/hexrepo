@@ -209,6 +209,11 @@ jobs:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
+    # The image check uses Python
+    - name: Cache project venv
+      uses: ./.github/actions/be_venv
+      with:
+        lock_file: "projects/pi_roam/uv.lock"
     - name: Log in to GitHub's registry
       run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       env:
