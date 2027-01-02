@@ -22,6 +22,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryId } from "@earendil-works/pi-roam/v1/worker";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
@@ -43,6 +44,31 @@ export const UsageKind = tasksPlugin.thing("usage", {
 	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
 });
 export const UsageView = tasksPlugin.view("usage");
+
+/** Where to choose the session for a goal of the Goals plugin. Like the board, there is one, and it holds nothing. */
+export const GoalsKind = tasksPlugin.thing("goals", {
+	version: 1,
+	seed: { name: "Goals", input: {} },
+	state: {},
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
+});
+export const GoalsView = tasksPlugin.view("goals");
+
+/** What to ask an agent with the Images plugin. Like the board, there is one, and it holds nothing. */
+export const ImagesKind = tasksPlugin.thing("images", {
+	version: 1,
+	seed: { name: "Images", input: {} },
+	state: {},
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
+});
+export const ImagesView = tasksPlugin.view("images");
+
+/** Every session that the reader may open, the latest first. */
+export const RecentSessions = tasksPlugin.selection("recent-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "everything",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
 
 /** Why there is no answer. Data, not a thrown error, whose words Pi Roam would show on the page whatever they are. */
 export type Problem = { readonly error: string; readonly message: string };

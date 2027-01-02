@@ -1,6 +1,6 @@
 // A real Pi Roam server with this plugin and a stand-in for Claude, which gives the answers in `script` in turn.
 import assert from "node:assert/strict";
-import { cp, mkdtemp, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,14 +52,22 @@ export async function automations(): Promise<string> {
 	return target;
 }
 
-/** The Usage plugin, at the commit the image has and laid out as there: it imports from a folder beside it. */
-export async function usage(): Promise<string> {
+/**
+ * Rui Carmo's plugins, at the commit the image has and laid out as there: they import from a folder beside them, and the
+ * list of plugins is the image's own. Images finds its packages beside them too.
+ */
+export async function rcarmo(): Promise<string> {
 	const target = join(await newFolder(), "rcarmo");
-	for (const folder of ["plugins/usage", "shared"]) {
-		await cp(join(SOURCE, "node_modules/rcarmo-plugins", folder), join(target, folder), { recursive: true });
+	const packages = join(SOURCE, "node_modules");
+	const manifest = join(SOURCE, "../image/rcarmo/package.json");
+	const { chord, dependencies } = JSON.parse(await readFile(manifest, "utf8"));
+	for (const folder of [...chord.plugins, "shared"]) {
+		await cp(join(packages, "rcarmo-plugins", folder), join(target, folder), { recursive: true });
 	}
-	const manifest = { name: "pi-roam-plugins", type: "module", chord: { plugins: ["plugins/usage"] } };
-	await writeFile(join(target, "package.json"), JSON.stringify(manifest));
+	for (const name of [...Object.keys(dependencies), "xmlchars"]) {
+		await cp(join(packages, name), join(target, "node_modules", name), { recursive: true });
+	}
+	await cp(manifest, join(target, "package.json"));
 	return target;
 }
 

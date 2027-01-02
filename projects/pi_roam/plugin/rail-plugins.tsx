@@ -1,5 +1,5 @@
 // The plugins' entries in the coding app's sidebar, together above the sessions, with a line below them. Pi Roam lists
-// the board and Usage among the sessions, and the other plugins put themselves elsewhere. None can be moved, so all are
+// our own entries among the sessions, and the other plugins put themselves elsewhere. None can be moved, so all are
 // drawn here, and hidden there only while they show here: a new version that names them differently shows them twice
 // rather than not at all.
 import { SideNavigation } from "@earendil-works/elanor-react";
@@ -11,7 +11,8 @@ import {
 	type RailRow,
 	RailRowView,
 } from "@earendil-works/pi-roam/v1/web/coding";
-import { BoardKind, UsageKind } from "./contract.ts";
+import { BoardKind, GoalsKind, ImagesKind, UsageKind } from "./contract.ts";
+import { useGoalHere } from "./goals.tsx";
 import { messages } from "./messages.ts";
 import { tasksPlugin } from "./plugin.ts";
 import styles from "./rail-plugins.module.css";
@@ -36,14 +37,14 @@ export const PLUGINS_SECTION: CodingRailSection = {
 
 function PluginsSection({ root, model }: RailProps) {
 	const { t } = useMessages(messages);
-	const { board, usage } = useOwnRows({ root, model });
+	const { board, usage, goals, images } = useOwnRows({ root, model });
 	const others = OTHERS.flatMap(({ name, drawn }) => {
 		const section = model.sections.find(({ part }) => part === name);
 		return section ? [{ name, drawn, Section: section.component }] : [];
 	});
 	// Not in the folds of a project, which offer to disable the board there or enable it again
 	const moved = [
-		...[board, usage].flatMap((row) =>
+		...[board, usage, goals, images].flatMap((row) =>
 			row ? [`[data-coding-places] [data-coding-item="${CSS.escape(row.thing)}"]:not([data-coding-folded])`] : [],
 		),
 		...others.map(({ drawn }) => drawn),
@@ -58,6 +59,8 @@ function PluginsSection({ root, model }: RailProps) {
 					<Section key={name} model={model} root={root} />
 				))}
 				{usage ? <OwnEntry label={t("usage")} model={model} name="usage" row={usage} /> : null}
+				{goals ? <GoalsEntry label={t("goals")} model={model} name="goals" row={goals} /> : null}
+				{images ? <OwnEntry label={t("images")} model={model} name="images" row={images} /> : null}
 			</div>
 			<hr className={styles.end} data-plugins-end="" />
 		</>
@@ -83,10 +86,21 @@ function OwnEntry({ label, model, name, row }: OwnEntryProps) {
 	);
 }
 
-/** The rows of the board and Usage, as Pi Roam lists them at the top of the sessions. */
+/** Leads to the open session's goal, if there is one. */
+function GoalsEntry({ model, ...entry }: OwnEntryProps) {
+	const here = useGoalHere();
+	return <OwnEntry {...entry} model={here === undefined ? model : { ...model, linkOf: () => here }} />;
+}
+
+/** The rows of our own entries, as Pi Roam lists them at the top of the sessions. */
 function useOwnRows({ root, model }: RailProps) {
 	const things = model.things(root, model.rootPath, model.source.useThings(root), model.source.useGrouping());
 	const rowOf = (kind: string) =>
 		things.kind === "ready" ? things.content.find(({ thingKind }) => thingKind === kind) : undefined;
-	return { board: rowOf(BoardKind.name), usage: rowOf(UsageKind.name) };
+	return {
+		board: rowOf(BoardKind.name),
+		usage: rowOf(UsageKind.name),
+		goals: rowOf(GoalsKind.name),
+		images: rowOf(ImagesKind.name),
+	};
 }

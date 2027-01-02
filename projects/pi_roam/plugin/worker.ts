@@ -22,6 +22,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { AUTOMATION_GATE } from "./automation-gate.ts";
 import { SandboxesKind, SessionHistory } from "./contract.ts";
+import { GOAL_GATE } from "./goal-gate.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { NOT_KNOWN, refusal, usesMachine } from "./sandbox-gate.ts";
@@ -29,6 +30,10 @@ import { NOT_KNOWN, refusal, usesMachine } from "./sandbox-gate.ts";
 export default defineFacet((host) => {
 	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
 		self.contribute(HarnessPlugins, [AUTOMATION_GATE]);
+		return {};
+	});
+	contribute(host, tasksPlugin.id("goal-gate"), (self) => {
+		self.contribute(HarnessPlugins, [GOAL_GATE]);
 		return {};
 	});
 	// Only for sessions in a project with the sandboxes, because only their agents hold the item

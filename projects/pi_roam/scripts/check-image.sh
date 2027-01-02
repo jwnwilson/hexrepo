@@ -77,6 +77,18 @@ check "loads the Automations plugin" \
   "pi-roam plugin list | grep -E 'superdao.automations +required'"
 check "loads the Usage plugin" \
   "pi-roam plugin list | grep -E 'rcarmo.usage +required'"
+check "loads the Goals plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.goals +required'"
+check "loads the Images plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.images +required'"
+# As the plugin runs it, so with its packages, and as locked down as here
+check "changes an image" "node --input-type=module -e '
+  import { codecRunner } from \"/opt/pi-plugins/rcarmo/plugins/images/run-codec.ts\";
+  const svg = Buffer.from(\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" width=\\\"4\\\" height=\\\"2\\\"/>\");
+  const job = { action: \"process\", input: \"svg\", format: \"png\", operation: { action: \"svg_render\", width: 8 } };
+  const { width } = await codecRunner(\"/opt/pi-plugins/rcarmo/plugins/images\")(job, svg);
+  if (width !== 8) process.exit(1);
+'"
 check "loads the Whiteboard plugin" \
   "pi-roam plugin list | grep -E 'yassimba.whiteboard +required'"
 # Its script is a file that the plugin brings, named after its contents

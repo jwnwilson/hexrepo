@@ -5,6 +5,8 @@
 !pi_roam/image/models.json
 !pi_roam/image/notion-tasks
 !pi_roam/image/pi.json
+!pi_roam/image/rcarmo/package.json
+!pi_roam/image/rcarmo/package-lock.json
 !pi_roam/pyproject.toml
 !pi_roam/uv.lock
 !pi_roam/plugin/automation-gate.ts
@@ -15,7 +17,10 @@
 !pi_roam/plugin/fork.module.css
 !pi_roam/plugin/fork.tsx
 !pi_roam/plugin/forks.ts
+!pi_roam/plugin/goal-gate.ts
+!pi_roam/plugin/goals.tsx
 !pi_roam/plugin/history.ts
+!pi_roam/plugin/images-guide.tsx
 !pi_roam/plugin/inbox.ts
 !pi_roam/plugin/manager.ts
 !pi_roam/plugin/messages.ts
@@ -23,6 +28,7 @@
 !pi_roam/plugin/notice.tsx
 !pi_roam/plugin/occupancy.ts
 !pi_roam/plugin/pass.ts
+!pi_roam/plugin/plugin-page.module.css
 !pi_roam/plugin/plugin.json
 !pi_roam/plugin/plugin.ts
 !pi_roam/plugin/program.ts

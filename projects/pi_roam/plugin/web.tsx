@@ -6,8 +6,10 @@ import {
 	BuildIcon,
 	ComputerIcon,
 	type Held,
+	ImageIcon,
 	NotAvailable,
 	type RouteShape,
+	TaskAltIcon,
 	type ThingViewProps,
 	thingPage,
 	useAction,
@@ -22,8 +24,22 @@ import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/p
 import { useCallback, useLayoutEffect } from "react";
 import { BoardPage } from "./board.tsx";
 import { type Address, type Ask, newMemory } from "./board-page.js";
-import { BoardKind, BoardView, SandboxesKind, SandboxesView, TaskBoard, UsageKind, UsageView } from "./contract.ts";
+import {
+	BoardKind,
+	BoardView,
+	GoalsKind,
+	GoalsView,
+	ImagesKind,
+	ImagesView,
+	SandboxesKind,
+	SandboxesView,
+	TaskBoard,
+	UsageKind,
+	UsageView,
+} from "./contract.ts";
 import { forks } from "./fork.tsx";
+import { GoalsPage } from "./goals.tsx";
+import { ImagesGuide } from "./images-guide.tsx";
 import { messages } from "./messages.ts";
 import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
@@ -66,6 +82,16 @@ export default defineFacet((_host, self) => {
 		title: messages.message("usage"),
 		icon: UsageIcon,
 		views: [{ id: UsageView, title: messages.message("usage"), area: "main", component: UsagePage }],
+	});
+	thingPage(self, GoalsKind, {
+		title: messages.message("goals"),
+		icon: TaskAltIcon,
+		views: [{ id: GoalsView, title: messages.message("goals"), area: "main", component: GoalsPage }],
+	});
+	thingPage(self, ImagesKind, {
+		title: messages.message("images"),
+		icon: ImageIcon,
+		views: [{ id: ImagesView, title: messages.message("images"), area: "main", component: ImagesGuide }],
 	});
 	thingPage(self, SandboxesKind, {
 		title: messages.message("sandboxes"),
