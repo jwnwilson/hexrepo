@@ -2,10 +2,11 @@
 import type { Claimed } from "./contract.ts";
 
 /**
- * Tools that only reach Pi Roam, so that an agent can still move to another sandbox. A script's own calls are asked
- * about one by one. Any other tool may use the machine, also one that Pi Roam adds later.
+ * Tools that only reach Pi Roam, so that an agent can still move to another sandbox, and end a goal that would start it
+ * again. A script's own calls are asked about one by one. Any other tool may use the machine, also one that Pi Roam
+ * adds later.
  */
-const ELSEWHERE = /^(codemode$|pi__(sessions|things|subagents)__)/;
+const ELSEWHERE = /^(codemode$|pi__(sessions|things|subagents)__|rcarmo__(goals|plan)__)/;
 const MOVE = "pi__sessions__session__configure";
 
 export function usesMachine(tool: string): boolean {
