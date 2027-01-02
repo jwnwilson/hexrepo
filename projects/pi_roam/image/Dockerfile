@@ -33,11 +33,12 @@ COPY --chmod=644 \
   pi_roam/plugin/board.module.css pi_roam/plugin/board.tsx \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
-  pi_roam/plugin/forks.ts pi_roam/plugin/goal-gate.ts pi_roam/plugin/goals.tsx \
-  pi_roam/plugin/history.ts pi_roam/plugin/images-guide.tsx \
+  pi_roam/plugin/forks.ts pi_roam/plugin/goal-gate.ts \
+  pi_roam/plugin/guide.module.css pi_roam/plugin/guide.tsx \
+  pi_roam/plugin/guide-plugins.tsx pi_roam/plugin/history.ts \
   pi_roam/plugin/inbox.ts pi_roam/plugin/manager.ts pi_roam/plugin/messages.ts \
   pi_roam/plugin/names.ts pi_roam/plugin/notice.tsx pi_roam/plugin/occupancy.ts \
-  pi_roam/plugin/pass.ts pi_roam/plugin/plugin-page.module.css pi_roam/plugin/plugin.json \
+  pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
   pi_roam/plugin/plugin.ts pi_roam/plugin/program.ts \
   pi_roam/plugin/rail-plugins.module.css pi_roam/plugin/rail-plugins.tsx \
   pi_roam/plugin/sandbox-gate.ts pi_roam/plugin/sandbox-keeper.ts \
@@ -65,23 +66,27 @@ RUN npm ci --prefix /opt/pi-plugins/automations --omit=dev --omit=peer --ignore-
 # copy of Excalidraw and needs no packages.
 ADD https://github.com/Yassimba/loom.git#6802e1e2706bfad42f57b4b0499db8bf2f2667dc:extensions/whiteboard \
   /opt/pi-plugins/whiteboard
-# Usage, Goals and Images, by Rui Carmo. The same care as with Automations. Only these of
-# the repository's plugins, in the same folders, because they import ../../shared. Raise
-# all the commits together. Images needs the packages in package.json, which also lists
-# the plugins.
+# Usage, Goals, Images and Plan, by Rui Carmo. The same care as with Automations. Images
+# and Plan need the packages in package.json, which also lists the plugins. They come first,
+# because npm would also want the packages for the plugins' own tests. The folder is made
+# before that, or it would get the files' mode and nobody could open it.
+RUN mkdir -p /opt/pi-plugins/rcarmo
+COPY --chmod=644 pi_roam/image/rcarmo/package.json pi_roam/image/rcarmo/package-lock.json \
+  /opt/pi-plugins/rcarmo/
+RUN npm ci --prefix /opt/pi-plugins/rcarmo --ignore-scripts --no-audit --no-fund \
+  && npm cache clean --force
+# Only these of the repository's plugins, in the same folders, because they import
+# ../../shared. Raise all the commits together.
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/usage \
   /opt/pi-plugins/rcarmo/plugins/usage
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/goals \
   /opt/pi-plugins/rcarmo/plugins/goals
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/images \
   /opt/pi-plugins/rcarmo/plugins/images
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/plan \
+  /opt/pi-plugins/rcarmo/plugins/plan
 ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:shared \
   /opt/pi-plugins/rcarmo/shared
-# After the folders, or the folder above would get the files' mode and nobody could open it
-COPY --chmod=644 pi_roam/image/rcarmo/package.json pi_roam/image/rcarmo/package-lock.json \
-  /opt/pi-plugins/rcarmo/
-RUN npm ci --prefix /opt/pi-plugins/rcarmo --ignore-scripts --no-audit --no-fund \
-  && npm cache clean --force
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.

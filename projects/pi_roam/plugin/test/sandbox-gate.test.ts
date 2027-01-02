@@ -14,6 +14,7 @@ it("asks about every tool but those that only reach Pi Roam", () => {
 		"pi__sessions__session__configure",
 		"pi__things__workspace__things",
 		"rcarmo__goals__goal__stop",
+		"rcarmo__plan__patch",
 	];
 	assert.deepEqual(free.filter(usesMachine), []);
 });

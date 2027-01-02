@@ -81,6 +81,14 @@ check "loads the Goals plugin" \
   "pi-roam plugin list | grep -E 'rcarmo.goals +required'"
 check "loads the Images plugin" \
   "pi-roam plugin list | grep -E 'rcarmo.images +required'"
+check "loads the Plan plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.plan +required'"
+# Every plugin in the image, but not Pi Roam's own
+check "explains every plugin in its guide" \
+  "names=\$(find /opt/pi-plugins -name plugin.json -not -path '*/node_modules/*' -exec jq -r .name {} +) &&
+    test -n \"\$names\" && for name in \$names; do
+      grep -qF \"name: \\\"\$name\\\"\" /opt/pi-plugins/agent-tasks/guide-plugins.tsx || exit 1
+    done"
 # As the plugin runs it, so with its packages, and as locked down as here
 check "changes an image" "node --input-type=module -e '
   import { codecRunner } from \"/opt/pi-plugins/rcarmo/plugins/images/run-codec.ts\";

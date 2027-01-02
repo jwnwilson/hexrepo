@@ -6,10 +6,8 @@ import {
 	BuildIcon,
 	ComputerIcon,
 	type Held,
-	ImageIcon,
 	NotAvailable,
 	type RouteShape,
-	TaskAltIcon,
 	type ThingViewProps,
 	thingPage,
 	useAction,
@@ -27,10 +25,8 @@ import { type Address, type Ask, newMemory } from "./board-page.js";
 import {
 	BoardKind,
 	BoardView,
-	GoalsKind,
-	GoalsView,
-	ImagesKind,
-	ImagesView,
+	GuideKind,
+	GuideView,
 	SandboxesKind,
 	SandboxesView,
 	TaskBoard,
@@ -38,8 +34,7 @@ import {
 	UsageView,
 } from "./contract.ts";
 import { forks } from "./fork.tsx";
-import { GoalsPage } from "./goals.tsx";
-import { ImagesGuide } from "./images-guide.tsx";
+import { GuideIcon, GuidePage } from "./guide.tsx";
 import { messages } from "./messages.ts";
 import { notices } from "./notice.tsx";
 import { tasksPlugin } from "./plugin.ts";
@@ -83,15 +78,10 @@ export default defineFacet((_host, self) => {
 		icon: UsageIcon,
 		views: [{ id: UsageView, title: messages.message("usage"), area: "main", component: UsagePage }],
 	});
-	thingPage(self, GoalsKind, {
-		title: messages.message("goals"),
-		icon: TaskAltIcon,
-		views: [{ id: GoalsView, title: messages.message("goals"), area: "main", component: GoalsPage }],
-	});
-	thingPage(self, ImagesKind, {
-		title: messages.message("images"),
-		icon: ImageIcon,
-		views: [{ id: ImagesView, title: messages.message("images"), area: "main", component: ImagesGuide }],
+	thingPage(self, GuideKind, {
+		title: messages.message("guide"),
+		icon: GuideIcon,
+		views: [{ id: GuideView, title: messages.message("guide"), area: "main", component: GuidePage }],
 	});
 	thingPage(self, SandboxesKind, {
 		title: messages.message("sandboxes"),

@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
+import { withTicks } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
-import { rcarmo, startWorld, type World } from "./world.ts";
+import { SessionGoal } from "rcarmo-plugins/plugins/goals/contract.ts";
+import { sessionFor } from "../sessions.ts";
+import { eventually, rcarmo, startWorld, type World } from "./world.ts";
 
 const SVG =
 	'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>';
@@ -44,4 +47,37 @@ it("turns an SVG into a PNG for an agent", async () => {
 
 	const png = await readFile(join(folder, "logo.png"));
 	assert.equal(png.readUInt32BE(PNG_WIDTH_AT), 80);
+});
+
+it("carries a goal past three turns while the agent finishes steps of its plan", async () => {
+	const steps = ["Look", "Write", "Test", "Tidy", "Show"];
+	const finish = (step: string) =>
+		callAnswer("codemode", {
+			code: `await tools.rcarmo__plan__patch({ patches: [{ operation: "update", match: ${JSON.stringify(step)}, status: "completed" }] });`,
+		});
+	const plan = JSON.stringify({ plan: steps.map((step) => ({ step, status: "pending" })) });
+	const script = [
+		callAnswer("codemode", { code: `await tools.rcarmo__plan__update(${plan});` }),
+		"Planned",
+		...steps.flatMap((step) => [finish(step), `${step}: done`]),
+	];
+	world = await startWorld(script, [await rcarmo()]);
+	const { folder, root } = world;
+	await world.ask({ ask: "start", conversation: "c1", folder, text: "Plan it", title: "Footer", project: "Hexrepo" });
+	assert.deepEqual(await world.ended("c1"), { ok: "finished" });
+
+	await root(async (ctx) => {
+		const session = (await sessionFor("c1", ctx))!;
+		const goal = withTicks(await ctx.get(SessionGoal, { session }), "send")!;
+		await goal.setGoal({ objective: "Follow the plan", maxTurns: 12 }, ctx);
+	});
+	const ended = await eventually(() =>
+		root(async (ctx) => {
+			const goal = withTicks(await ctx.get(SessionGoal, { session: (await sessionFor("c1", ctx))! }), "read")!;
+			const now = await goal.readGoal({}, ctx);
+			assert.notEqual(now.status, "active");
+			return now;
+		}),
+	);
+	assert.deepEqual([ended.status, ended.turnsUsed], ["complete", steps.length]);
 });

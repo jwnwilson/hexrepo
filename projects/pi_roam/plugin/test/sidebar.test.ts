@@ -14,8 +14,7 @@ import { automations, boardIn, eventually, installed, rcarmo, worldOn } from "./
 
 const ENTRY = '[data-plugins] [data-plugin="board"] a[href*="/t/"]';
 const USAGE = '[data-plugins] [data-plugin="usage"] a[href*="/t/"]';
-const GOALS = '[data-plugins] [data-plugin="goals"] a';
-const IMAGES = '[data-plugins] [data-plugin="images"] a[href*="/t/"]';
+const GUIDE = '[data-plugins] [data-plugin="guide"] a[href*="/t/"]';
 const AUTOMATIONS = "[data-automations-rail]";
 const WHITEBOARDS = '[data-coding-rail] button[title="Whiteboards"]';
 /** The project that holds the session. */
@@ -93,14 +92,13 @@ it("lists the plugins together above the projects, with icons of one size and a 
 				await tops(AUTOMATIONS),
 				await tops(WHITEBOARDS),
 				await tops(USAGE),
-				await tops(GOALS),
-				await tops(IMAGES),
+				await tops(GUIDE),
 				await tops("[data-plugins-end]"),
 				await tops(PROJECT),
 			];
 			assert.deepEqual(
 				found.map((each) => each.length),
-				[1, 1, 1, 1, 1, 1, 1, 1],
+				[1, 1, 1, 1, 1, 1, 1],
 			);
 			const inOrder = found.flat();
 			assert.deepEqual(
@@ -109,7 +107,7 @@ it("lists the plugins together above the projects, with icons of one size and a 
 			);
 		});
 		const sizes = await iconSizes();
-		assert.equal(sizes.length, 6);
+		assert.equal(sizes.length, 5);
 		// As large as Pi Roam's own icons for the other plugins, give or take a rounding
 		assert.ok(Math.min(...sizes) > 13.5 && Math.max(...sizes) < 16.5, `icons of ${sizes.join(", ")} px`);
 		assert.deepEqual(browser.errors, []);
@@ -135,40 +133,24 @@ it("opens the usage of all sessions from the coding sidebar, without a session",
 	}
 });
 
-it("opens Goals beside a session, from the list of sessions and then from the session itself", async () => {
+it("opens Goals and Plan beside a session from the guide to the plugins", async () => {
 	const page = await openPage({ plugins: [await installed(), await rcarmo()], as: owner, viewport: DESKTOP }, context);
 	const { browser } = page;
-	const pane = `document.querySelector('[data-goals-pane]')?.checkVisibility()`;
 	try {
 		const folder = await mkdtemp(join(tmpdir(), "agent-tasks-"));
 		const words = { text: "Hello", title: "Footer", project: "Hexrepo" };
 		const world = worldOn(page.server, folder);
 		await world.ask({ ask: "start", conversation: "c1", folder: join(folder, "c1"), ...words });
-		await page.open("/?app=pi.coding.app");
-		await browser.click(GOALS);
-		await browser.click("[data-goal-sessions] a");
-		await browser.wait(pane);
-
-		// Back in the session without the pane, the entry skips the list
-		const session = await browser.evaluate<string>(`location.pathname.split("/-/")[0]`);
-		await page.open(`${session}?app=pi.coding.app`);
-		await browser.wait(`document.querySelector('${GOALS}')?.href.includes("~side")`);
-		await browser.click(GOALS);
-		await browser.wait(pane);
-		assert.ok((await browser.evaluate<string>("location.pathname")).startsWith(session));
-		assert.deepEqual(browser.errors, []);
-	} finally {
-		await page.close(context);
-	}
-});
-
-it("shows what to ask for from the Images entry", async () => {
-	const page = await openPage({ plugins: [await installed(), await rcarmo()], as: owner, viewport: DESKTOP }, context);
-	const { browser } = page;
-	try {
-		await page.open("/?app=pi.coding.app");
-		await browser.click(IMAGES);
-		await browser.wait(`document.querySelectorAll("[data-image-examples] button").length > 3`);
+		for (const [plugin, pane] of [
+			["rcarmo.goals", "[data-goals-pane]"],
+			["rcarmo.plan", "[data-plan-pane]"],
+		]) {
+			await page.open("/?app=pi.coding.app");
+			await browser.click(GUIDE);
+			await browser.click(`[data-guide-plugin="${plugin}"] summary`);
+			await browser.click(`[data-guide-plugin="${plugin}"] [data-guide-sessions] a`);
+			await browser.wait(`document.querySelector('${pane}')?.checkVisibility()`);
+		}
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);

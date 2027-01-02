@@ -15,9 +15,8 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `commands.ts` | Asks the rules one thing for the page |
 | `web.tsx` | Shows the pages in the coding app, beside its sidebar, and adds the board's tile on Home |
 | `usage.tsx` | Shows the Usage plugin's pane as a page, without a session. It finds the pane by its name |
-| `goals.tsx` | Leads to the Goals plugin's pane beside a session, and lists the sessions to choose from |
-| `images-guide.tsx` | Says what to ask an agent that has the Images plugin |
-| `plugin-page.module.css` | How those two pages look |
+| `guide.tsx`, `guide.module.css` | The guide to the plugins |
+| `guide-plugins.tsx` | What the guide says about each plugin. Add yours here |
 | `rail-plugins.tsx`, `rail-plugins.module.css` | List the plugins together in the sidebar, above the sessions. Another plugin that adds itself to the sidebar needs a line here to join them |
 | `fork.tsx`, `fork.module.css` | Show **Fork from here** under each answer, and the line in a fork that leads back |
 | `forks.ts` | Makes the fork: checks who asks, has Pi Roam make a session like the original as that person, and has the history copied |

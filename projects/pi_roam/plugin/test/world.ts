@@ -54,18 +54,19 @@ export async function automations(): Promise<string> {
 
 /**
  * Rui Carmo's plugins, at the commit the image has and laid out as there: they import from a folder beside them, and the
- * list of plugins is the image's own. Images finds its packages beside them too.
+ * list of plugins is the image's own. They find their packages beside them too.
  */
 export async function rcarmo(): Promise<string> {
 	const target = join(await newFolder(), "rcarmo");
 	const packages = join(SOURCE, "node_modules");
 	const manifest = join(SOURCE, "../image/rcarmo/package.json");
-	const { chord, dependencies } = JSON.parse(await readFile(manifest, "utf8"));
+	const { chord } = JSON.parse(await readFile(manifest, "utf8"));
+	const lock = JSON.parse(await readFile(join(SOURCE, "../image/rcarmo/package-lock.json"), "utf8"));
 	for (const folder of [...chord.plugins, "shared"]) {
 		await cp(join(packages, "rcarmo-plugins", folder), join(target, folder), { recursive: true });
 	}
-	for (const name of [...Object.keys(dependencies), "xmlchars"]) {
-		await cp(join(packages, name), join(target, "node_modules", name), { recursive: true });
+	for (const path of Object.keys(lock.packages).filter((path) => path !== "")) {
+		await cp(join(SOURCE, path), join(target, path), { recursive: true });
 	}
 	await cp(manifest, join(target, "package.json"));
 	return target;

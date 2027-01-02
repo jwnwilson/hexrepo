@@ -6,7 +6,7 @@ import type { Claimed } from "./contract.ts";
  * again. A script's own calls are asked about one by one. Any other tool may use the machine, also one that Pi Roam
  * adds later.
  */
-const ELSEWHERE = /^(codemode$|pi__(sessions|things|subagents)__|rcarmo__goals__)/;
+const ELSEWHERE = /^(codemode$|pi__(sessions|things|subagents)__|rcarmo__(goals|plan)__)/;
 const MOVE = "pi__sessions__session__configure";
 
 export function usesMachine(tool: string): boolean {

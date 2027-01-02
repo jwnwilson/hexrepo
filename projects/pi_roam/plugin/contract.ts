@@ -45,23 +45,17 @@ export const UsageKind = tasksPlugin.thing("usage", {
 });
 export const UsageView = tasksPlugin.view("usage");
 
-/** Where to choose the session for a goal of the Goals plugin. Like the board, there is one, and it holds nothing. */
-export const GoalsKind = tasksPlugin.thing("goals", {
+/**
+ * What each plugin does and how to use it. Like the board, there is one, and it holds nothing. Friends may read it too:
+ * they find it among the things that their project inherits.
+ */
+export const GuideKind = tasksPlugin.thing("plugin-guide", {
 	version: 1,
-	seed: { name: "Goals", input: {} },
+	seed: { name: "Plugin guide", input: {} },
 	state: {},
-	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: viewer } },
 });
-export const GoalsView = tasksPlugin.view("goals");
-
-/** What to ask an agent with the Images plugin. Like the board, there is one, and it holds nothing. */
-export const ImagesKind = tasksPlugin.thing("images", {
-	version: 1,
-	seed: { name: "Images", input: {} },
-	state: {},
-	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
-});
-export const ImagesView = tasksPlugin.view("images");
+export const GuideView = tasksPlugin.view("plugin-guide");
 
 /** Every session that the reader may open, the latest first. */
 export const RecentSessions = tasksPlugin.selection("recent-sessions", {
