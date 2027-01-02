@@ -100,6 +100,9 @@ configMapGenerator:
   - name: docker-start
     files:
       - dockerd=dockerd.sh
+  - name: login-pages
+    files:
+      - error.html
   - name: docker-ids
     files:
       - ids/passwd

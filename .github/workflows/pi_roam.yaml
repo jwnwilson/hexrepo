@@ -14,6 +14,9 @@ on:
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
+      - projects/raspberry_kube/scripts/target.sh
+      - projects/raspberry_kube/scripts/on-target.sh
+      - projects/raspberry_kube/targets/**
       - .agents/skills/code-workflow/scripts/**
       - .agents/skills/improve-skills/scripts/**
       - .github/workflows/pi_roam.yaml
@@ -29,6 +32,9 @@ on:
       - projects/openhands/infra/host/**
       - projects/openhands/infra/k3s/**
       - projects/openhands/scripts/**
+      - projects/raspberry_kube/scripts/target.sh
+      - projects/raspberry_kube/scripts/on-target.sh
+      - projects/raspberry_kube/targets/**
       - .agents/skills/code-workflow/scripts/**
       - .agents/skills/improve-skills/scripts/**
       - .github/workflows/pi_roam.yaml
@@ -65,6 +71,10 @@ env:
     projects/pi_roam/scripts/render.sh
     projects/pi_roam/scripts/check-sandboxes.sh
     projects/pi_roam/scripts/sandbox-settings.sh
+    projects/pi_roam/scripts/blocked-addresses.sh
+    projects/raspberry_kube/scripts/target.sh
+    projects/raspberry_kube/targets/home
+    .agents/skills/code-workflow/scripts/sandbox.mjs
     :!projects/pi_roam/plugin/test
   # Of those, what changes while Pi Roam runs, so that nothing restarts
   LIVE: >-
@@ -81,12 +91,14 @@ env:
     projects/pi_roam/image/models.json
     projects/pi_roam/image/notion-tasks
     projects/pi_roam/image/pi.json
+    projects/pi_roam/image/rcarmo
     projects/pi_roam/pyproject.toml
     projects/pi_roam/uv.lock
     projects/openhands/infra/host
   SANDBOX_IMAGE: >-
     projects/pi_roam/image/Dockerfile
     projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/rcarmo
     projects/pi_roam/image/sandbox
     projects/pi_roam/sandbox/src
     projects/pi_roam/sandbox/bin
@@ -96,6 +108,7 @@ env:
     projects/openhands/infra/host
     projects/openhands/src/harness/__init__.py
     projects/openhands/src/harness/github_token.py
+    .agents/skills/code-workflow/scripts/sandbox.mjs
 
 permissions:
   contents: read

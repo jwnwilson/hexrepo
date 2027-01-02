@@ -4,6 +4,9 @@
 # Fails if Pi Roam has stopped looking, because an old answer may be wrong.
 set -euo pipefail
 
+# shellcheck source=/dev/null
+source "$(dirname "$0")/../../raspberry_kube/scripts/target.sh"
+
 NAMESPACE=pi-roam
 FILE=/home/pi/.local/state/sandboxes/status.json
 MAX_AGE=5 # Minutes. Pi Roam writes it about every 30 seconds

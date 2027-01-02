@@ -75,12 +75,19 @@ def copied_files() -> list[tuple[Path, str]]:
         re.MULTILINE,
     )
     # "<<EOF" is text inside the Dockerfile, not a file
-    return [
+    files = [
         (PROJECTS / one, target)
         for sources, target in copies
         for one in sources.split()
         if one[:2] != "<<"
     ]
+    # `make image` names this folder, because it is outside `projects`
+    skill = re.findall(
+        r"^COPY .*--from=skill (?:--\S+ )*(\S+) (\S+)$", dockerfile, re.MULTILINE
+    )
+    assert skill
+    folder = REPO / ".agents/skills/code-workflow/scripts"
+    return files + [(folder / one, target) for one, target in skill]
 
 
 def test_every_file_in_the_image_starts_a_deploy() -> None:

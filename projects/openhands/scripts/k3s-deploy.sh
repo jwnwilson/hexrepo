@@ -104,7 +104,7 @@ install_apps() {
 pod_id() { kubectl get pod canvas-0 -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.uid}'; }
 
 kubectl apply -f infra/k3s/app/namespace.yaml
-./scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml"
+./scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml" "$NODE"
 if "$only_downloads"; then exit 0; fi
 old_pod=$(pod_id)
 saved=""

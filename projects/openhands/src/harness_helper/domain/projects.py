@@ -2,8 +2,13 @@
 
 from collections.abc import Iterable, Mapping
 
-DEFAULT_PROJECT = "Hexrepo"  # Until the owner chooses another on the task board
 MAX_PROJECT = 100  # As long as an option in Notion can be
+
+
+def default_for(repository: str) -> str:
+    """Until the owner chooses another on the task board."""
+    name = repository.rsplit("/", 1)[-1]
+    return name[:1].upper() + name[1:]
 
 
 def tidy(name: str) -> str:

@@ -159,6 +159,18 @@ def test_refused_manifests_take_the_new_code_back_too(cluster: Path) -> None:
     assert NEW.strip() not in recorded(cluster, "maps.json")
 
 
+def test_code_that_only_partly_arrives_is_taken_back(cluster: Path) -> None:
+    """Or Pi Roam would run a mix of two versions that nobody checked."""
+    assert run(cluster, "deploy.sh")[0] == 0
+    change_plugin(cluster, NEW)
+
+    code, output = run(cluster, "deploy.sh", STOPS_HALFWAY="yes")
+
+    assert code == 1
+    assert "Bringing back the old version" in output
+    assert NEW.strip() not in recorded(cluster, "maps.json")
+
+
 def test_the_first_deploy_has_no_old_version_to_bring_back(cluster: Path) -> None:
     change_plugin(cluster, "// BROKEN\n")
 

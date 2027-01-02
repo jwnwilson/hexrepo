@@ -22,6 +22,10 @@ configMapGenerator:
       - ../../../plugin/fork.module.css
       - ../../../plugin/fork.tsx
       - ../../../plugin/forks.ts
+      - ../../../plugin/goal-gate.ts
+      - ../../../plugin/guide-plugins.tsx
+      - ../../../plugin/guide.module.css
+      - ../../../plugin/guide.tsx
       - ../../../plugin/history.ts
       - ../../../plugin/inbox.ts
       - ../../../plugin/manager.ts

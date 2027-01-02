@@ -4,9 +4,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source scripts/target.sh
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
 
-kubectl kustomize infra/traefik | sed "s/KUBERNETES_API/$kubernetes_api/" | kubectl apply -f -
+kubectl kustomize "infra/traefik/$ENTRY" | sed "s/KUBERNETES_API/$kubernetes_api/" | kubectl apply -f -
 if ! kubectl rollout status -n traefik deployment/traefik --timeout=3m; then
   kubectl logs -n traefik deployment/traefik --tail=20 >&2
   exit 1

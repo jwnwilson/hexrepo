@@ -3,6 +3,8 @@ node-name: {{ inventory_hostname }}
 {% if k3s_role == 'server' %}
 # Our own Traefik is in infra/traefik
 disable: [traefik]
+# The login uses this address, which a provider may keep outside the machine
+tls-san: ["{{ ansible_host }}"]
 {% else %}
 server: https://{{ control_plane.node_address | default(control_plane.ansible_host) }}:6443
 token: {{ control_plane.join_key.content | default('') | b64decode | trim }}

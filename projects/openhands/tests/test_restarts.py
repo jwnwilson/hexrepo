@@ -115,7 +115,7 @@ esac""",
 
 def pull(folder: Path, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [SCRIPTS / "pull-images.sh", "pi-roam", folder / "app.yaml"],
+        [SCRIPTS / "pull-images.sh", "pi-roam", folder / "app.yaml", *NODE.values()],
         env={"PATH": f"{folder}:/usr/bin:/bin", **env},
         capture_output=True,
         text=True,

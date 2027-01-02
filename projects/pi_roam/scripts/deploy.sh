@@ -8,7 +8,6 @@
 set -euo pipefail
 shopt -s extglob
 
-NODE=desktop-worker-01
 NAMESPACE=pi-roam
 ROLLOUT_TIMEOUT=10m
 SANDBOX_TRIES=120 # The same, with 5 seconds between them
@@ -22,22 +21,30 @@ case "$*" in
 esac
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source ../raspberry_kube/scripts/target.sh
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 secrets=$staging/secrets
 
-ui_host=$(sed -n 's/^    - host: //p' infra/app/ingress.yaml)
+ui_host=roam.$DOMAIN
 
 if ! "$keeps_secrets"; then
-  PYTHONPATH=../openhands/src uv run --frozen python -m harness.settings . "$secrets" \
+  PYTHONPATH=../openhands/src uv run --frozen python -m harness.settings "$ROAM_SETTINGS" "$secrets" \
     --env-file .env.roam --service roam
   if ! grep -qxF "UI_HOST=$ui_host" "$secrets/edge.env"; then
-    echo "UI_HOST in .env.roam doesn't match infra/app/ingress.yaml." >&2
+    echo "UI_HOST in .env.roam must be $ui_host, as target.env says." >&2
+    exit 1
+  fi
+  # Tasks go to the first, and the sandboxes can only publish to the target's
+  repositories=$(sed -n 's/^GITHUB_REPOSITORIES=//p' "$secrets/github.env")
+  if [[ "${repositories%%,*}" != "${REPOSITORY#*/}" ]]; then
+    echo "GITHUB_REPOSITORIES in .env.roam must start with ${REPOSITORY#*/}, as target.env says." >&2
     exit 1
   fi
 fi
-if ! kubectl get node "$NODE" > /dev/null; then
-  echo "kubectl isn't connected to the cluster that has $NODE." >&2
+if ! kubectl get node "$AGENT_NODE" > /dev/null; then
+  echo "kubectl isn't connected to the cluster that has $AGENT_NODE." >&2
   exit 1
 fi
 
@@ -81,6 +88,7 @@ read -r sandboxes memory cpus <<< "$settings"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
+blocked=$(./scripts/blocked-addresses.sh)
 ./scripts/check-sandboxes.sh "$staging/app.yaml" "$sandboxes"
 
 save_secret() { # name, source...
@@ -171,7 +179,7 @@ wait_for_sandboxes() {
 pod_id() { kubectl get pod roam-0 -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.uid}'; }
 
 kubectl apply -f infra/app/namespace.yaml
-../openhands/scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml"
+../openhands/scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml" "$AGENT_NODE"
 if "$only_downloads"; then exit 0; fi
 old_pod=$(pod_id)
 if ! "$keeps_secrets"; then save_secrets; fi
@@ -180,8 +188,19 @@ prepare_sandboxes
 # Before the rest, because a pod that starts needs them
 ./scripts/update-code.sh send "$staging"
 SECONDS=0
+# One line for each address, or none
+print_manifests() {
+  awk -v addresses="$blocked" -v api="$kubernetes_api" '
+    BEGIN { count = split(addresses, each, " ") }
+    /- BLOCKED_ADDRESSES$/ {
+      for (i = 1; i <= count; i++) { line = $0; sub(/BLOCKED_ADDRESSES/, each[i] "/32", line); print line }
+      next
+    }
+    { sub(/KUBERNETES_API/, api); print }
+  ' "$staging/app.yaml"
+}
 start_roam() {
-  sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f - || return 1
+  print_manifests | kubectl apply -f - || return 1
   kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
 }
 # First of all, or the new code would stay without a check if something else fails

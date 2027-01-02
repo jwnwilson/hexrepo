@@ -98,6 +98,26 @@ check "loads the Automations plugin" \
   "pi-roam plugin list | grep -E 'superdao.automations +required'"
 check "loads the Usage plugin" \
   "pi-roam plugin list | grep -E 'rcarmo.usage +required'"
+check "loads the Goals plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.goals +required'"
+check "loads the Images plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.images +required'"
+check "loads the Plan plugin" \
+  "pi-roam plugin list | grep -E 'rcarmo.plan +required'"
+# Every plugin in the image, but not Pi Roam's own
+check "explains every plugin in its guide" \
+  "names=\$(find /opt/pi-plugins -name plugin.json -not -path '*/node_modules/*' -exec jq -r .name {} +) &&
+    test -n \"\$names\" && for name in \$names; do
+      grep -qF \"name: \\\"\$name\\\"\" /opt/pi-plugins/agent-tasks/guide-plugins.tsx || exit 1
+    done"
+# As the plugin runs it, so with its packages, and as locked down as here
+check "changes an image" "node --input-type=module -e '
+  import { codecRunner } from \"/opt/pi-plugins/rcarmo/plugins/images/run-codec.ts\";
+  const svg = Buffer.from(\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" width=\\\"4\\\" height=\\\"2\\\"/>\");
+  const job = { action: \"process\", input: \"svg\", format: \"png\", operation: { action: \"svg_render\", width: 8 } };
+  const { width } = await codecRunner(\"/opt/pi-plugins/rcarmo/plugins/images\")(job, svg);
+  if (width !== 8) process.exit(1);
+'"
 check "loads the Whiteboard plugin" \
   "pi-roam plugin list | grep -E 'yassimba.whiteboard +required'"
 # Its script is a file that the plugin brings, named after its contents
@@ -215,7 +235,7 @@ locked_down() { # name, user, folders to write in, more arguments
 docker run --rm --platform linux/amd64 --user 0 -v "$NAME-ssh:/ssh" \
   -v "$NAME-socket:/socket" "$IMAGE" chown 10001:10001 /ssh /socket
 locked_down "$SANDBOX" 10001 /run/sshd-config --restart always \
-  --hostname sandbox-0 -p 127.0.0.1::2222 \
+  --hostname sandbox-0 -p 127.0.0.1::2222 -e PREVIEW_DOMAIN=example.com \
   -v "$NAME-home:/home/pi" -v "$NAME-ssh:/var/lib/sandbox-ssh" \
   -v "$NAME-socket:/run/docker-agent" \
   -v "$made_up/public:/run/ssh-keys:ro" "$IMAGE" /opt/sandbox/bin/start
@@ -249,6 +269,10 @@ report "has them in a login shell too" over_ssh right "bash -lc '$tools'"
 # shellcheck disable=SC2016 # The same
 report "gives a sandbox no Claude key" over_ssh right \
   'test -z "${ANTHROPIC_API_KEY+set}" && test ! -e /etc/roam-key'
+
+# shellcheck disable=SC2016 # The same
+report "can show a preview at its own address" over_ssh right \
+  'test "$SANDBOX_URLS" = https://sandbox-pi-1.example.com && node /opt/sandbox/sandbox.mjs list'
 
 # The server trusts what a command here answers, and the agent owns the home folder
 real_command() { # the agent's ~/.bashrc
