@@ -29,6 +29,7 @@ On the cluster, all in the `openhands` namespace:
 ```
 Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0 (OpenHands) -> Claude Code
                                                                       -> board (/board-api/) -> Notion
+                                         harness-helper -> Notion, GitHub and canvas-0
                                                     Pi Roam's board, and that board -> approver -> GitHub
 ```
 
@@ -39,7 +40,10 @@ Browser -> tunnel -> ingress-nginx -> login (oauth2-proxy and Auth0) -> canvas-0
 | `canvas` | OpenHands, the agent itself, and the sandboxes it starts on ports 8101 to 8103 |
 | `docker` | Rootless Docker for the agent's builds and tests |
 | `github-token` | Holds the GitHub App's key, and gives the agent a token that lasts an hour |
-| `harness-helper` | Does [each job](#add-logic-to-the-harness-helper) every 30 seconds. Holds the Notion token and the key that records approvals |
+
+The pod `harness-helper` does [each job](#add-logic-to-the-harness-helper) every 30 seconds. It holds the Notion token and the key that records approvals, and has a `github-token` of its own. There must never be two: see `scripts/k3s-deploy.sh` before you change how it starts.
+
+**Most changes don't restart OpenHands.** Only a change to the pod in `canvas.yaml`, to a config map it mounts (`src/harness` included) or to a secret does. Don't mount the pages or the helper's code there again: the deploy sends the pages into the running pod.
 
 The **Approve** button of both boards asks the container `approver`, beside the board, which approves on GitHub at once with a second GitHub App (`domain/approval_desk.py`). The harness helper does the same for an "approve" comment on tasks In Review, for Pi Roam's too. The agents never get that comment. Any other comment goes to the agent. It keeps its records in folders called `notion-station`, its old name. Don't rename them: they hold the on switch.
 
@@ -50,11 +54,11 @@ The agent runs code it wrote itself, so these limit what a mistake or a maliciou
 - `hostUsers: false` stays on the `canvas` pod. The `docker` container is privileged, which is only safe with it.
 - No container in that pod runs as root. Only `canvas` gets a Kubernetes login, as the service account `agent`.
 - That account only reads, and never secrets or `pi-roam`, except in `agent-work`, where it may run things within limits. The deploy stops if it finds that the agent could take over the cluster. What it may do is in `projects/raspberry_kube/infra/agent-access`, and `tests/test_agent_access.py` checks it.
-- The GitHub App's key, the Notion settings and the login secrets are never mounted in `canvas` or `docker`.
+- The GitHub App's key and the login secrets are never mounted in `canvas` or `docker`. The Notion settings and the key that approves aren't in that pod at all.
 - The network policies block the home network and other pods. The one exception is the Kubernetes API's own port.
 - The sandboxes' login (`sandbox.yaml`) reaches only ports 8101 to 8103, never OpenHands, and has its own cookie secret.
 - `OH_SESSION_API_KEYS_0` stays set. Without it, OpenHands' API answers without a key.
-- OpenHands' page holds that key, so only the login may load it. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
+- OpenHands' page holds that key, so only the login may load it, and the harness helper, which has the key anyway. No agent may run in the helper's pod. `infra/k3s/app/dockerd.sh` blocks the agent's containers from it before Docker starts.
 - Images are pinned by version and digest.
 - The agent has no rights on GitHub to approve or merge its own pull requests. The harness helper merges one only after an approval of that exact commit, on GitHub, on a task board or by commenting "approve" on the task in Notion.
 - Only the containers `harness-helper` and `approver` get the key that approves on GitHub (`approver-key`). The first trusts comments from the owner's Notion user, and those that a task board signed with the owner's name. The second trusts the two boards, so only they can reach it: OpenHands' agents can't, but Pi Roam's share a pod with its board and can. So an agent can fake an approval. The owner accepted that on 2026-12-31, so don't loosen it further, and never write such a comment or ask `approver` yourself. Both run plain code: never let an agent or a model decide an approval.
@@ -112,7 +116,7 @@ Start with `make k3s-status` and `make k3s-logs`, or `make status` and `make log
 | The agent stops answering | The Claude login expired, or the plan's limit is used up. Run `make k3s-claude-status` or `make claude-status` |
 | **Branch from here** says that forking is off | OpenHands was upgraded. See "Fork a conversation" in the README |
 | The **Approve** button is missing | The board says why. `kubectl logs -n openhands deploy/board -c approver` has the rest |
-| "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands canvas-0 -c harness-helper`. It must be the last comment, only that word, on a task In Review |
+| "approve" in Notion does nothing | Read the answer below the comment, then `kubectl logs -n openhands deploy/harness-helper -c harness-helper`. It must be the last comment, only that word, on a task In Review |
 | The agent can't push | Look for `Kept the previous token` in the logs |
 | Conversations are missing | The browser may be on OpenHands Cloud. Remove it in **Manage Backends** |
 | A Notion task stays at To Do | Run `make k3s-notion-check`, or `make notion-check` for Hetzner. Tasks may be paused, or the daily limit reached |

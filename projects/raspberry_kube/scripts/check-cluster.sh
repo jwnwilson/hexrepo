@@ -25,6 +25,7 @@ APPS="
   openhands/login
   openhands/sandbox-login
   openhands/board
+  openhands/harness-helper
   pi-roam/roam
   pi-roam/login
 "

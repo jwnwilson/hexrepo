@@ -135,7 +135,7 @@ destroy:
 # --- The same thing on the home K3s cluster. See README.md. ---
 
 IN_CANVAS = exec -n openhands canvas-0 -c canvas
-IN_HELPER = exec -n openhands canvas-0 -c harness-helper
+IN_HELPER = exec -n openhands deployment/harness-helper -c harness-helper
 # The copy of Claude Code that comes with OpenHands' image
 K3S_CLAUDE = /acp-node/lib/node_modules/@agentclientprotocol/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
 # The DNS record follows the cluster's tunnel, so its address is never typed
@@ -168,6 +168,7 @@ k3s-status:
 
 k3s-logs:
 	@kubectl logs -n openhands canvas-0 --all-containers --prefix --tail=100
+	@kubectl logs -n openhands deployment/harness-helper --all-containers --prefix --tail=100
 	@kubectl logs -n openhands deployment/login --prefix --tail=50
 
 k3s-shell:
