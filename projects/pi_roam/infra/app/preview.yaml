@@ -113,7 +113,7 @@ metadata:
   name: preview-NUMBER
   labels: {pi-roam/preview: "NUMBER"}
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt
+    cert-manager.io/cluster-issuer: CERTIFICATE_ISSUER
     # A live page holds a WebSocket that can sit quiet for a long time
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"

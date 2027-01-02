@@ -50,14 +50,18 @@ trap 'rm -rf "$values"' EXIT
 allowed=${ADMIN_ADDRESSES// /,}
 [[ $ENTRY == direct ]] || allowed=""
 for file in rancher monitoring; do
-  sed "s/TARGET_DOMAIN/$DOMAIN/; s|ADMIN_ADDRESSES|\"$allowed\"|" "infra/platform/$file.yaml" > "$values/$file.yaml"
+  sed "s/TARGET_DOMAIN/$DOMAIN/; s|ADMIN_ADDRESSES|\"$allowed\"|; s/CERTIFICATE_ISSUER/$CERTIFICATE_ISSUER/" "infra/platform/$file.yaml" > "$values/$file.yaml"
 done
 [[ -n $allowed ]] || sed -i.bak '/whitelist-source-range/d' "$values/rancher.yaml"
+
+# One server is the control plane too, so nothing could run elsewhere
+[[ $ENTRY == tunnel ]] ||
+  sed -i.bak '/control-plane, operator: DoesNotExist/d' "$values/monitoring.yaml"
 
 ./scripts/deploy-traefik.sh
 install cert-manager cert-manager https://charts.jetstack.io "$CERT_MANAGER" \
   --values infra/platform/cert-manager.yaml
-sed "s|ACME_SERVER|$acme_server|; s|ACME_EMAIL|$ACME_EMAIL|" infra/platform/issuer.yaml |
+sed "s|ACME_SERVER|$acme_server|; s|ACME_EMAIL|$ACME_EMAIL|; s/CERTIFICATE_ISSUER/$CERTIFICATE_ISSUER/" infra/platform/issuer.yaml |
   kubectl apply -f -
 install rancher cattle-system https://releases.rancher.com/server-charts/stable "$RANCHER" \
   --values "$values/rancher.yaml"
@@ -68,7 +72,7 @@ for _ in {1..30}; do webhook_starts 2> /dev/null && break; sleep 5; done
 webhook_starts
 if [[ $MONITORING == true ]]; then
   monitoring() { # release
-    install "$1" cattle-monitoring-system https://charts.rancher.io "$MONITORING" \
+    install "$1" cattle-monitoring-system https://charts.rancher.io "$MONITORING_CHART" \
       --values "$values/monitoring.yaml"
   }
   monitoring rancher-monitoring-crd
@@ -87,8 +91,8 @@ if [[ $MONITORING == true ]]; then
   fi
   monitoring rancher-monitoring
 fi
-if ! kubectl wait clusterissuer/letsencrypt --for=condition=Ready --timeout=2m; then
-  echo "Let's Encrypt didn't accept the account. See kubectl describe clusterissuer letsencrypt" >&2
+if ! kubectl wait "clusterissuer/$CERTIFICATE_ISSUER" --for=condition=Ready --timeout=2m; then
+  echo "Let's Encrypt didn't accept the account. See kubectl describe clusterissuer $CERTIFICATE_ISSUER" >&2
   exit 1
 fi
 echo "Ready."

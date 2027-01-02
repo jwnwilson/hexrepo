@@ -174,6 +174,52 @@ def test_refuses_a_setting_that_is_wrong_or_opens_everything(
     assert setting in output
 
 
+@pytest.mark.parametrize("command", ["temporal-down", "agent-access-off", "dns-apply"])
+def test_commands_for_home_refuse_another_target(
+    tmp_path: Path, target: Path, command: str
+) -> None:
+    """They use the usual login, so they would change home instead."""
+    code, output, calls = run(tmp_path, "make", command, f"TARGET={target}")
+
+    assert code != 0
+    assert "Only for home" in output
+    assert calls == ""
+
+
+def test_the_versions_never_replace_a_targets_settings() -> None:
+    names = r"(?m)^([A-Z_]+)="
+    versions = (KUBE / "infra/platform/versions.env").read_text()
+    settings = (EXAMPLE / "target.env").read_text()
+
+    assert not set(re.findall(names, versions)) & set(re.findall(names, settings))
+
+
+@pytest.mark.parametrize(
+    ("certificates", "issuer"), [("test", "letsencrypt-test"), ("real", "letsencrypt")]
+)
+def test_real_certificates_replace_test_ones(
+    target: Path, certificates: str, issuer: str
+) -> None:
+    """Only a new name makes cert-manager ask for each of them again."""
+    settings = target / "target.env"
+    text = re.sub(
+        "CERTIFICATES=.*", f"CERTIFICATES={certificates}", settings.read_text()
+    )
+    settings.write_text(text)
+
+    done = subprocess.run(
+        [PROJECTS / "pi_roam/scripts/render.sh"],
+        env={**os.environ, "TARGET": str(target)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    found = re.findall(r"cluster-issuer: (.*)", done.stdout)
+    assert len(found) == 6
+    assert set(found) == {issuer}
+
+
 def test_shared_files_name_no_cluster_or_provider() -> None:
     """Or the next cluster needs a copy of them."""
     names = re.compile(
