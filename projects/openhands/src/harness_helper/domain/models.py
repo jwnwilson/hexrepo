@@ -159,15 +159,26 @@ class PullRequest:
     is_open: bool
     is_for_main: bool
     branch: str
+    title: str = ""
 
 
 @dataclass(frozen=True)
 class Offer:
-    """Whether a task's pull request can be approved, and which commit."""
+    """Whether a pull request can be approved, and which commit."""
 
     is_open: bool
     hint: str = ""
     commit: str | None = None
+
+
+@dataclass(frozen=True)
+class PullOffer:
+    """The same, for one that was asked for by its number."""
+
+    number: int
+    title: str
+    url: str
+    offer: Offer
 
 
 class Checks(Enum):

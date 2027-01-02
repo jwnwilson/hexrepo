@@ -31,6 +31,8 @@ from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.domain.approval_desk import ApprovalDesk, NotApproved
 from harness_helper.domain.approvals import NAME
 from harness_helper.domain.errors import ServiceError
+from harness_helper.domain.models import PullOffer
+from harness_helper.domain.pull_desk import PullDesk
 from harness_helper.interactor.board_server import (
     SETTINGS_FOLDER,
     Settings,
@@ -52,9 +54,21 @@ class Task(BaseModel):
     id: UUID
 
 
-class Approval(Task):
+class Consent(BaseModel):
     commit: Annotated[str, Field(min_length=1, max_length=64)]
     email: Annotated[str, Field(max_length=320)] | None
+
+
+class Approval(Task, Consent):
+    pass
+
+
+class Pull(BaseModel):
+    number: Annotated[int, Field(ge=1, lt=1_000_000_000)]
+
+
+class PullApproval(Pull, Consent):
+    pass
 
 
 def create_app(desk: Callable[[], ApprovalDesk]) -> FastAPI:
@@ -74,24 +88,49 @@ def create_app(desk: Callable[[], ApprovalDesk]) -> FastAPI:
         end = monotonic() + GIVE_UP_SECONDS
 
         def act() -> dict[str, object]:
-            try:
-                desk().approve(
-                    str(asked.id), asked.commit, asked.email, lambda: monotonic() >= end
-                )
-            except NotApproved as error:
-                return {"refused": str(error)}
+            desk().approve(
+                str(asked.id), asked.commit, asked.email, lambda: monotonic() >= end
+            )
             return {}
 
         # One at a time, so that a second click sees what the first one did
         with approving:
             return _answer(act)
 
+    @app.post("/approvals/pulls")
+    def pulls() -> dict[str, object]:
+        return _answer(lambda: _shown(*PullDesk(desk()).pulls()))
+
+    @app.post("/approvals/pulls/look")
+    def look_at(pull: Pull) -> dict[str, object]:
+        return _answer(lambda: _shown(PullDesk(desk()).look_at(pull.number)))
+
+    @app.post("/approvals/pulls/approve")
+    def approve_pull(asked: PullApproval) -> dict[str, object]:
+        end = monotonic() + GIVE_UP_SECONDS
+
+        def act() -> dict[str, object]:
+            return _shown(
+                PullDesk(desk()).approve(
+                    asked.number, asked.commit, asked.email, lambda: monotonic() >= end
+                )
+            )
+
+        with approving:
+            return _answer(act)
+
     return app
+
+
+def _shown(*pulls: PullOffer) -> dict[str, object]:
+    return {"pulls": [asdict(pull) for pull in pulls]}
 
 
 def _answer(act: Callable[[], dict[str, object]]) -> dict[str, object]:
     try:
         return act()
+    except NotApproved as error:
+        return {"refused": str(error)}
     except ServiceError as error:
         logger.warning("An approval request failed. %s", error)
     except (KeyError, IndexError, TypeError, ValueError, StopIteration) as error:

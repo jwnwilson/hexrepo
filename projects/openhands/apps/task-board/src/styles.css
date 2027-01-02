@@ -199,10 +199,10 @@
 @container (width < 40rem) {
   .task-board .jump { display: none; }
   .task-board .top { gap: 0 0.75rem; margin-bottom: 0.5rem; }
-  .task-board .tools { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .tools { flex: 1 0 100%; gap: 0; min-width: 0; }
   .task-board :is(.tools, .projects) button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
   .task-board .tools > button { margin-right: -0.625rem; }
-  .task-board .source { flex: 1; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .source { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
   .task-board .source :is(a, .quiet) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .task-board .tabs { position: sticky; z-index: 1; top: 0; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0.25rem; margin-bottom: 0.25rem; padding-block: 0.5rem; background: var(--ground); }
   .task-board .tabs button { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 0.125rem; min-height: 3.25rem; padding: 0.4375rem 0; border-color: transparent; color: var(--muted); font-size: 0.6875rem; line-height: 1.2; white-space: normal; }

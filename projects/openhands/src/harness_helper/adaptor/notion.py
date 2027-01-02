@@ -223,7 +223,11 @@ class NotionBoard:
                 return
             cursor = {"start_cursor": found["next_cursor"]}
 
-    def _open_pages(self) -> Iterator[Any]:
+    def active(self) -> tuple[Page, ...]:
+        """In any view: what an agent works on or will, or what waits for the owner."""
+        return tuple(map(_page, self._open_pages(*_asked(self._columns()))))
+
+    def _open_pages(self, *more: str) -> Iterator[Any]:
         columns = self._columns()
         rules = [
             _status_rule("does_not_equal", status)
@@ -237,7 +241,7 @@ class NotionBoard:
             *sandbox_columns(columns),
             *owner_columns(columns),
         )
-        asked = (STATUS, PULL_REQUEST, CONVERSATION, *optional)
+        asked = (STATUS, PULL_REQUEST, CONVERSATION, *optional, *more)
         return self._query({"and": rules}, "created_time", *asked)
 
     def tasks(self) -> tuple[Task, ...]:

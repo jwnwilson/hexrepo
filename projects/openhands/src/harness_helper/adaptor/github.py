@@ -5,7 +5,7 @@ Asks GitHub, instead of trusting what the agent says.
 
 from collections.abc import Callable, Iterator
 from functools import cached_property
-from itertools import count
+from itertools import count, takewhile
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,7 @@ def _pull_request(pull: Any) -> PullRequest:
         is_open=pull["state"] == "open",
         is_for_main=base["ref"] == base["repo"]["default_branch"],
         branch=pull["head"]["ref"],
+        title=pull["title"],
     )
 
 
@@ -112,22 +113,36 @@ class GitHubPullRequests:
             pull = self._call("GET", f"{self._path}/pulls/{number}")
         except NotFound:
             return None
+        return _pull_request(pull) if self._is_ours(pull) else None
+
+    def open(self) -> tuple[PullRequest, ...]:
+        """All that are open, unless they come from a fork."""
+        found = self._all(f"{self._path}/pulls")  # Without a state, only those
+        return tuple(_pull_request(pull) for pull in found if self._is_ours(pull))
+
+    def _is_ours(self, pull: Any) -> bool:
         home = pull["head"]["repo"] or {}  # None once a fork is deleted
-        is_ours = home.get("full_name") == self._full_name
-        return _pull_request(pull) if is_ours else None
+        return bool(home.get("full_name") == self._full_name)
 
     def is_approved(self, pull: PullRequest) -> bool:
         """Whether the owner's last word was to approve exactly this commit."""
+        return bool(self.approvals(pull))
+
+    def approvals(self, pull: PullRequest) -> tuple[str, ...]:
+        """What each approval of this commit says that nothing took back since."""
         verdicts = [
             review
             for review in self._all(f"{self._path}/pulls/{pull.number}/reviews")
             if review["state"] != "COMMENTED"
             and (review["author_association"] == "OWNER" or _is_by_approver(review))
         ]
-        if not verdicts:
-            return False
-        last = verdicts[-1]
-        return bool(last["state"] == "APPROVED" and last["commit_id"] == pull.head)
+        latest = takewhile(
+            lambda review: (
+                review["state"] == "APPROVED" and review["commit_id"] == pull.head
+            ),
+            reversed(verdicts),
+        )
+        return tuple(review["body"] or "" for review in latest)
 
     def checks(self, pull: PullRequest) -> Checks:
         """GitHub's own rules don't ask for these to pass."""

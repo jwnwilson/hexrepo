@@ -32,6 +32,12 @@ class FakeGitHub:
     def repository(self) -> str:
         return "me/hexrepo"
 
+    def open(self) -> tuple[PullRequest, ...]:
+        raise AssertionError("Only the job for those without a task lists them")
+
+    def approvals(self, pull: PullRequest) -> tuple[str, ...]:
+        raise AssertionError("Only the job for those without a task reads it")
+
     def checks(self, pull: PullRequest) -> Checks:
         raise AssertionError("Only the tasks' job looks at the checks")
 

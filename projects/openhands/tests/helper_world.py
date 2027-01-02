@@ -66,6 +66,7 @@ class World:
     pull: PullRequest | None = None  # On the task's own branch
     other: PullRequest | None = None
     approved: bool = False
+    reviews: dict[str, list[str]] = field(default_factory=dict)  # By commit
     check_result: Checks = Checks.PASSED
     merged: list[str] = field(default_factory=list)
     closed_pulls: list[int] = field(default_factory=list)
@@ -284,6 +285,13 @@ class World:
 
     def is_approved(self, pull: PullRequest) -> bool:
         return self.approved
+
+    def open(self) -> tuple[PullRequest, ...]:
+        self._before("open")
+        return tuple(pull for pull in (self.pull, self.other) if pull and pull.is_open)
+
+    def approvals(self, pull: PullRequest) -> tuple[str, ...]:
+        return tuple(self.reviews.get(pull.head, ()))
 
     def checks(self, pull: PullRequest) -> Checks:
         return self.check_result

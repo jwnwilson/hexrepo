@@ -1,0 +1,8 @@
+#!/bin/bash
+# Approves a pull request, when the owner asks an agent for that in the chat.
+# Usage: approve-pr <number> [<commit>]
+set -euo pipefail
+
+RULES=/opt/harness-helper
+export PYTHONPATH="$RULES/src" PYTHONDONTWRITEBYTECODE=1
+exec "$RULES/.venv/bin/python" -m harness_helper.interactor.pi_roam --approve "$@"

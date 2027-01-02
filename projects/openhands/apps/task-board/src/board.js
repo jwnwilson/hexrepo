@@ -2,6 +2,7 @@ import { drawNotice, openArchive, setArchived } from "./archive.js";
 import { closedSwitch } from "./closed.js";
 import { button, drawGlyph, drawTrouble, drawer, element, newTab, pageLink, quiet, toneOf, troubleNow, unlessSignedOut, drawIcon, iconButton } from "./dom.js";
 import { projectBar } from "./projects.js";
+import { openPulls } from "./pulls.js";
 import { keepFresh, problem } from "./server.js";
 import { columnTabs } from "./tabs.js";
 import { changeView } from "./view.js";
@@ -56,6 +57,7 @@ export function openBoard(root, memory, app) {
   const archived = button("Archived", () =>
     openArchive(root, app, restored),
   );
+  const pulls = button("Pull requests", () => openPulls(root, app));
 
   // It is gone at once, even if the refresh is slow or fails
   const leave = (card) => {
@@ -80,7 +82,7 @@ export function openBoard(root, memory, app) {
     await fresh.refresh();
   };
 
-  const tools = element("div", { className: "tools" }, source, closed.node, archived);
+  const tools = element("div", { className: "tools" }, source, closed.node, archived, pulls);
   const heading = element("h1", { textContent: "Agent tasks" });
   root.append(element("header", { className: "top" }, heading, state, jump, tools), projects.node, trouble);
   const notice = drawNotice(root, memory, undo);

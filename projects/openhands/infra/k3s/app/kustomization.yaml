@@ -47,6 +47,8 @@ configMapGenerator:
       - ../../../src/harness_helper/domain/models.py
       - ../../../src/harness_helper/domain/projects.py
       - ../../../src/harness_helper/domain/prompts.py
+      - ../../../src/harness_helper/domain/pull_desk.py
+      - ../../../src/harness_helper/domain/pull_merging.py
       - ../../../src/harness_helper/domain/pulls.py
       - ../../../src/harness_helper/domain/rules.py
       - ../../../src/harness_helper/domain/state.py
@@ -72,6 +74,7 @@ configMapGenerator:
     files:
       - ../../../src/harness_helper/interactor/__init__.py
       - ../../../src/harness_helper/interactor/approval_server.py
+      - ../../../src/harness_helper/interactor/approve_pr.py
       - ../../../src/harness_helper/interactor/approver_setup.py
       - ../../../src/harness_helper/interactor/board_api.py
       - ../../../src/harness_helper/interactor/board_server.py

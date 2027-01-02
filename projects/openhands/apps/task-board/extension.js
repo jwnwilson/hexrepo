@@ -404,6 +404,46 @@ function projectBar(root, choose, save) {
   };
 }
 
+// src/pulls.js
+var TITLE = "Pull requests";
+var EXPLANATION2 = "These aren't about a task on the board. Look at one on GitHub first, then approve it here to merge it into main.";
+var NONE = "No pull requests are open, apart from those of tasks.";
+async function openPulls(root, { ask: ask2 }) {
+  const leave = () => closeDialog(dialog);
+  const trouble = element("div");
+  const list = element("ul", { className: "archive" }, quiet("Loading pull requests…"));
+  const heading = element("header", {}, element("h2", { textContent: TITLE }), iconButton("Close", "close", leave));
+  const body = element("div", { className: "archive-body" }, element("p", { className: "quiet", textContent: EXPLANATION2 }), trouble, list);
+  const dialog = openDialog(root, TITLE, "small", leave, heading, body);
+  const showTrouble = (now) => trouble.replaceChildren(...drawTrouble(now));
+  const drawRow = ({ number, title, url, approve: offer }) => {
+    const words = element("div", {}, newTab(url, `#${number} ${title}`, drawIcon("outside")), quiet(offer.hint));
+    const row = element("li", {}, words);
+    if (!offer.isOpen) return row;
+    const approve = button("Approve", async () => {
+      approve.disabled = true;
+      const answer = await ask2({ do: "approve-pull", number, commit: offer.commit });
+      if ("ok" in answer) {
+        showTrouble(null);
+        row.replaceWith(drawRow(answer.ok.pull));
+      } else {
+        await load({ ...answer, message: `#${number}: ${answer.message}` });
+      }
+      dialog.focus();
+    });
+    approve.setAttribute("aria-label", `Approve #${number} ${title}`);
+    row.append(approve);
+    return row;
+  };
+  const load = async (refusal = null) => {
+    const answer = await ask2({ do: "pulls" });
+    showTrouble(refusal ?? ("ok" in answer ? null : answer));
+    const pulls = answer.ok?.pulls ?? [];
+    list.replaceChildren(...pulls.length > 0 ? pulls.map(drawRow) : "ok" in answer ? [quiet(NONE)] : []);
+  };
+  await load();
+}
+
 // src/tabs.js
 function firstOf(columns) {
   const withCards = columns.filter(({ cards }) => cards.length > 0);
@@ -504,6 +544,7 @@ function openBoard(root, memory, app) {
     "Archived",
     () => openArchive(root, app, restored)
   );
+  const pulls = button("Pull requests", () => openPulls(root, app));
   const leave = (card) => {
     notice.show(card);
     fresh.update((list) => list && { ...list, columns: without(list.columns, card.id) });
@@ -524,7 +565,7 @@ function openBoard(root, memory, app) {
     refusal = "ok" in answer ? null : answer;
     await fresh.refresh();
   };
-  const tools = element("div", { className: "tools" }, source, closed.node, archived);
+  const tools = element("div", { className: "tools" }, source, closed.node, archived, pulls);
   const heading = element("h1", { textContent: "Agent tasks" });
   root.append(element("header", { className: "top" }, heading, state, jump, tools), projects.node, trouble);
   const notice = drawNotice(root, memory, undo);
@@ -3825,10 +3866,10 @@ var styles_default = `/* OpenHands' own styles reach this page too. Don't use a 
 @container (width < 40rem) {
   .task-board .jump { display: none; }
   .task-board .top { gap: 0 0.75rem; margin-bottom: 0.5rem; }
-  .task-board .tools { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .tools { flex: 1 0 100%; gap: 0; min-width: 0; }
   .task-board :is(.tools, .projects) button { padding-inline: 0.625rem; border-color: transparent; color: var(--muted); }
   .task-board .tools > button { margin-right: -0.625rem; }
-  .task-board .source { flex: 1; flex-wrap: nowrap; gap: 0; min-width: 0; }
+  .task-board .source { flex: 1 0 100%; flex-wrap: nowrap; gap: 0; min-width: 0; }
   .task-board .source :is(a, .quiet) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .task-board .tabs { position: sticky; z-index: 1; top: 0; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0.25rem; margin-bottom: 0.25rem; padding-block: 0.5rem; background: var(--ground); }
   .task-board .tabs button { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 0.125rem; min-height: 3.25rem; padding: 0.4375rem 0; border-color: transparent; color: var(--muted); font-size: 0.6875rem; line-height: 1.2; white-space: normal; }

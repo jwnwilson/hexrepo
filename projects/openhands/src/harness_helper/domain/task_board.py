@@ -31,6 +31,7 @@ from harness_helper.domain.models import (
     Message,
     Offer,
     Page,
+    PullOffer,
     Status,
 )
 from harness_helper.domain.projects import MAX_PROJECT, Projects, tidy
@@ -76,6 +77,13 @@ NO_OFFER = "Can't tell right now what can be approved. You can approve on GitHub
 DESK_DOWN = (
     "GitHub or Notion didn't answer in time. The approval may still have worked, so "
     "look at the task again before you retry."
+)
+NO_PULLS = (
+    "GitHub or Notion didn't answer. Try again, or merge the pull request on GitHub."
+)
+PULL_UNSURE = (
+    "GitHub didn't answer in time. The approval may still have worked, so open this "
+    "list again before you retry."
 )
 RELOAD = "The board has changed. Reload the page, then approve again."
 RESTORE_TO_REPLY = "Restore the task to reply."
@@ -213,6 +221,10 @@ def _answer(
             return _reply(board, request, email)
         case "approve":
             return _approve(board, request, email, desk)
+        case "pulls":
+            return _pulls(desk)
+        case "approve-pull":
+            return _approve_pull(request, email, desk)
         case "archived":
             return {
                 "cards": [_card(page, _note(page, now)) for page in board.archived()]
@@ -560,6 +572,40 @@ def _approve(
     return _show(board, _open(board, page_id))
 
 
+def _pulls(desk: Desk | None) -> Json:
+    if desk is None:
+        raise Invalid(NO_DESK)
+    try:
+        return {"pulls": [_pull(pull) for pull in desk.pulls()]}
+    except NotApproved as error:
+        raise Invalid(str(error)) from None
+    except ServiceError as error:
+        logger.warning("Could not list the pull requests. %s", error)
+        raise Invalid(NO_PULLS) from None
+
+
+def _approve_pull(
+    request: dict[str, Any], email: str | None, desk: Desk | None
+) -> Json:
+    number, commit = request.get("number"), _words(request, "commit", 1, MAX_VERSION)
+    if type(number) is not int or number < 1:
+        raise Invalid("The pull request's number is not valid.")
+    if desk is None:
+        raise Invalid(NO_DESK)
+    try:
+        return {"pull": _pull(desk.approve_pull(number, commit, email))}
+    except NotApproved as error:
+        raise Invalid(str(error)) from None
+    except ServiceError as error:
+        logger.warning("Could not approve. %s", error)
+        raise Invalid(PULL_UNSURE) from None
+
+
+def _pull(pull: PullOffer) -> Json:
+    about: Json = {"number": pull.number, "title": pull.title, "url": pull.url}
+    return {**about, "approve": _offered(pull.offer)}
+
+
 def _with_offer(task: Json, desk: Desk | None) -> Json:
     """Asks each time, so that the button always fits what is on GitHub."""
     if "approve" in task:
@@ -578,8 +624,11 @@ def _with_offer(task: Json, desk: Desk | None) -> Json:
 
 
 def _offering(task: Json, offer: Offer) -> Json:
-    shown = {"isOpen": offer.is_open, "hint": offer.hint, "commit": offer.commit}
-    return {**task, "approve": shown}
+    return {**task, "approve": _offered(offer)}
+
+
+def _offered(offer: Offer) -> Json:
+    return {"isOpen": offer.is_open, "hint": offer.hint, "commit": offer.commit}
 
 
 def _author(board: Pages, email: str | None) -> str:

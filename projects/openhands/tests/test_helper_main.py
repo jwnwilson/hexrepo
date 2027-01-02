@@ -239,7 +239,10 @@ def test_only_the_server_told_to_answers_approvals(
     page = notion.add(1, "In Review")
     notion.say(page, "approve", by="ana")
 
+    asked: list[str] = []
+
     def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
         if request.url.path == "/installation/repositories":
             found = {"repositories": [{"full_name": "me/hexrepo"}]}
             return httpx.Response(200, json=found)
@@ -248,7 +251,7 @@ def test_only_the_server_told_to_answers_approvals(
     github = httpx.Client(
         transport=httpx.MockTransport(answer), base_url="https://api.github.com"
     )
-    approvals, tasks = openhands.jobs(services_for(notion, github, tmp_path))
+    approvals, tasks, merges = openhands.jobs(services_for(notion, github, tmp_path))
     approvals()
     with pytest.raises(StateError):
         tasks()
@@ -256,3 +259,6 @@ def test_only_the_server_told_to_answers_approvals(
     answers = notion.comments[page][1:]
     assert len(answers) == (1 if folder else 0)
     assert (tmp_path / "approvals.json").exists() == bool(folder)
+    asked.clear()
+    merges()
+    assert asked == []  # It has no approver, so it approved nothing to merge
