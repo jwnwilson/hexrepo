@@ -223,6 +223,19 @@ def test_openhands_only_waits_for_agents_that_it_would_restart(
     assert (repo / "waited").exists() is waits
 
 
+@pytest.mark.parametrize("job", ["test", "publish"])
+def test_the_image_check_has_the_python_tools_it_needs(job: str) -> None:
+    """A pull request doesn't publish, so only main would show that they are missing."""
+    steps = load("pi_roam")["jobs"][job]["steps"]
+    check = next(
+        number
+        for number, step in enumerate(steps)
+        if "make check-image" in step.get("run", "")
+    )
+
+    assert "./.github/actions/be_venv" in [step.get("uses") for step in steps[:check]]
+
+
 def test_a_failed_image_stops_the_deploy_but_a_missing_one_does_not() -> None:
     # `cancelled()` switches off GitHub's own check that the jobs before it passed
     condition = load("pi_roam")["jobs"]["deploy"]["if"]
