@@ -23,6 +23,7 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { type MachineHost, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	type Claimed,
+	type FreeSandboxes,
 	type Managed,
 	Pool,
 	type PoolSettings,
@@ -246,8 +247,13 @@ export class SandboxKeeper {
 	async free(context: Context): Promise<{ readonly place: WorkspaceId; readonly machine: MachineId } | undefined> {
 		// First, because a session that came since the last look has it now
 		const sight = await this.#see(this.#within(READ_LIMIT_MS));
-		const [one] = await this.#host.root((ctx) => this.#free(ctx), context);
+		const [one] = await this.listFree(context);
 		return sight === undefined || one === undefined ? undefined : { place: sight.place, machine: one.machine };
+	}
+
+	/** Those that nobody uses, as far as is known. */
+	listFree(context: Context): Promise<FreeSandboxes> {
+		return this.#host.root((ctx) => this.#free(ctx), context);
 	}
 
 	/** Answers with the machine's home folder. */

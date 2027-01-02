@@ -24,7 +24,7 @@ import { AUTOMATION_GATE } from "./automation-gate.ts";
 import { SandboxesKind, SessionHistory } from "./contract.ts";
 import { findAnswer, readPage, writeNote, writePage } from "./history.ts";
 import { tasksPlugin } from "./plugin.ts";
-import { NOT_KNOWN, refusal, usesMachine } from "./sandbox-gate.ts";
+import { lacksMachine, NOT_KNOWN, noMachine, refusal, usesMachine } from "./sandbox-gate.ts";
 
 export default defineFacet((host) => {
 	contribute(host, tasksPlugin.id("automation-gate"), (self) => {
@@ -54,7 +54,21 @@ export default defineFacet((host) => {
 					}
 				},
 			});
-			return { hooks: [beforeTool] };
+			// Afterwards, because some tools also work without a machine
+			const afterTool = hook(ToolTask, {
+				afterTool: async (_call, result, _api, context) => {
+					if (!lacksMachine(result)) return undefined;
+					try {
+						const free = await chord((ctx) => item.listFree({}, ctx), context);
+						return { isError: true, output: [{ type: "text", text: noMachine(free) }] };
+					} catch (error) {
+						context.abortSignal?.throwIfAborted();
+						reportError("Agent tasks: could not ask for the free sandboxes", error, context);
+						return undefined;
+					}
+				},
+			});
+			return { hooks: [beforeTool, afterTool] };
 		});
 		return {};
 	});

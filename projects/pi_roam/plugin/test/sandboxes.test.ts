@@ -1019,6 +1019,20 @@ it("keeps the friends in a project, and its tasks, off the server", async () => 
 	assert.equal(await sessionOfTask("c1"), undefined);
 });
 
+it("tells an agent without a machine which sandbox is free", async () => {
+	const on = await machine("sandbox-0.sandbox");
+	const provider = await chooseModel(world, [callAnswer("bash", { command: "true" }), "Done."]);
+	// Its default folder is on This device, as in every project before it is shared
+	await setDevice(boss, false);
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	const lost = await session(undefined, "Lost", shared, model);
+	await look(0);
+
+	const [answer] = await toolResults(lost);
+
+	assert.match(answer!, new RegExp(`no machine.*sandbox-0 is free.*"machine":"${on}"`));
+});
+
 it("keeps no sandbox for a task that couldn't start", async () => {
 	const on = await machine("sandbox-0.sandbox");
 	await look(0);

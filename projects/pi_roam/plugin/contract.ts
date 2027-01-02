@@ -159,7 +159,10 @@ const SandboxesKindV1 = tasksPlugin.thing("sandboxes", {
 
 const Granted = obj({ granted: lit(true) });
 const REFUSED = { granted: lit(false), sandbox: str() };
-const FREE = { free: arr(obj({ name: str(), machine: MachineId })) };
+/** Sandboxes that a session could use. */
+export const FreeSandboxes = arr(obj({ name: str(), machine: MachineId }));
+export type FreeSandboxes = Static<typeof FreeSandboxes>;
+const FREE = { free: FreeSandboxes };
 // Exactly as it was, or a page from before can't read it
 const ClaimedV2 = union([Granted, obj({ ...REFUSED, reason: oneOf("in_use", "cleaning"), ...FREE })]);
 
@@ -237,10 +240,15 @@ const SandboxesKindV4 = SandboxesKindV3.evolve((edit) =>
 );
 
 /** Tells a restart from a clean-up, which are both `cleaning` in `sandboxes`. */
-export const SandboxesKind = SandboxesKindV4.evolve((edit) =>
+const SandboxesKindV5 = SandboxesKindV4.evolve((edit) =>
 	edit
 		/** The names of those that restart now. */
 		.addState("restarting", arr(str()))
 		.changeTick("read", { gives: ["sandboxes", "waiting", "pool", "restarting"] }),
+);
+
+/** Tells an agent without a machine where it could work. */
+export const SandboxesKind = SandboxesKindV5.evolve((edit) =>
+	edit.addMethod("listFree", obj({}), FreeSandboxes).changeTick("work", { gives: ["claim", "listFree"] }),
 );
 export const SandboxesView = tasksPlugin.view("sandboxes");
