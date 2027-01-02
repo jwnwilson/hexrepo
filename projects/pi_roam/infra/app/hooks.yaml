@@ -31,6 +31,8 @@ spec:
           livenessProbe:
             tcpSocket: {port: http}
             periodSeconds: 30
+          # As in login.yaml
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
           securityContext:
             runAsUser: 65532
             runAsGroup: 65532

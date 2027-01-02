@@ -72,6 +72,8 @@ spec:
           livenessProbe:
             httpGet: {path: /ping, port: sandbox-1}
             periodSeconds: 30
+          # As in login.yaml
+          lifecycle: &finish {preStop: {sleep: {seconds: 5}}}
           securityContext: &locked
             runAsUser: 65532
             runAsGroup: 65532
@@ -112,6 +114,7 @@ spec:
           livenessProbe:
             httpGet: {path: /ping, port: sandbox-2}
             periodSeconds: 30
+          lifecycle: *finish
           securityContext: *locked
           resources: *small
           volumeMounts: *allowed
@@ -143,6 +146,7 @@ spec:
           livenessProbe:
             httpGet: {path: /ping, port: sandbox-3}
             periodSeconds: 30
+          lifecycle: *finish
           securityContext: *locked
           resources: *small
           volumeMounts: *allowed
