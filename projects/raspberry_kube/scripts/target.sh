@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Reads the settings of the cluster that TARGET names, for other scripts to source:
-# "home" if it is empty, or the full path of a folder outside this public repo.
+# "home" if it isn't set, or the full path of a folder outside this public repo.
 # Exports each setting, and where that cluster's private files are.
 
 target_settings="DOMAIN AGENT_NODE AGENT_NODE_MEMORY_GB REPOSITORY PI_ROAM_IMAGE APPS"
@@ -45,7 +45,8 @@ read_target() {
   local kube repo folder name
   kube=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
   repo=$(cd "$kube/../.." && pwd -P)
-  TARGET=${TARGET:-home}
+  # Not if it is empty: that is a mistake, such as a variable with a typing error
+  TARGET=${TARGET-home}
   # zsh and make leave the ~ of TARGET=~/folder as it is
   # shellcheck disable=SC2088
   [[ "$TARGET" != "~/"* ]] || TARGET=$HOME/${TARGET#*/}
@@ -55,6 +56,10 @@ read_target() {
       folder=$(cd "$TARGET" 2> /dev/null && pwd -P) ||
         { target_fail "There is no folder $TARGET"; return 1; }
       [[ "$folder/" != "$repo/"* ]] ||
+        { target_fail "Keep $TARGET outside this repo, which is public"; return 1; }
+      # Another checkout of it, such as the one that this worktree belongs to
+      name=$(git -C "$folder" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || name=""
+      [[ -z "$name" || "$name" != "$(git -C "$kube" rev-parse --path-format=absolute --git-common-dir 2> /dev/null)" ]] ||
         { target_fail "Keep $TARGET outside this repo, which is public"; return 1; }
       TARGET=$folder ;;
     *) target_fail "TARGET must be home, or a folder's full path"; return 1 ;;
@@ -73,6 +78,11 @@ read_target() {
   if [[ "$TARGET" == home ]]; then
     # Where they were before there were targets
     ROAM_SETTINGS=$(dirname "$kube")/pi_roam
+  elif [[ "$TARGET" == example ]]; then
+    # It is only for looking at its manifests, because this repo is public. Nothing can be
+    # written or read below a file
+    ROAM_SETTINGS=/dev/null/example
+    export KUBECONFIG=/dev/null/example
   else
     ROAM_SETTINGS=$folder
     # Never the usual login, which belongs to home. Without this file, kubectl fails

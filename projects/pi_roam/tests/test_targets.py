@@ -1,6 +1,7 @@
 """The same manifests and scripts serve every cluster, and only its own settings
 decide which one. A mistake here could change the wrong cluster."""
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 from rendered import PRIVATE_NETWORKS, Manifest, container, find, render
-from stand_ins import KUBE, ROAM_ENV, recorded, run, write_env
+from stand_ins import KUBE, PROJECT, ROAM_ENV, recorded, run, write_env
 
 from harness.settings import APP_KEY_FILE
 
@@ -156,10 +157,11 @@ def test_changes_nothing_without_the_nodes_addresses(
     assert "apply" not in recorded(cluster, "calls")
 
 
+@pytest.mark.parametrize("repositories", ["other,shop.api", "shopXapi"])
 def test_tasks_and_sandboxes_must_use_the_same_repository(
-    cluster: Path, folder: Path
+    cluster: Path, folder: Path, repositories: str
 ) -> None:
-    write_env(folder / ".env.roam", {**ENV, "GITHUB_REPOSITORIES": "other,shop.api"})
+    write_env(folder / ".env.roam", {**ENV, "GITHUB_REPOSITORIES": repositories})
 
     code, output = run(cluster, "deploy.sh", TARGET=str(folder))
 
@@ -205,7 +207,9 @@ def test_refuses_settings_it_cant_use(
     assert "$(id)" not in output
 
 
-@pytest.mark.parametrize("target", ["acme", "../x", "/nowhere", str(KUBE / "infra")])
+@pytest.mark.parametrize(
+    "target", ["", "acme", "../x", "/nowhere", str(KUBE / "infra")]
+)
 def test_refuses_a_target_that_could_be_another(target: str) -> None:
     """A typo must never mean home, and a folder in this repo would be public."""
     code, output = read(target, "DOMAIN")
@@ -218,3 +222,49 @@ def test_finds_a_folder_in_your_home_folder(folder: Path) -> None:
     code, output = read("~/acme", "TARGET_FOLDER", HOME=str(folder.parent))
 
     assert (code, output) == (0, f"{folder.resolve()}\n")
+
+
+def test_refuses_another_checkout_of_this_repo(tmp_path: Path) -> None:
+    """A worktree is often inside one, whose files are as public."""
+    main, tree = tmp_path / "main", tmp_path / "tree"
+    git = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    subprocess.run([*git, "init", "-q", main], check=True)
+    commit = ["commit", "-q", "--allow-empty", "-m", "First"]
+    subprocess.run([*git, *commit], cwd=main, check=True)
+    subprocess.run([*git, "worktree", "add", "-q", tree], cwd=main, check=True)
+    for folder in ("scripts", "targets"):
+        shutil.copytree(KUBE / folder, tree / "projects/raspberry_kube" / folder)
+    shutil.copytree(EXAMPLE, main / "clusters/acme")
+
+    done = subprocess.run(
+        [tree / "projects/raspberry_kube/scripts/on-target.sh", "true"],
+        env={**os.environ, "TARGET": str(main / "clusters/acme")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == 1
+    assert "public" in done.stderr
+
+
+def test_the_example_keeps_nothing_private_in_this_repo(cluster: Path) -> None:
+    code, _ = run(cluster, "setup.sh", TARGET="example")
+
+    assert code != 0
+    example = cluster.parent / "raspberry_kube/targets/example"
+    assert not (example / ".env.roam").exists()
+
+
+def test_make_uses_the_targets_image(folder: Path) -> None:
+    change(folder, "ghcr.io/jwnwilson/pi-roam", "ghcr.io/acme-org/pi-roam")
+
+    def image(target: str) -> str:
+        command = ["make", "-n", "image", f"TARGET={target}"]
+        done = subprocess.run(
+            command, cwd=PROJECT, capture_output=True, text=True, check=False
+        )
+        return done.stdout
+
+    assert "-t ghcr.io/acme-org/pi-roam:" in image(str(folder))
+    assert "docker build" not in image("/nowhere")

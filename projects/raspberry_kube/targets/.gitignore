@@ -1,0 +1,6 @@
+# What a target's folder holds beside its settings. Those belong outside this repo
+.env*
+*.pem
+kubeconfig.yaml
+terraform
+backups

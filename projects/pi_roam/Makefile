@@ -6,7 +6,9 @@
 export TARGET ?= home
 ON_TARGET := ../raspberry_kube/scripts/on-target.sh
 VERSION := 1.12.0
-IMAGE = $(shell $(ON_TARGET) printenv PI_ROAM_IMAGE):$(VERSION)
+# Older versions of make don't pass TARGET on to $(shell) themselves
+IMAGE_NAME = $(shell TARGET='$(TARGET)' $(ON_TARGET) printenv PI_ROAM_IMAGE)
+IMAGE = $(or $(IMAGE_NAME),$(error TARGET has no image)):$(VERSION)
 SKILL := ../../.agents/skills/code-workflow/scripts
 TF := terraform -chdir=infra/tf
 HOME_ONLY = [ "$(TARGET)" = home ] || { echo "Only for home"; exit 1; }

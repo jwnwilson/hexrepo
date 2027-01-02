@@ -33,7 +33,8 @@ if ! "$keeps_secrets"; then
     exit 1
   fi
   # Tasks go to the first, and the sandboxes can only publish to the target's
-  if ! grep -qE "^GITHUB_REPOSITORIES=${REPOSITORY#*/}(,|$)" "$secrets/github.env"; then
+  repositories=$(sed -n 's/^GITHUB_REPOSITORIES=//p' "$secrets/github.env")
+  if [[ "${repositories%%,*}" != "${REPOSITORY#*/}" ]]; then
     echo "GITHUB_REPOSITORIES in .env.roam must start with ${REPOSITORY#*/}, as target.env says." >&2
     exit 1
   fi

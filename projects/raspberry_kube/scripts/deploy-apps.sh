@@ -4,6 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+export TARGET=home # This is only for home's new cluster
 # Never the usual login, which belongs to the cluster that is running
 export KUBECONFIG=${CLUSTER_LOGIN:-$HOME/.kube/new-cluster.yaml}
 if [[ ! -s $KUBECONFIG || -z $(kubectl get configmap -n kube-system platform --ignore-not-found -o name) ]]; then
