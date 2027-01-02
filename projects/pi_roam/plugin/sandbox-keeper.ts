@@ -23,6 +23,7 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { type MachineHost, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	type Claimed,
+	type FreeSandboxes,
 	type Managed,
 	Pool,
 	type PoolSettings,
@@ -248,6 +249,13 @@ export class SandboxKeeper {
 		const sight = await this.#see(this.#within(READ_LIMIT_MS));
 		const [one] = await this.#host.root((ctx) => this.#free(ctx), context);
 		return sight === undefined || one === undefined ? undefined : { place: sight.place, machine: one.machine };
+	}
+
+	/** Those that nobody uses. It throws if it can't tell. */
+	async listFree(context: Context): Promise<FreeSandboxes> {
+		// First, for the same reason as in `free`
+		await this.#see(this.#within(READ_LIMIT_MS));
+		return this.#host.root((ctx) => this.#free(ctx), context);
 	}
 
 	/** Answers with the machine's home folder. */

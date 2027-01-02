@@ -1,5 +1,5 @@
 // What an agent hears when it may not use a sandbox, and for which tools that is asked. Only rules: `worker.ts` asks.
-import type { Claimed } from "./contract.ts";
+import type { Claimed, FreeSandboxes } from "./contract.ts";
 
 /**
  * Tools that only reach Pi Roam, so that an agent can still move to another sandbox, and end a goal that would start it
@@ -8,9 +8,30 @@ import type { Claimed } from "./contract.ts";
  */
 const ELSEWHERE = /^(codemode$|pi__(sessions|things|subagents)__|rcarmo__(goals|plan)__)/;
 const MOVE = "pi__sessions__session__configure";
+/** What Pi Roam's own tools say in a session without a machine. */
+const NO_MACHINE = "No execution environment is configured";
 
 export function usesMachine(tool: string): boolean {
 	return !ELSEWHERE.test(tool);
+}
+
+/** Whether a tool failed because its session has no machine, such as when its default folder is on one that is disabled. */
+export function lacksMachine({ isError, diagnostics = [] }: Outcome): boolean {
+	return isError === true && diagnostics.some(({ message }) => message.includes(NO_MACHINE));
+}
+type Outcome = { readonly isError?: boolean; readonly diagnostics?: readonly { readonly message: string }[] };
+
+/** What an agent without a machine can do about it. */
+export function noMachine([free]: FreeSandboxes): string {
+	const why = "This session has no machine, so nothing was run";
+	if (free === undefined) {
+		return `${why}. No sandbox is free. Stop here and tell the people in this session.`;
+	}
+	return `${why}. ${free.name} is free: ${moveTo(free)}, tell the people in this session, then try again there.`;
+}
+
+function moveTo({ machine }: FreeSandboxes[number]): string {
+	return `move there with ${MOVE} and the location ${JSON.stringify({ machine, folder: "/home/pi" })}`;
 }
 
 export const NOT_KNOWN =
@@ -36,9 +57,8 @@ export function refusal({ sandbox, reason, free }: Extract<Claimed, { granted: f
 			"A sandbox is free about ten minutes after its session is archived. Don't keep trying, and don't work elsewhere."
 		);
 	}
-	const location = JSON.stringify({ machine: other.machine, folder: "/home/pi" });
 	return (
-		`${why}. Nothing was run. ${other.name} is free: move there with ${MOVE} and the location ${location}, ` +
+		`${why}. Nothing was run. ${other.name} is free: ${moveTo(other)}, ` +
 		"tell the people in this session, then start again there. None of this sandbox's files are in that one."
 	);
 }

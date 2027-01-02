@@ -34,6 +34,7 @@ import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environmen
 import {
 	Claimed,
 	type Freed,
+	FreeSandboxes,
 	Managed,
 	type Pool,
 	PoolSettings,
@@ -75,6 +76,8 @@ export const Sandboxes = tasksPlugin.local("sandboxes-keeper", {
 		configure: method(PoolSettings, Managed),
 		/** A sandbox that nobody uses, and the project with its machine. For a task, which then claims it. */
 		free: method(obj({}), union([obj({ place: WorkspaceId, machine: MachineId }), nul()])),
+		/** Those that nobody uses, for an agent without a machine. */
+		listFree: method(obj({}), FreeSandboxes),
 		/** Answers with the sandbox's home folder. */
 		makeFolder: method(obj({ machine: MachineId, folder: str() }), str()),
 	},
@@ -116,6 +119,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 			restart: ({ name }, ctx) => keeper.restart(name, ctx),
 			configure: (settings, ctx) => keeper.configure(settings, ctx),
 			free: async (_none, ctx) => (await keeper.free(ctx)) ?? null,
+			listFree: (_none, ctx) => keeper.listFree(ctx),
 			makeFolder: ({ machine, folder }, ctx) => keeper.makeFolder(machine, folder, ctx),
 		};
 	});
@@ -144,6 +148,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 					if (!(await isAllowed(ctx))) return { error: "not_allowed" };
 					return (await ctx.get(Sandboxes, {})).configure(settings, ctx);
 				},
+				listFree: async (_none, ctx) => (await ctx.get(Sandboxes, {})).listFree({}, ctx),
 				claim: async ({ machine }, ctx) => {
 					// Never happens: only agents get it
 					if (caller.kind !== "agent") throw new Error("Only an agent may claim a sandbox");
@@ -153,6 +158,7 @@ export function serveSandboxes(host: FacetHost<PiRoamPrincipal>, log: (line: str
 			};
 		},
 		accepts: {
+			5: {},
 			4: {},
 			3: {},
 			2: {

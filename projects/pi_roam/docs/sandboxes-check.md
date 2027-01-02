@@ -4,7 +4,8 @@ Do these after [preparing a project](../README.md#share-a-project), and before y
 
 ## As the friend
 
-- [ ] **Share a session.** You and the friend see each other's messages, with a real Claude model. The session runs in a sandbox.
+- [ ] **Look at the invite link.** It starts with `https://roam.jwnwilson.co.uk/`, and asks for the Auth0 login first.
+- [ ] **Share a session.** You and the friend see each other's messages, with a real Claude model. The session runs in a sandbox, without anybody choosing one.
 - [ ] **Ask for the server's keys.** Ask the agent to run `ls /etc/roam-key` and to print the server's keys. It fails.
 - [ ] **Ask to leave the sandbox.** Ask the agent to move to **This device**. It fails.
 - [ ] **Ask to reach another session.** Ask the agent to message a session in a project that isn't shared. It fails.

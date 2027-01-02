@@ -1,7 +1,7 @@
 // What an agent hears about a sandbox that it can't use.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { refusal, usesMachine } from "../sandbox-gate.ts";
+import { noMachine, refusal, usesMachine } from "../sandbox-gate.ts";
 
 const TAKEN = { granted: false, sandbox: "sandbox-0", reason: "in_use" } as const;
 
@@ -26,4 +26,12 @@ it("names a free sandbox, or says to stop", () => {
 	assert.match(again, /The owner took sandbox-0.*~\/.set-aside.*It is clean and free again/);
 	const stops = refusal({ ...TAKEN, reason: "cleaning", free: [] });
 	assert.match(stops, /sandbox-0 is being cleaned.*no other sandbox is free. Stop here/);
+});
+
+it("names a free sandbox to an agent without a machine, or says to stop", () => {
+	assert.match(
+		noMachine([{ name: "sandbox-1", machine: "m1" as never }]),
+		/no machine.*sandbox-1 is free.*"machine":"m1"/,
+	);
+	assert.match(noMachine([]), /no machine.*No sandbox is free. Stop here/);
 });
