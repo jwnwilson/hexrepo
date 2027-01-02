@@ -2,7 +2,8 @@
 # Checks the settings, then installs or updates Pi Roam on the K3s cluster.
 # With --keep-secrets it needs no settings, and leaves the ones on the cluster as
 # they are. GitHub deploys that way.
-# It keeps the image that is running, unless IMAGE_DIGEST names another.
+# Pi Roam keeps the image that is running, unless IMAGE_DIGEST names another. The same
+# goes for the sandboxes and SANDBOX_IMAGE_DIGEST.
 set -euo pipefail
 shopt -s extglob
 
@@ -37,13 +38,13 @@ if ! kubectl get node "$NODE" > /dev/null; then
   exit 1
 fi
 
-running() { # Prints one value of what is installed, or nothing
-  kubectl get statefulset roam -n "$NAMESPACE" --ignore-not-found -o jsonpath="{.spec.template.$1}"
+running() { # roam or sandbox, value. Prints one value of what is installed, or nothing
+  kubectl get statefulset "$1" -n "$NAMESPACE" --ignore-not-found -o jsonpath="{.spec.template.$2}"
 }
 # Pods only read most secrets when they start, so a change to one restarts them.
 # The Notion settings are read before every pass, so they don't need that.
 if "$keeps_secrets"; then
-  version=$(running 'metadata.annotations.pi-roam/secrets')
+  version=$(running roam 'metadata.annotations.pi-roam/secrets')
 else
   version=$(cat "$secrets"/!(notion.env) | shasum -a 256 | cut -d ' ' -f 1)
 fi
@@ -60,16 +61,20 @@ if "$keeps_secrets"; then
   fi
 fi
 # GitHub gives the image that it has just built. Set but empty is a mistake
-image=$(running 'spec.containers[?(@.name=="roam")].image')
+image=$(running roam 'spec.containers[?(@.name=="roam")].image')
 digest=${IMAGE_DIGEST-${image##*@}}
-if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-  echo "Which image? Set IMAGE_DIGEST to the digest that the Pi Roam workflow published." >&2
+sandbox_image=$(running sandbox 'spec.containers[?(@.name=="sandbox")].image')
+sandbox_image=${sandbox_image:-$digest} # None are installed yet
+sandbox_digest=${SANDBOX_IMAGE_DIGEST-${sandbox_image##*@}}
+for one in "$digest" "$sandbox_digest"; do
+  [[ "$one" =~ ^sha256:[0-9a-f]{64}$ ]] && continue
+  echo "Which image? Set IMAGE_DIGEST, and SANDBOX_IMAGE_DIGEST for the sandboxes, to the digest that the Pi Roam workflow published." >&2
   exit 1
-fi
+done
 settings=$(./scripts/sandbox-settings.sh)
 read -r sandboxes memory cpus <<< "$settings"
 ./scripts/render.sh "$sandboxes" "$memory" "$cpus" |
-  sed "s/SET_BY_DEPLOY/$version/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
+  sed "s/SET_BY_DEPLOY/$version/; s/SANDBOX_IMAGE_DIGEST/$sandbox_digest/; s/IMAGE_DIGEST/$digest/" > "$staging/app.yaml"
 
 ../openhands/scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh)
@@ -168,6 +173,8 @@ old_pod=$(pod_id)
 if ! "$keeps_secrets"; then save_secrets; fi
 save_settings
 prepare_sandboxes
+# Before the rest, because a pod that starts needs them
+./scripts/update-code.sh send "$staging"
 SECONDS=0
 sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -f -
 restart_sandboxes
@@ -176,6 +183,7 @@ kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIME
 kubectl rollout status -n "$NAMESPACE" deployment/hooks --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
 [[ "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."
+./scripts/update-code.sh load "$staging"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-manager --timeout="$ROLLOUT_TIMEOUT"
 wait_for_sandboxes
 for number in {1..5}; do

@@ -71,7 +71,7 @@ spec:
         - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
       containers:
         - name: manager
-          image: pi-roam
+          image: pi-roam-sandbox
           args: [/usr/bin/python3, -m, sandbox_manager.interactor.server]
           env:
             - {name: PYTHONPATH, value: /opt/sandbox-manager/src}

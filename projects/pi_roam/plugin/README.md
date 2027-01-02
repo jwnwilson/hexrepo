@@ -1,6 +1,6 @@
 # Agent tasks
 
-Runs tasks from a Notion board as Pi Roam sessions, and shows that board as a page. It also lets people fork a session. It's part of the Pi Roam image: see [the project's README](../README.md#start-tasks-from-notion).
+Runs tasks from a Notion board as Pi Roam sessions, and shows that board as a page. It also lets people fork a session. The cluster gets it from a config map, so a new version needs no restart. Add each new file to `../infra/app/code/kustomization.yaml`. A test names the ones you forget. For the tasks, see [the project's README](../README.md#start-tasks-from-notion).
 
 Every 30 seconds it starts the task rules, a Python program that OpenHands also uses, and answers their questions about sessions. The page asks the same program, one request at a time. **The plugin decides nothing about a task.** Statuses, columns, limits, messages, and everything about Notion and GitHub, belong in [`harness_helper`](../../openhands/src/harness_helper). How the board looks belongs in [`apps/task-board`](../../openhands/apps/task-board).
 

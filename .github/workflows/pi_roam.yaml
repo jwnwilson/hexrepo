@@ -60,11 +60,41 @@ env:
     projects/openhands/src/harness
     projects/openhands/src/harness_helper
     projects/pi_roam/scripts/deploy.sh
+    projects/pi_roam/scripts/update-code.sh
     projects/openhands/scripts/pull-images.sh
     projects/pi_roam/scripts/render.sh
     projects/pi_roam/scripts/check-sandboxes.sh
     projects/pi_roam/scripts/sandbox-settings.sh
     :!projects/pi_roam/plugin/test
+  # Of those, what changes while Pi Roam runs, so that nothing restarts
+  LIVE: >-
+    projects/pi_roam/plugin
+    projects/openhands/apps/task-board/extension.js
+    projects/openhands/src/harness_helper
+  # What the image holds for Pi Roam, and for the sandboxes and their manager. Only a
+  # part whose files changed gets a new image. tests/test_deploy_workflows.py in
+  # projects/openhands compares these with the Dockerfile
+  ROAM_IMAGE: >-
+    projects/pi_roam/image/Dockerfile
+    projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/models.json
+    projects/pi_roam/image/notion-tasks
+    projects/pi_roam/image/pi.json
+    projects/pi_roam/pyproject.toml
+    projects/pi_roam/uv.lock
+    projects/openhands/infra/host
+  SANDBOX_IMAGE: >-
+    projects/pi_roam/image/Dockerfile
+    projects/pi_roam/image/Dockerfile.dockerignore
+    projects/pi_roam/image/sandbox
+    projects/pi_roam/sandbox/src
+    projects/pi_roam/sandbox/bin
+    projects/pi_roam/sandbox/pyproject.toml
+    projects/pi_roam/sandbox/uv.lock
+    projects/pi_roam/manager/src
+    projects/openhands/infra/host
+    projects/openhands/src/harness/__init__.py
+    projects/openhands/src/harness/github_token.py
 
 permissions:
   contents: read
@@ -79,6 +109,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.changes.outputs.deploy }}
+      roam: ${{ steps.parts.outputs.roam }}
+      sandboxes: ${{ steps.parts.outputs.sandboxes }}
+      restarts: ${{ steps.parts.outputs.restarts }}
     defaults:
       run:
         working-directory: projects/pi_roam
@@ -125,10 +158,27 @@ jobs:
         git fetch -q --depth=1 origin "$last:$last" || echo "Nothing was deployed from here yet."
         # shellcheck disable=SC2086 # One argument for each path
         git diff --quiet "$last" "$GITHUB_SHA" -- $DEPLOYED || echo "deploy=true" >> "$GITHUB_OUTPUT"
+    # Without an earlier deploy to compare with, everything counts as changed
+    - name: See which parts need a new image or a restart
+      id: parts
+      if: github.ref == 'refs/heads/main'
+      working-directory: .
+      run: |
+        last=refs/tags/deployed-pi-roam
+        git fetch -q --depth=1 origin "$last:$last" || echo "Nothing was deployed from here yet."
+        changed() { # output, paths...
+          git diff --quiet "$last" "$GITHUB_SHA" -- "${@:2}" || echo "$1=true" >> "$GITHUB_OUTPUT"
+        }
+        # shellcheck disable=SC2086 # One argument for each path
+        {
+          changed roam $ROAM_IMAGE
+          changed sandboxes $SANDBOX_IMAGE
+          changed restarts $(printf ':!%s ' $LIVE) $DEPLOYED
+        }
 
   publish:
     needs: test
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
+    if: github.ref == 'refs/heads/main' && (needs.test.outputs.roam == 'true' || needs.test.outputs.sandboxes == 'true')
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
@@ -159,7 +209,8 @@ jobs:
   # Starts without asking. Uses production credentials, which only main can use
   deploy:
     needs: [ test, publish ]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true')
+    # Also when there was no image to publish, which would skip this too
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.test.outputs.deploy == 'true') && !cancelled() && needs.test.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     environment: production
     permissions:
       contents: write # Only to move the tag at the end
@@ -185,8 +236,9 @@ jobs:
         kubectl get namespace pi-roam
         # This log is public, so hide the home network's addresses if an error shows one
         kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    # Agents carry on while the plugin and task rules change
     - name: Wait until no agent is working
-      if: ${{ !inputs.skip_wait }}
+      if: ${{ !inputs.skip_wait && needs.test.outputs.restarts == 'true' }}
       run: ../openhands/scripts/wait-for-agents.sh pi-roam
     # Or running an old deploy again would bring the old version back
     - name: Stop if main has a newer version
@@ -197,8 +249,14 @@ jobs:
           { echo "::error::main has a newer version. Its own run deploys it, unless its tests failed."; exit 1; }
     - name: Deploy
       env:
-        IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
-      run: ./scripts/deploy.sh --keep-secrets
+        DIGEST: ${{ needs.publish.outputs.digest }}
+        NEW_ROAM: ${{ needs.test.outputs.roam }}
+        NEW_SANDBOXES: ${{ needs.test.outputs.sandboxes }}
+      # The other part keeps the image it has
+      run: |
+        [[ "$NEW_ROAM" != true ]] || export IMAGE_DIGEST="$DIGEST"
+        [[ "$NEW_SANDBOXES" != true ]] || export SANDBOX_IMAGE_DIGEST="$DIGEST"
+        ./scripts/deploy.sh --keep-secrets
     # Pi Roam may still be starting the first time
     - name: Check the login and the agent's limits
       run: |

@@ -46,9 +46,11 @@ def stand_in(project: Path, name: str, script: str) -> None:
 def copy_projects(tmp_path: Path) -> Path:
     for source in (OPENHANDS, PROJECT):
         target = tmp_path / source.name
-        for folder in ("scripts", "src", "infra"):
+        for folder in ("scripts", "src", "infra", "plugin", "apps"):
             if (source / folder).exists():
-                ignored = shutil.ignore_patterns(".terraform", "*.tfstate*", "*.tfvars")
+                ignored = shutil.ignore_patterns(
+                    ".terraform", "*.tfstate*", "*.tfvars", "node_modules"
+                )
                 shutil.copytree(source / folder, target / folder, ignore=ignored)
         for name in ("pyproject.toml", "uv.lock"):
             shutil.copy(source / name, target / name)
@@ -92,9 +94,23 @@ if [[ -n "${FAILS:-}" && "$*" == *"$FAILS"* ]]; then echo "No answer" >&2; exit 
 case "$*" in
   "get node desktop-worker-01"*memory*) echo "${NODE_MEMORY-16331700Ki}" ;;
   "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "get configmap agent-tasks "*) "$here/../.venv/bin/python" "$here/maps.py" get ;;
+  "apply --server-side "*) "$here/../.venv/bin/python" "$here/maps.py" put "${*: -1}" ;;
+  "exec roam-0 "*"sha256sum"*)
+    # The pod's own command, on folders of the test
+    [[ -n "${NEVER_SYNCS:-}" ]] || "$here/../.venv/bin/python" "$here/maps.py" sync
+    args=()
+    for one in "${@:8}"; do args+=("${one/#\/opt/$here/pod/opt}"); done
+    "${args[@]}" ;;
+  "exec roam-0 "*"pi-roam apply") ! grep -q "// EXITS" "$here/pod/opt/pi-plugins/agent-tasks/worker.ts" ;;
+  "exec roam-0 "*"pi-roam plugin list")
+    state=required
+    if grep -q "// BROKEN" "$here/pod/opt/pi-plugins/agent-tasks/worker.ts"; then state="failed: server"; fi
+    echo "installed  hexrepo.agent-tasks      $state      0.1.0" ;;
   "get secret preview-login "*) echo "${PREVIEW_LOGIN-secret/preview-login}" ;;
   "get configmap sandbox-settings "*) echo "${SETTINGS-}" ;;
   "get statefulset sandbox "*"-o name") echo "${SANDBOX_EXISTS-statefulset.apps/sandbox}" ;;
+  "get statefulset sandbox "*image*) echo "${SANDBOX_IMAGE-$RUNNING_IMAGE}" ;;
   "get statefulset sandbox "*) echo "${SANDBOX_SET-2 2 sandbox-new}" ;;
   "get pod sandbox-"*)
     version=sandbox-new
@@ -131,6 +147,36 @@ esac
 """
 
 
+# The config maps with the code, as the cluster and then the pod have them
+MAPS = r"""
+import json, pathlib, shutil, sys
+import yaml
+
+here = pathlib.Path(__file__).parent
+folders = {
+    "agent-tasks": "opt/pi-plugins/agent-tasks",
+    **{f"rules-{one}": f"opt/harness-helper/src/harness_helper/{one}"
+       for one in ("domain", "adaptor", "interactor")},
+}
+store = here / "maps.json"
+items = json.loads(store.read_text()) if store.exists() else []
+if sys.argv[1] == "get" and items:
+    print(json.dumps({"kind": "List", "items": items}))
+elif sys.argv[1] == "put":
+    text = pathlib.Path(sys.argv[2]).read_text()
+    found = [one for one in yaml.safe_load_all(text) if one]
+    found = found[0]["items"] if found[0]["kind"] == "List" else found
+    store.write_text(json.dumps(found))
+elif sys.argv[1] == "sync":
+    for item in items:
+        folder = here / "pod" / folders[item["metadata"]["name"]]
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        for name, text in item["data"].items():
+            (folder / name).write_text(text)
+"""
+
+
 # Knows every name, except those in NO_RECORD
 DIG = r"""
 [[ -z "${DIG_EXIT:-}" ]] || { echo ";; no servers could be reached"; exit "$DIG_EXIT"; }
@@ -145,6 +191,7 @@ def connect(project: Path) -> Path:
     real = shutil.which("kubectl")
     assert real, "kubectl is needed to render the manifests"
     stand_in(project, "kubectl", KUBECTL.replace("REAL_KUBECTL", real))
+    (project / "bin/maps.py").write_text(MAPS)
     stand_in(project, "dig", DIG)
     stand_in(project, "sleep", "")
     write_env(project / ".env.roam", ROAM_ENV)

@@ -45,9 +45,19 @@ Pi lists the [other plans it can use](https://docs.earendil.com/pi/latest/subscr
 
 ## Updates
 
-GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github), in the **Pi Roam** workflow. It uses the image that the same run built, so there is no digest to copy. An open Pi Roam session counts as working until 5 minutes after you close its page.
+GitHub deploys each change that reaches `main`, as [for OpenHands](../openhands/README.md#updates-from-github), in the **Pi Roam** workflow. What it restarts depends on the change:
 
-`make deploy` is for changed settings. It keeps the image that is running, so don't use it for a new version.
+| Change | What happens |
+|---|---|
+| Our plugin, the task board's page or the task rules | Nothing restarts, and agents carry on. A new version goes live within a few minutes |
+| Files for the sandboxes only | The sandboxes and their manager restart |
+| Pi Roam's version, other people's plugins, its settings or its pod | Pi Roam restarts, and is away for a minute or two |
+
+- **Before a restart, it waits** up to an hour until no agent is working. An open session counts as working until 5 minutes after you close its page.
+- **If our plugin doesn't load,** the deploy brings back the old version and fails. Pi Roam stays up.
+- **Images look after themselves.** The workflow only builds one when something in it changed, so there is no digest to copy.
+
+`make deploy` is for changed settings. It keeps the images that are running, but sends the plugin and rules from your checkout. Run it from an updated `main`, or it brings back older ones.
 
 ## Work with friends in sandboxes
 
@@ -129,7 +139,7 @@ A friend who signs out, or clears their browser, needs a new invite. Pi Roam may
 - **You pay.** What friends ask for is billed to the model that the session uses: your Claude key, or your [ChatGPT plan](#use-a-chatgpt-plan-optional). When that reaches its limit, its sessions stop.
 - **Publishing.** Agents in a sandbox open pull requests with `open-pr`, on branches called `friends/...`. They can't approve or merge. You merge their pull requests yourself.
 - **Previews run code that nobody has reviewed.** Never type a real password or key into one.
-- **After a deploy**, the sandboxes restart. Files stay and previews come back. Databases and other containers don't, until the agent starts them again.
+- **After a deploy that changes the sandboxes**, they restart. Files stay and previews come back. Databases and other containers don't, until the agent starts them again.
 
 ### When a sandbox is cleaned
 
@@ -427,7 +437,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **The agent can restart and resize the sandboxes** too, because it runs beside Pi Roam, whose page does that through a small service. That service can do nothing else, and never deletes files. It keeps to the page's highest and lowest numbers, but it doesn't know who uses a sandbox, so an agent could switch off one in use. This is about sessions on **This device** again: a sandbox can't reach it.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard) and [Usage](#see-what-the-agents-use) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage: change both of its lines in `image/Dockerfile`, and `plugin/package.json`.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile`, `scripts/check-image.sh`, `infra/app/kustomization.yaml` (twice) and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations plugin may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that it reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage: change both of its lines in `image/Dockerfile`, and `plugin/package.json`.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 
@@ -438,6 +448,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | `roam-0` stays at `Init:0/2` | Its `guard` can't confirm that the home network is blocked. Run `kubectl get networkpolicy -n pi-roam` |
 | `roam-0` stays at `Init:1/2` | It can't download `kubectl`, which it only needs to do for a new version, or a new disk. Run `kubectl logs -n pi-roam roam-0 -c kubectl`. It retries by itself |
 | A deploy says that the images could not be downloaded | The old version still runs. The events above that line give the reason. Deploy again once it's fixed |
+| A deploy says that the plugin didn't load | The old version still runs. Run `kubectl exec -n pi-roam roam-0 -c roam -- pi-roam plugin list` while the new one is there, or `make image` and `make check-image` on your computer |
 | `roam-0` can't download its image | The GitHub package isn't public yet |
 | The page keeps trying to reconnect | The Auth0 login lasts a week. Reload the page to log in again |
 | Pi Roam says that you're signed out, or not its owner | Reload the page. If that doesn't help, check that your address is first in `ALLOWED_EMAIL`, and run `make deploy`. Until it's fixed, `make login-link` prints a link that signs in one browser, once, within 10 minutes |
