@@ -63,7 +63,8 @@ Keep that folder private, and out of any public place. Besides your keys, it wil
    | `ADMIN_ADDRESSES` | Where you work, such as `203.0.113.7/32`. `curl -4 https://ifconfig.me` shows yours |
    | `CERTIFICATES` | `test` for now |
 
-3. Optional: another server or zone goes in `server.tfvars`, and a DNS zone above your domain in `dns.tfvars`. Their names are in [server/scaleway](../infra/tf/server/scaleway/variables.tf) and [dns/scaleway](../infra/tf/dns/scaleway/main.tf).
+3. If your SSH key isn't `~/.ssh/id_ed25519.pub`, add `SSH_KEY=~/.ssh/<file>.pub`.
+4. Optional: another server or zone goes in `server.tfvars`, and a DNS zone above your domain in `dns.tfvars`. Their names are in [server/scaleway](../infra/tf/server/scaleway/variables.tf) and [dns/scaleway](../infra/tf/dns/scaleway/main.tf).
 
 ## 4. Connect GitHub
 
@@ -87,7 +88,7 @@ make up TARGET=~/clusters/acme
 
 It makes the login, checks every setting, then asks before it orders the server. **Costs start there.** Installing the server's system can take up to an hour. The rest takes about 20 minutes.
 
-If it stops, read the last lines, fix that and run it again. Then:
+If it stops, read the last lines, fix that and run it again. A server that was ordered costs money from then on, also if its installation failed. Then:
 
 1. Run `make verify TARGET=~/clusters/acme`. Every line must say `ok`, except that browsers don't trust the test certificates yet.
 2. Set `CERTIFICATES=real`, then run `make up` and `make verify` again. Let's Encrypt gives five real ones a week for the same names, so don't switch back and forth.
@@ -163,6 +164,10 @@ Everything above the server is the same for all of them. A new provider, such as
 | `ssh_user` | Who signs in, and may use `sudo` without a password |
 | `blocked_addresses` | What agents must not reach besides the server itself, such as the provider's internal services |
 
-It gets `name` and `ssh_public_key`, and `exists`, which is true once it has made a server. Then set `PROVIDER=<name>`. DNS and logins work the same way, in `infra/tf/dns` and `infra/tf/auth`. `make tf-test` and OpenHands' tests check each folder.
+- It gets the variables `name` and `ssh_public_key`, and `exists`, which is true once it has made a server.
+- Name the machine itself `server`, as in `resource "..." "server"`, and include `backend "local" {}`. The scripts refuse a folder without the second.
+- Run `terraform init -backend=false` in it once, and commit the `.terraform.lock.hcl` that makes.
+
+Then set `PROVIDER=<name>`. DNS and logins work the same way, in `infra/tf/dns` and `infra/tf/auth`. `make tf-test` and OpenHands' tests check each folder.
 
 If the provider's own firewall blocks ports, open 80 and 443 for everybody, and 22 and 6443 for `ADMIN_ADDRESSES`.

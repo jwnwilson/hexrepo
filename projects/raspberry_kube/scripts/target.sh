@@ -6,6 +6,7 @@
 target_settings="DOMAIN AGENT_NODE AGENT_NODE_MEMORY_GB REPOSITORY PI_ROAM_IMAGE APPS"
 target_settings+=" PROVIDER ENTRY DNS AUTH MONITORING CERTIFICATES PROTECTED"
 target_optional="ADDRESS ADMIN_ADDRESSES BLOCKED_ADDRESSES ACME_EMAIL OTHER_APPS PROVIDER_ADDRESSES"
+target_optional+=" SSH_KEY"
 
 target_fail() {
   echo "$1" >&2
@@ -30,6 +31,7 @@ target_pattern() { # name
     ADDRESS) echo "$address" ;;
     # Not the whole internet by mistake
     ADMIN_ADDRESSES) echo "$address/([89]|[12][0-9]|3[0-2])( $address/([89]|[12][0-9]|3[0-2]))*" ;;
+    SSH_KEY) echo '[A-Za-z0-9._/~-]+\.pub' ;;
     ACME_EMAIL) echo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+' ;;
     BLOCKED_ADDRESSES | PROVIDER_ADDRESSES) echo "($address( $address)*)?" ;;
     *) return 1 ;;

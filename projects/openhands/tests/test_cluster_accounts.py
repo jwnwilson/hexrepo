@@ -52,7 +52,10 @@ if [[ -n "${{FAILS_AT-}}" && "$*" == *"$FAILS_AT"* ]]; then exit 1; fi
         )
         file.chmod(0o755)
     (tmp_path / "calls").write_text("")
-    (tmp_path / "key.pub").write_text("ssh-ed25519 AAAA\n")
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh/work.pub").write_text("ssh-ed25519 AAAA\n")
+    (tmp_path / ".ssh/work").write_text("private")
+    settings.write_text(settings.read_text() + "\nSSH_KEY=~/.ssh/work.pub\n")
     return folder
 
 
@@ -64,7 +67,6 @@ def run(target: Path, *command: str, answer: str = "", **env: str) -> tuple[int,
             "HOME": str(target.parent),
             "PATH": f"{target.parent}/bin:{os.environ['PATH']}",
             "TARGET": str(target),
-            "SSH_KEY": str(target.parent / "key.pub"),
             **env,
         },
         input=answer,
@@ -81,6 +83,20 @@ def outputs(target: Path, values: Mapping[str, object]) -> None:
     (target.parent / "outputs").write_text(text)
 
 
+def made(target: Path, *names: str) -> None:
+    """Terraform's own notes of what exists, by part and provider."""
+    (target / "terraform").mkdir(exist_ok=True)
+    for name in names:
+        resource: dict[str, object] = {
+            "mode": "managed",
+            "type": "some_machine",
+            "name": "server" if name.startswith("server") else "other",
+            "instances": [{}],
+        }
+        state = target / "terraform" / f"{name}.tfstate"
+        state.write_text(json.dumps({"resources": [resource]}))
+
+
 def calls(target: Path) -> list[str]:
     return (target.parent / "calls").read_text().splitlines()
 
@@ -94,6 +110,7 @@ def test_a_new_servers_address_reaches_the_next_steps(target: Path) -> None:
     inventory = (target / "inventory.yaml").read_text()
     assert "ansible_user: ubuntu" in inventory
     assert "factory-01:\n          ansible_host: 8.8.4.4" in inventory
+    assert f'private_key_file: "{target.parent}/.ssh/work"' in inventory
     _, address = run(target, "scripts/entry-address.sh")
     assert address == "8.8.4.4\n"
     _, blocked = run(target, "scripts/on-target.sh", "printenv", "BLOCKED_ADDRESSES")
@@ -161,8 +178,8 @@ def test_only_terraform_gets_the_accounts_and_its_state_stays_private(
     assert SECRET not in output
     given = (target.parent / "environment-of-terraform").read_text()
     assert f"SCW_SECRET_KEY={SECRET}" in given
-    assert f"TF_DATA_DIR={target.resolve()}/terraform/auth" in given
-    assert f"path={target.resolve()}/terraform/auth.tfstate" in calls(target)[0]
+    assert f"TF_DATA_DIR={target.resolve()}/terraform/auth-auth0" in given
+    assert f"path={target.resolve()}/terraform/auth-auth0.tfstate" in calls(target)[0]
     run(target, "scripts/on-target.sh", "kubectl", "version")
     assert SECRET not in (target.parent / "environment-of-kubectl").read_text()
 
@@ -174,8 +191,16 @@ def test_home_never_uses_these(target: Path) -> None:
     assert calls(target) == []
 
 
-def test_down_deletes_everything_and_the_server_first(target: Path) -> None:
+@pytest.mark.parametrize("provider", ["scaleway", "existing"])
+def test_down_deletes_what_was_made_and_the_server_first(
+    target: Path, provider: str
+) -> None:
+    """Also if the settings have changed since."""
+    made(target, "auth-auth0", "dns-scaleway", "server-scaleway")
     (target / "server.env").write_text("ADDRESS=8.8.4.4\n")
+    settings = target / "target.env"
+    text = re.sub("(?m)^PROVIDER=.*", f"PROVIDER={provider}", settings.read_text())
+    settings.write_text(text)
 
     code, output = run(target, "scripts/down.sh", answer="acme\n")
 
@@ -186,12 +211,44 @@ def test_down_deletes_everything_and_the_server_first(target: Path) -> None:
 
 
 def test_down_remembers_a_server_that_it_could_not_delete(target: Path) -> None:
+    made(target, "server-scaleway")
     (target / "server.env").write_text("ADDRESS=8.8.4.4\n")
 
-    code, _ = run(target, "scripts/down.sh", answer="acme\n", FAILS_AT="destroy")
+    code, output = run(target, "scripts/down.sh", answer="acme\n", FAILS_AT="destroy")
 
     assert code != 0
+    assert "costs money" in output
     assert (target / "server.env").exists()
+
+
+def test_a_server_whose_installation_failed_is_not_forgotten(target: Path) -> None:
+    made(target, "server-scaleway")
+
+    code, output = run(target, "scripts/server.sh", FAILS_AT="apply")
+
+    assert code != 0
+    assert "costs money" in output
+    given = (target.parent / "environment-of-terraform").read_text()
+    assert "TF_VAR_exists=true" in given
+
+
+def test_another_provider_waits_until_the_first_server_is_gone(target: Path) -> None:
+    made(target, "server-another")
+
+    code, output = run(target, "scripts/terraform.sh", "server", "apply")
+
+    assert code != 0
+    assert "make down" in output
+    assert calls(target) == []
+
+
+def test_accounts_never_come_from_the_callers_shell(target: Path) -> None:
+    (target / "accounts.env").write_text('SCW_ACCESS_KEY="mine"\nSCW_SECRET_KEY=\n')
+
+    run(target, "scripts/terraform.sh", "auth", "plan", SCW_SECRET_KEY="another")
+
+    given = (target.parent / "environment-of-terraform").read_text().splitlines()
+    assert [one for one in given if one.startswith("SCW_")] == ["SCW_ACCESS_KEY=mine"]
 
 
 @pytest.mark.parametrize(
@@ -206,6 +263,11 @@ def test_every_provider_gives_the_same_answers(part: str, expected: set[str]) ->
     for folder in folders:
         text = "".join(file.read_text() for file in folder.glob("*.tf"))
         assert set(re.findall(r'(?m)^output "(\w+)"', text)) == expected, folder
+        # Or all targets share one state, and deleting one deletes the others
+        assert re.search(r'(?m)^ +backend "local" \{\}', text), folder
+        assert (folder / ".terraform.lock.hcl").exists()
+        if part == "server":
+            assert re.search(r'(?m)^resource "\w+" "server"', text), folder
 
 
 @pytest.mark.parametrize("fails_at", ["wait pod roam-0", "apply -f", "exec backup"])
@@ -222,3 +284,28 @@ def test_a_failed_backup_starts_pi_roam_again_and_leaves_no_copy(
     assert code != 0, output
     assert "scale statefulset roam --replicas=1" in calls(target)[-1]
     assert list((target.parent / "cluster-backups").rglob("*.tar.gz")) == []
+
+
+def test_a_backup_says_when_pi_roam_stays_stopped(target: Path) -> None:
+    kubectl = target.parent / "bin/kubectl"
+    kubectl.write_text(kubectl.read_text() + 'echo "some/image"\n')
+
+    code, output = run(
+        target, "scripts/backup.sh", "save", answer="acme\n", FAILS_AT="--replicas=1"
+    )
+
+    assert code != 0
+    assert "still stopped" in output
+
+
+def test_restore_refuses_a_file_that_is_no_backup(target: Path) -> None:
+    other = target.parent / "other.tar.gz"
+    subprocess.run(["tar", "-czf", other, "-C", target, "target.env"], check=True)
+
+    code, output = run(
+        target, "scripts/backup.sh", "restore", str(other), answer="acme\n"
+    )
+
+    assert code != 0
+    assert "whole backup" in output
+    assert calls(target) == []

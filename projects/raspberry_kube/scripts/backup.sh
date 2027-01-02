@@ -16,8 +16,9 @@ case "$action" in
     # zsh and make leave the ~ of FILE=~/copy as it is
     # shellcheck disable=SC2088
     [[ $file != "~/"* ]] || file=$HOME/${file#*/}
-    if [[ ! -s $file ]] || ! gzip -t "$file"; then
-      echo "Name a whole backup: make restore FILE=..." >&2
+    # Reads all of it, and looks for the folder that only Pi Roam's files have
+    if [[ ! -s $file ]] || ! listed=$(tar -tzf "$file") || ! grep -qx '\./home/' <<< "$listed"; then
+      echo "That isn't a whole backup of Pi Roam: make restore FILE=..." >&2
       exit 1
     fi
     what="This replaces every session and setting of Pi Roam on $DOMAIN with $file." ;;
@@ -34,9 +35,13 @@ image=$(roam get statefulset roam -o jsonpath='{.spec.template.spec.containers[?
 confirm "$what" || exit 1
 
 finish() {
+  local code=$?
   roam delete pod backup --ignore-not-found --grace-period=1 > /dev/null || true
-  roam scale statefulset roam --replicas=1 > /dev/null ||
+  if ! roam scale statefulset roam --replicas=1 > /dev/null; then
     echo "Pi Roam is still stopped. Run make deploy in pi_roam." >&2
+    code=1
+  fi
+  exit "$code"
 }
 trap finish EXIT
 roam scale statefulset roam --replicas=0 > /dev/null
