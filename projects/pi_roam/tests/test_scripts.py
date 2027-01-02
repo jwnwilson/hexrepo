@@ -88,6 +88,27 @@ def test_deploy_applies_everything_and_shows_no_secret(cluster: Path) -> None:
     assert ROAM_ENV["OAUTH2_PROXY_CLIENT_SECRET"] not in shown
 
 
+def test_deploy_downloads_the_images_before_it_stops_anything(cluster: Path) -> None:
+    code, output = run(cluster, "deploy.sh")
+    steps = recorded(cluster, "calls").splitlines()
+    downloaded = next(n for n, step in enumerate(steps) if step.startswith("wait "))
+
+    assert code == 0, output
+    assert downloaded < steps.index("apply -f -")
+
+    # GitHub does only this before it waits for the agents
+    (cluster / "bin/applied").unlink()
+    only = ("--keep-secrets", "--only-download")
+    code, output = run(cluster, "deploy.sh", *only, SECRETS_VERSION="c" * 64)
+    assert code == 0, output
+    assert recorded(cluster, "calls").count("\nwait ") == 2
+    assert recorded(cluster, "applied") == ""
+
+    code, _ = run(cluster, "deploy.sh", PULL_EXIT="1")
+    assert code == 1
+    assert recorded(cluster, "applied") == ""
+
+
 def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
     run(cluster, "deploy.sh")
 
@@ -224,7 +245,7 @@ def test_github_deploys_without_the_secrets(cluster: Path) -> None:
     assert code == 0, output
     assert secrets_versions(cluster) == ["c" * 64] * RESTARTED
     assert "kind: Secret" not in recorded(cluster, "applied")
-    assert "delete" not in recorded(cluster, "calls")
+    assert "delete secret" not in recorded(cluster, "calls")
 
 
 def test_github_deploy_needs_an_earlier_install(cluster: Path) -> None:

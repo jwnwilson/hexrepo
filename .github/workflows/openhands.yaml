@@ -46,6 +46,7 @@ env:
     projects/openhands/infra/k3s/app
     projects/openhands/src
     projects/openhands/scripts/k3s-deploy.sh
+    projects/openhands/scripts/pull-images.sh
     :!projects/openhands/apps/task-board/test
 
 permissions:
@@ -132,6 +133,9 @@ jobs:
         kubectl get namespace openhands
         # This log is public, so hide the home network's addresses if an error shows one
         kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    # Before the wait, or an agent could start during the download and be interrupted
+    - name: Download the images
+      run: ./scripts/k3s-deploy.sh --keep-secrets --only-download
     - name: Wait until no agent is working
       if: ${{ !inputs.skip_wait }}
       run: ./scripts/wait-for-agents.sh openhands

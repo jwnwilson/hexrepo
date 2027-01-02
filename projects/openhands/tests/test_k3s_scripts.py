@@ -125,6 +125,7 @@ case "$*" in
   "create -f - -o jsonpath"*) 
     # One answer for each question
     sed -n "s/^kind: .*/${AGENT_ALLOWED-false} /p" ;;
+  "wait "*) exit "${PULL_EXIT:-0}" ;;
   "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
   "exec "*) exit "${EXEC_EXIT:-0}" ;;
   "get secret login "*) printf %s "${CLUSTER_HOST-UI_HOST}" | base64 ;;
@@ -166,6 +167,26 @@ def test_deploy_applies_everything(cluster: Path) -> None:
     assert result.returncode == 0, result.stderr
     for expected in ("name: github-app-key", "name: login-emails", "kind: StatefulSet"):
         assert expected in applied(cluster)
+
+
+def test_deploy_downloads_the_images_before_it_stops_anything(cluster: Path) -> None:
+    result = run(cluster, "k3s-deploy.sh")
+    steps = calls(cluster).splitlines()
+    downloaded = next(n for n, step in enumerate(steps) if step.startswith("wait "))
+
+    assert result.returncode == 0, result.stderr
+    assert downloaded < steps.index("apply -f -")
+
+    # GitHub does only this before it waits for the agents
+    (cluster / "bin/applied").unlink()
+    only = run(cluster, "k3s-deploy.sh", "--keep-secrets", "--only-download")
+    assert only.returncode == 0, only.stderr
+    assert calls(cluster).count("\nwait ") == 2
+    assert applied(cluster) == ""
+
+    assert run(cluster, "k3s-deploy.sh", PULL_EXIT="1").returncode == 1
+    # Not even a secret, or the next deploy wouldn't see that it changed
+    assert applied(cluster) == ""
 
 
 def test_deploy_opens_the_network_to_the_kubernetes_api_only(cluster: Path) -> None:
@@ -321,7 +342,7 @@ def test_github_deploys_without_the_secrets(cluster: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "kind: StatefulSet" in applied(cluster)
     assert "kind: Secret" not in applied(cluster)
-    assert "delete" not in calls(cluster)
+    assert "delete secret" not in calls(cluster)
     assert "rollout restart" not in calls(cluster)
     assert f"https://{UI_HOST}" in result.stdout
 

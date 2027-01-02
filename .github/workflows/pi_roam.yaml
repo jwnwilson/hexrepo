@@ -66,6 +66,7 @@ env:
     projects/openhands/src/harness
     projects/openhands/src/harness_helper
     projects/pi_roam/scripts/deploy.sh
+    projects/openhands/scripts/pull-images.sh
     projects/pi_roam/scripts/render.sh
     projects/pi_roam/scripts/check-sandboxes.sh
     projects/pi_roam/scripts/sandbox-settings.sh
@@ -194,6 +195,11 @@ jobs:
         kubectl get namespace pi-roam
         # This log is public, so hide the home network's addresses if an error shows one
         kubectl get nodes -o jsonpath='{range .items[*].status.addresses[?(@.type=="InternalIP")]}::add-mask::{.address}{"\n"}{end}'
+    # Before the wait, or an agent could start during the download and be interrupted
+    - name: Download the images
+      env:
+        IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+      run: ./scripts/deploy.sh --keep-secrets --only-download
     - name: Wait until no agent is working
       if: ${{ !inputs.skip_wait }}
       run: ../openhands/scripts/wait-for-agents.sh pi-roam

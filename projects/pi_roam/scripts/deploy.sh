@@ -1,19 +1,22 @@
 #!/bin/bash
 # Checks the settings, then installs or updates Pi Roam on the K3s cluster.
 # With --keep-secrets it needs no settings, and leaves the ones on the cluster as
-# they are. GitHub deploys that way.
+# they are. GitHub deploys that way. With --only-download as well, it stops after it has
+# downloaded the images. GitHub waits for working agents after that, not before.
 # It keeps the image that is running, unless IMAGE_DIGEST names another.
 set -euo pipefail
 shopt -s extglob
 
 NAMESPACE=pi-roam
-ROLLOUT_TIMEOUT=10m # The first download is over 1 GB
+ROLLOUT_TIMEOUT=10m
 SANDBOX_TRIES=120 # The same, with 5 seconds between them
 
-case "${1:-}" in
+only_downloads=false
+case "$*" in
   "") keeps_secrets=false ;;
   --keep-secrets) keeps_secrets=true ;;
-  *) echo "Usage: deploy.sh [--keep-secrets]" >&2; exit 1 ;;
+  "--keep-secrets --only-download") keeps_secrets=true only_downloads=true ;;
+  *) echo "Usage: deploy.sh [--keep-secrets [--only-download]]" >&2; exit 1 ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -168,10 +171,16 @@ wait_for_sandboxes() {
   done
 }
 
+pod_id() { kubectl get pod roam-0 -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.metadata.uid}'; }
+
 kubectl apply -f infra/app/namespace.yaml
+../openhands/scripts/pull-images.sh "$NAMESPACE" "$staging/app.yaml" "$AGENT_NODE"
+if "$only_downloads"; then exit 0; fi
+old_pod=$(pod_id)
 if ! "$keeps_secrets"; then save_secrets; fi
 save_settings
 prepare_sandboxes
+SECONDS=0
 # One line for each address, or none
 awk -v addresses="$blocked" -v api="$kubernetes_api" '
   BEGIN { count = split(addresses, each, " ") }
@@ -186,6 +195,7 @@ restart_sandboxes
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/hooks --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT"
+[[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."
 kubectl rollout status -n "$NAMESPACE" deployment/whisper --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-manager --timeout="$ROLLOUT_TIMEOUT"
 wait_for_sandboxes
