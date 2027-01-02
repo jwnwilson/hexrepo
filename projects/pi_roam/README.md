@@ -254,6 +254,15 @@ The board works while tasks are paused.
 
 Open **Usage** in the sidebar, above your sessions. Only admins have that entry. To see it beside a chat, press `Cmd+K` or `Ctrl+K` in a session and choose **Open usage pane**.
 
+**Breakdown**, at the top of that page, is our own. It adds up the same tokens by **Project**, **Person**, **Session** or **Model**, and you can narrow it to one project, one person, or both. The charts below follow your choice, and the 7 or 30 days.
+
+- **A session counts for whoever started it**, even if others write in it. Tasks from Notion have a line of their own, **Notion tasks**.
+- **A session counts for the project it is in now**, so moving it takes its earlier use along.
+- **Archived earlier:** Pi Roam doesn't say whose an archived or deleted session was, so the plugin notes that within a minute of its first use. Sessions archived before this was added are together as **Archived or deleted earlier**.
+- **Only admins of the whole Pi Roam see it.** They can open every project anyway, private ones too.
+
+About all of the figures:
+
 - **It covers every session on this Pi Roam**, and starts counting when it is installed. Earlier use isn't added to the totals, but the list of cache misses can show some.
 - **Costs are estimates.** The [Claude Console](https://platform.claude.com/) has the real ones. Models on a ChatGPT plan may show a cost that you don't pay.
 - **Friends see these totals too**, with the names of the models, if they can sign in. They only see details of sessions that they can read.
@@ -480,7 +489,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 - **The agent can restart and resize the sandboxes** too, because it runs beside Pi Roam, whose page does that through a small service. That service can do nothing else, and never deletes files. It keeps to the page's highest and lowest numbers, but it doesn't know who uses a sandbox, so an agent could switch off one in use. This is about sessions on **This device** again: a sandbox can't reach it.
 - **The agent can read the cluster**, but not its secrets, once you run `make agent-access-on` in [raspberry_kube](../raspberry_kube/README.md#let-the-agents-use-the-cluster). Plugins can too.
 - **Plugins run inside the server**, with all its access. Read one before you add it. Ours is in [plugin](plugin/README.md), and [Automations](#run-tasks-on-a-schedule), [Whiteboard](#draw-on-a-whiteboard), [Usage](#see-what-the-agents-use), [Plan](#plan-work-with-an-agent), [Goals](#give-an-agent-a-goal), [Images](#work-with-images) and [dictation](#dictate-a-message) are other people's, each fixed to one commit in `image/Dockerfile`. Pi Roam doesn't start without them.
-- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile` (`VERSION`), `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`.
+- **Upgrading** can convert the data with no way back. Change the version in `image/Dockerfile`, `Makefile` (`VERSION`), `scripts/check-image.sh`, `infra/app/kustomization.yaml` and `plugin/package.json` (then run `npm install --ignore-scripts` there). Run `make lint` and `make test`, because the plugin uses Pi Roam's own interfaces. The Automations and dictation plugins may need a newer commit too: change it in `image/Dockerfile` and `plugin/package.json`, and check that `infra/app/hooks.conf` still passes on every header that Automations reads. So may Whiteboard: change it in `image/Dockerfile`, run `make image` and `make check-image`, and draw on a board. And so may Usage, Goals, Images and Plan: change the commit in all of their lines in `image/Dockerfile`, and in `plugin/package.json`. If Images or Plan needs other packages, change them in `image/rcarmo` and `plugin/package.json`. Check that agents still can't start a goal with a new tool: `plugin/goal-gate.ts`. Look at the Usage page too, because it draws the Usage plugin's charts itself.
 - **Install only `@earendil-works/pi-roam`** from npm. The package called plain `pi-roam` is somebody else's.
 - Docker can't limit the memory of single containers, only of all of them together (4 GB).
 

@@ -135,15 +135,18 @@ async function sessionsBelow(place: WorkspaceId, ctx: ServerCtx) {
 	);
 }
 
-/** The name of the person who started a session, or empty if it wasn't a person, and whether it is for a task. */
-export async function starterOf(session: WorkspaceId, ctx: ServerCtx): Promise<{ by: string; isTask: boolean }> {
+export type Starter = { readonly by: string; readonly person: PersonId | ""; readonly isTask: boolean };
+
+/** The name and ID of the person who started a session, or empty if it wasn't a person, and whether it is for a task. */
+export async function starterOf(session: WorkspaceId, ctx: ServerCtx): Promise<Starter> {
 	const store = await ctx.get(ConversationStore, {});
 	const tasks = await store.rows.ofSession.page({ session: session as string as SessionId }, 1, ctx);
 	const { list } = await ctx.get(ShareList, { workspace: session, thing: "" as ThingId });
 	const { rows } = await until(list, () => true, ctx);
 	// Pi Roam itself gives only the starter a role in the session. Everyone else's comes from its project
 	const maker = rows.find(({ party, by, rowHere }) => party.kind === "person" && by.kind === "system" && rowHere);
-	return { by: maker?.name ?? "", isTask: tasks.items.length > 0 };
+	const person = maker?.party.kind === "person" ? maker.party.person : "";
+	return { by: maker?.name ?? "", person, isTask: tasks.items.length > 0 };
 }
 
 /**
