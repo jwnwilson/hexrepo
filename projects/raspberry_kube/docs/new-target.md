@@ -1,6 +1,6 @@
 # Set up a cluster on a rented server
 
-This guide takes you from nothing to agents that turn Notion tasks into pull requests on your own repository. It uses one Scaleway server, a domain of yours, and Auth0 for signing in. You need no knowledge of this repo.
+This guide takes you from nothing to agents that turn Notion tasks into pull requests on your own repository. It uses one server at Scaleway or [Azure](#on-azure), a domain of yours, and Auth0 for signing in. You need no knowledge of this repo.
 
 ```
 People ------------> 443 -> Traefik -> Auth0 login -> Pi Roam -> sandboxes, where the agents work
@@ -154,9 +154,27 @@ make down TARGET=~/clusters/acme
 
 It deletes the server first, then the DNS records and the Auth0 applications, and asks each time. **Then look in Scaleway's console that no server is left**, because that is what costs money. Delete the GitHub App, the Notion connection, the Claude key and the Scaleway key yourself.
 
+## On Azure
+
+The same steps, with these differences:
+
+| Step | On Azure |
+|---|---|
+| **Cost** | About €6.90 a day in West Europe: €6.20 for the server, and the rest for its disk and address ([prices](https://azure.microsoft.com/en-us/pricing/calculator/)). Traffic out above 100 GB a month is extra |
+| **Size** | 4 cores and 32 GB |
+| **Programs** | `brew install azure-cli` too |
+| **Account** | A subscription where you are **Contributor** or **Owner**, with a budget alert. Run `az login`, then put the ID that `az account show --query id -o tsv` prints in `accounts.env`, as `ARM_SUBSCRIPTION_ID`. It needs no other key |
+| **Quota** | In the portal, under **Quotas > Compute**, `Standard EASv5 Family vCPUs` must allow 4 in your region. New subscriptions often start lower, and a request can take a day |
+| **Settings** | `PROVIDER=azure`. For DNS, `scaleway` still works if it manages your domain. Otherwise `manual` shows the records to make |
+| **Another region or size** | In `server.tfvars`: see [server/azure](../infra/tf/server/azure/variables.tf). Once there is a server, changing the region does nothing |
+| **Your address changed** | Azure's own firewall uses `ADMIN_ADDRESSES` too, and `make up` updates it first, from anywhere. If the server still refuses you, run that `nft` command in the portal, under **Run command > RunShellScript** |
+| **Remove it** | Everything is in the resource group `<target's name>-cluster`. Check in the portal that it is gone. `make down` stops if you put something else in it |
+
+**Switching off the server in the portal** stops most of its cost, but not that of the disk and address. It must say `Stopped (deallocated)`.
+
 ## Use another provider
 
-Everything above the server is the same for all of them. A new provider, such as Azure, needs one folder, [infra/tf/server](../infra/tf/server)`/<name>`, with the same three outputs as the others:
+Everything above the server is the same for all of them. A new provider needs one folder, [infra/tf/server](../infra/tf/server)`/<name>`, with the same three outputs as the others:
 
 | Output | What it is |
 |---|---|
@@ -164,10 +182,10 @@ Everything above the server is the same for all of them. A new provider, such as
 | `ssh_user` | Who signs in, and may use `sudo` without a password |
 | `blocked_addresses` | What agents must not reach besides the server itself, such as the provider's internal services |
 
-- It gets the variables `name` and `ssh_public_key`, and `exists`, which is true once it has made a server.
+- It gets the variables `name`, `ssh_public_key` and `admin_addresses`, and `exists`, which is true once it has made a server. Leave out what it doesn't need.
 - Name the machine itself `server`, as in `resource "..." "server"`, and include `backend "local" {}`. The scripts refuse a folder without the second.
 - Run `terraform init -backend=false` in it once, and commit the `.terraform.lock.hcl` that makes.
 
 Then set `PROVIDER=<name>`. DNS and logins work the same way, in `infra/tf/dns` and `infra/tf/auth`. `make tf-test` and OpenHands' tests check each folder.
 
-If the provider's own firewall blocks ports, open 80 and 443 for everybody, and 22 and 6443 for `ADMIN_ADDRESSES`.
+If the provider's own firewall blocks ports, open 80 and 443 for everybody, and 22 and 6443 for `admin_addresses`. If the server only knows a private address, add its public one to `blocked_addresses`.
