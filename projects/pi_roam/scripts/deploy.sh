@@ -207,8 +207,13 @@ start_roam() {
 if ! start_roam; then
   # Pi Roam doesn't start with a plugin that fails. The pod tries again by itself
   ./scripts/update-code.sh undo "$staging"
-  kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT" &&
+  # It may also have started with the new ones already, and keeps those until it loads again
+  if kubectl rollout status -n "$NAMESPACE" statefulset/roam --timeout="$ROLLOUT_TIMEOUT" &&
+    ./scripts/update-code.sh reload "$staging"; then
     echo "Pi Roam runs, with the old plugin and task rules." >&2
+  else
+    echo "Pi Roam may not run the old plugin and task rules. Look at 'make logs'." >&2
+  fi
   exit 1
 fi
 [[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "Pi Roam restarted, and was away for up to $SECONDS seconds."

@@ -192,10 +192,12 @@ report "loads the old plugin again" update_plugin 4 'console.log("version 4");' 
 
 # A deploy that restarts Pi Roam too. Kubernetes starts a stopped container again
 stops_with_a_broken_plugin() {
+  local running
   send_plugin 5 'this is not code'
   docker restart "$NAME"
   for _ in {1..60}; do
-    [[ $(docker inspect -f '{{.State.Running}}' "$NAME") == true ]] || return 0
+    running=$(docker inspect -f '{{.State.Running}}' "$NAME") || return 1
+    [[ "$running" != false ]] || return 0
     sleep 2
   done
   return 1
