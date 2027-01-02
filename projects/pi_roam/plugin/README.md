@@ -25,7 +25,7 @@ Every 30 seconds it starts the task rules, a Python program that OpenHands also 
 | `fork.tsx`, `fork.module.css` | Show **Fork from here** under each answer, and the line in a fork that leads back |
 | `forks.ts` | Makes the fork: checks who asks, has Pi Roam make a session like the original as that person, and has the history copied |
 | `suggestions.tsx`, `suggestions.module.css` | Shows the suggested replies under the composer: the boxes a finished reply ends with, and a click sends one |
-| `suggestions-section.ts`, `suggestions-text.ts` | Asks the agent to end a finished reply with them, and reads the line back. The format is OpenHands' (`apps/chat-extras`), so change both together |
+| `suggestions-section.ts`, `suggestions-text.ts` | Asks the agent to end a finished reply with them, and reads the line back. The format is OpenHands' (`apps/chat-extras`). The line is stripped from a task's comment in `harness_helper/adaptor/pi_roam.py`, and `adaptor/openhands.py` has its own copy: change all of them together |
 | `automation-gate.ts` | Stops agents from using the Automations plugin |
 | `goal-gate.ts` | Stops agents from starting or resuming a goal |
 | `history.ts`, `worker.ts` | Read and write a session's history, inside that session's own process |

@@ -157,6 +157,26 @@ def test_an_unknown_session_is_not_found() -> None:
         agent.last_message("c-1")
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ('Done.\n<!-- suggestions: ["Open a PR"] -->\n', "Done."),
+        ('<!-- suggestions: ["a"] -->', ""),
+        ('Done. <!-- suggestions: ["a"] -->', "Done."),
+        # A dropped task's marker is read from what is left, so the line must not hide it
+        (
+            'Task dropped.\n<!-- task: closed -->\n<!-- suggestions: ["Reopen it"] -->',
+            "Task dropped.\n<!-- task: closed -->",
+        ),
+        ("Kept <!-- a note -->", "Kept <!-- a note -->"),
+    ],
+)
+def test_hidden_suggestions_stay_out_of_notion(message: str, expected: str) -> None:
+    agent = PiRoamAgent(StringIO(json.dumps({"ok": message}) + "\n"), StringIO())
+
+    assert agent.last_message("c-1") == expected
+
+
 def test_needs_nothing_from_openhands() -> None:
     # The Pi Roam image has only this package and httpx
     code = (

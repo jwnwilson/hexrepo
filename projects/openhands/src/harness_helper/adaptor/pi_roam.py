@@ -1,6 +1,7 @@
 """Asks the Pi Roam plugin about its sessions."""
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import TextIO
@@ -8,6 +9,11 @@ from typing import TextIO
 from harness_helper.adaptor.notion_markdown import safe_link
 from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
 from harness_helper.domain.models import Notice, Task
+
+# The hidden line of suggested replies, which the chat shows as boxes. The same as adaptor/openhands.py, which
+# reads it in OpenHands' replies: change both together. See projects/pi_roam/plugin/suggestions-text.ts.
+HIDDEN = r"<!-- suggestions: (?:(?!-->).)*-->"
+SUGGESTIONS = re.compile(rf"^[ \t]*{HIDDEN}[ \t]*(?:\n|\Z)|{HIDDEN}\s*\Z", re.MULTILINE)
 
 
 class PiRoamAgent:
@@ -116,7 +122,8 @@ class PiRoamAgent:
     def last_message(self, conversation_id: str) -> str:
         message = self._ask("last_message", conversation_id)
         if isinstance(message, str):
-            return message
+            # Notion must not get the line, and the task's marker is read from what is left
+            return SUGGESTIONS.sub("", message).strip()
         raise ServiceError("Pi Roam sent an unexpected last message")
 
     def failure(self, conversation_id: str, since: datetime | None) -> str:
