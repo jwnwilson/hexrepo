@@ -2,6 +2,8 @@
 
 OpenHands copies an App when it is installed, so every deploy does this. It reads the
 new one before it deletes the old, so one that it refuses leaves the old one in place.
+Except while the backend of any App runs: then the old one goes first, and if the new one
+is refused, there is none until this runs again.
 """
 
 import logging

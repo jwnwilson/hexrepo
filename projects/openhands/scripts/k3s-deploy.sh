@@ -55,7 +55,8 @@ fi
 ./scripts/check-agent-permissions.sh "$NAMESPACE"
 kubernetes_api=$(./scripts/kubernetes-api-address.sh)
 apply() { # label selector
-  sed "s/KUBERNETES_API/$kubernetes_api/" "$staging/app.yaml" | kubectl apply -l "$1" -f -
+  sed "s/KUBERNETES_API/$kubernetes_api/; s/SECRET_VERSIONS/${secret_versions:-}/" "$staging/app.yaml" |
+    kubectl apply -l "$1" -f -
 }
 
 save_secret() { # name, source...
@@ -115,17 +116,21 @@ apply "app!=harness-helper"
 # Pods only read these secrets when they start
 if [[ "$saved" == *configured* ]]; then
   echo "A secret changed, so OpenHands is restarting."
-  # Not there before its first deploy
-  helper=$(kubectl get deployment harness-helper -n "$NAMESPACE" --ignore-not-found -o name)
-  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login deployment/sandbox-login \
-    ${helper:+deployment/harness-helper}
+  kubectl rollout restart -n "$NAMESPACE" statefulset/canvas deployment/login deployment/sandbox-login
 fi
 kubectl rollout status -n "$NAMESPACE" deployment/login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" deployment/sandbox-login --timeout="$ROLLOUT_TIMEOUT"
 kubectl rollout status -n "$NAMESPACE" statefulset/canvas --timeout="$ROLLOUT_TIMEOUT"
 [[ -z "$old_pod" || "$(pod_id)" == "$old_pod" ]] || echo "OpenHands restarted, and was away for up to $SECONDS seconds."
 # Only now, because an older version has the helper in OpenHands' pod, and two of them
-# could start the same task
+# could start the same task. It restarts if a secret changed since its pod was made, also if
+# that was in a deploy that failed
+secret_versions=$(kubectl get secret canvas github-app github-app-key -n "$NAMESPACE" \
+  -o jsonpath='{.items[*].metadata.resourceVersion}')
+if [[ ! "$secret_versions" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
+  echo "Kubernetes didn't give the versions of the harness helper's secrets." >&2
+  exit 1
+fi
 apply "app=harness-helper"
 
 failed=false

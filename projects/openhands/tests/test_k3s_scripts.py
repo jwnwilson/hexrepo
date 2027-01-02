@@ -132,7 +132,7 @@ case "$*" in
   "rollout status"*deployment/board*) exit "${BOARD_EXIT:-0}" ;;
   "rollout status"*statefulset/canvas*) exit "${CANVAS_EXIT:-0}" ;;
   "rollout status"*deployment/harness-helper*) exit "${HELPER_EXIT:-0}" ;;
-  "get deployment harness-helper"*) printf %s "${HELPER:-}" ;;
+  "get secret canvas github-app github-app-key "*) printf %s "${VERSIONS-11 12 13}" ;;
   "exec -i "*) cat > "$here/sent.tar"; exit "${SEND_EXIT:-0}" ;;
   "get secret login "*) printf %s "${CLUSTER_HOST-UI_HOST}" | base64 ;;
   "get secret "*) exit "${SECRETS_EXIT:-0}" ;;
@@ -267,18 +267,27 @@ def test_deploy_only_interrupts_work_when_a_secret_changed(
     assert calls(cluster).count("rollout restart") == restarts
 
 
-@pytest.mark.parametrize("helper", ["", "deployment.apps/harness-helper"])
-def test_a_changed_secret_reaches_the_helper_even_if_openhands_then_fails(
-    cluster: Path, helper: str
+def test_a_changed_secret_reaches_the_helper_even_after_a_failed_deploy(
+    cluster: Path,
 ) -> None:
-    """The next deploy would no longer see that the secret changed."""
-    env = {"SECRET_STATE": "configured", "HELPER": helper, "CANVAS_EXIT": "1"}
-    run(cluster, "k3s-deploy.sh", **env)
+    """The next deploy no longer sees that a secret changed, but its version stays new."""
+    env = {"SECRET_STATE": "configured", "CANVAS_EXIT": "1"}
+    assert run(cluster, "k3s-deploy.sh", **env).returncode == 1
+    assert LAST not in calls(cluster)
 
-    (restart,) = [
-        one for one in calls(cluster).splitlines() if one.startswith("rollout restart")
-    ]
-    assert ("deployment/harness-helper" in restart) is bool(helper)
+    assert run(cluster, "k3s-deploy.sh").returncode == 0
+    assert "secret-versions: 11 12 13" in applied(cluster)
+
+
+@pytest.mark.parametrize("versions", ["", "11 12"])
+def test_the_helper_is_left_alone_if_its_secrets_are_unknown(
+    cluster: Path, versions: str
+) -> None:
+    result = run(cluster, "k3s-deploy.sh", VERSIONS=versions)
+
+    assert result.returncode == 1
+    assert "versions of the harness helper's secrets" in result.stderr
+    assert LAST not in calls(cluster)
 
 
 def test_deploy_stops_before_the_cluster_when_a_setting_is_missing(

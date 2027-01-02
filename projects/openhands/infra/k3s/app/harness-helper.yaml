@@ -17,6 +17,8 @@ spec:
   template:
     metadata:
       labels: {app: harness-helper}
+      # The deploy fills this in, so that a changed secret starts a new pod
+      annotations: {secret-versions: SECRET_VERSIONS}
     spec:
       hostUsers: false
       automountServiceAccountToken: false
