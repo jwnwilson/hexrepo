@@ -4,14 +4,15 @@ import re
 from pathlib import Path
 
 import pytest
-from stand_ins import PROJECT, run, stand_in
+from stand_ins import run, stand_in
 
 # Every check passes, except a command that contains $BROKEN
 KUBECTL = r"""
 echo "$*" >> "$(dirname "$0")/calls"
 if [[ -n "${BROKEN:-}" && "$*" == *"$BROKEN"* ]]; then exit 1; fi
 case "$*" in
-  "get node "*|"get endpointslices"*) echo 203.0.113.7 ;;
+  "get node "*) echo "${NODE_ADDRESS-10.0.0.7}" ;;
+  "get endpointslices"*) echo 203.0.113.7 ;;
   "get pod roam-0 "*) echo 203.0.113.20 ;;
   "get pod -n pi-roam -l app=sandbox-manager "*) echo sandbox-manager-1 ;;
   "get pod sandbox-manager-1 "*) echo 203.0.113.25 ;;
@@ -36,8 +37,6 @@ def checked(project: Path) -> Path:
     stand_in(project, "kubectl", KUBECTL)
     stand_in(project, "curl", CURL)
     stand_in(project, "sleep", "")
-    shared = project.parent / "raspberry_kube"
-    shared.symlink_to(PROJECT.parent / "raspberry_kube")
     (project / "infra/app/sandbox-defaults").write_text("3 4 4")
     return project
 
@@ -98,3 +97,16 @@ def test_one_problem_fails_it(checked: Path, env: dict[str, str], failed: str) -
     assert code == 1
     assert failed in output
     assert f"ok    {failed}" not in output
+
+
+def test_a_rented_server_has_no_router_or_openhands(checked: Path) -> None:
+    target = checked.parent / "raspberry_kube/targets/home/target.env"
+    text = target.read_text().replace('"openhands pi_roam"', "pi_roam")
+    target.write_text(text)
+
+    code, output = run(checked, "verify.sh", NODE_ADDRESS="203.0.113.7")
+
+    assert code == 0, output
+    assert "router" not in output
+    assert "OpenHands" not in output
+    assert "ok    agent cannot reach the node's SSH" in output

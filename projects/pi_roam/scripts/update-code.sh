@@ -29,7 +29,8 @@ send() {
   saved | jq -n '{apiVersion: "v1", kind: "List", items: [inputs | .items[] |
     {apiVersion, kind, metadata: {name: .metadata.name}, data}]}' > "$old"
   kubectl kustomize --load-restrictor LoadRestrictionsNone infra/app/code > "$staging/code.yaml"
-  put "$staging/code.yaml"
+  # Some of them can have changed before one is refused
+  put "$staging/code.yaml" || { undo; exit 1; }
 }
 
 in_pod() { kubectl exec roam-0 -n "$NAMESPACE" -c roam -- "$@"; }

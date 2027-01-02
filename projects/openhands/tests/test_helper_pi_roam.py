@@ -240,7 +240,7 @@ def notion(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeNotion:
         "NOTION_TOKEN": "x",
         "NOTION_DATABASE_ID": "db",
         "NOTION_VIEW_ID": "view",
-        "TASK_REPOSITORY": "o/r",
+        "TASK_REPOSITORY": "o/hexrepo",
     }
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
@@ -306,7 +306,7 @@ def test_the_board_changes_the_project_for_tasks_without_one(
     assert default() == "Hexrepo"
     assert ask('{"do": "project", "name": " My  tools "}\n') == {"ok": {}}
     assert default() == "My tools"
-    assert ProjectChoice(tmp_path).default() == "My tools"
+    assert ProjectChoice(tmp_path, "Hexrepo").default() == "My tools"
 
 
 def test_the_board_says_when_notion_is_not_set_up() -> None:

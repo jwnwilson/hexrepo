@@ -1,5 +1,5 @@
-# Render with scripts/render.sh, which fills in the sandboxes' number and
-# size, and repeats preview.yaml for each address. It needs
+# Render with scripts/render.sh, which fills in the target's settings and the
+# sandboxes' number and size, and repeats preview.yaml for each address. It needs
 # --load-restrictor LoadRestrictionsNone, because the GitHub token job and Docker's
 # user list are shared with projects/openhands.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -21,12 +21,12 @@ images:
   # scripts/deploy.sh puts the digest here: the image that GitHub just built, or
   # the one that is running
   - name: pi-roam
-    newName: ghcr.io/jwnwilson/pi-roam
+    newName: PI_ROAM_IMAGE
     newTag: 1.12.0@IMAGE_DIGEST
   # The same image, for the sandboxes and what manages them. Its digest only changes
   # with their files, so that a change for one part doesn't restart the other
   - name: pi-roam-sandbox
-    newName: ghcr.io/jwnwilson/pi-roam
+    newName: PI_ROAM_IMAGE
     newTag: 1.12.0@SANDBOX_IMAGE_DIGEST
   # Only for its Python, which runs the GitHub token job as in OpenHands
   - name: agent-canvas

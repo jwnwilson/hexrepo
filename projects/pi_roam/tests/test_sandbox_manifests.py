@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from rendered import (
-    PRIVATE_NETWORKS,
+    BLOCKED,
     RENDER,
     Manifest,
     container,
@@ -190,7 +190,7 @@ def test_sandboxes_reach_only_dns_and_the_internet(manifests: list[Manifest]) ->
     assert dns == roams_dns
     (destination,) = internet["to"]
     assert destination["ipBlock"]["cidr"] == "0.0.0.0/0"
-    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+    assert set(destination["ipBlock"]["except"]) == BLOCKED
 
 
 def test_a_new_size_restarts_no_sandbox_by_itself(manifests: list[Manifest]) -> None:

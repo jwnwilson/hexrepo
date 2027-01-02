@@ -9,6 +9,8 @@ MOST=5
 PUBLIC_KEY='^(ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43})( [A-Za-z0-9@._-]+)?$'
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source ../raspberry_kube/scripts/target.sh
 settings=$(./scripts/sandbox-settings.sh)
 number=${settings%% *}
 

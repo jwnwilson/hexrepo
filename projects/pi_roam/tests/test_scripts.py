@@ -192,7 +192,7 @@ def test_deploy_stops_when_the_address_differs(cluster: Path) -> None:
     code, output = run(cluster, "deploy.sh")
 
     assert code == 1
-    assert "ingress.yaml" in output
+    assert "target.env" in output
     assert recorded(cluster, "applied") == ""
 
 

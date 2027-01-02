@@ -8,7 +8,7 @@ import subprocess
 import pytest
 import yaml
 from rendered import (
-    PRIVATE_NETWORKS,
+    BLOCKED,
     RENDER,
     Manifest,
     container,
@@ -303,7 +303,7 @@ def test_only_the_login_reaches_a_preview(five: list[Manifest]) -> None:
         assert policy["spec"]["ingress"] == like["ingress"]
         dns, _, auth0 = policy["spec"]["egress"]
         assert [dns, auth0] == [like["egress"][0], like["egress"][2]]
-        assert set(auth0["to"][0]["ipBlock"]["except"]) == PRIVATE_NETWORKS
+        assert set(auth0["to"][0]["ipBlock"]["except"]) == BLOCKED
     for deployment in previews(five, "Deployment").values():
         item = container(pod(deployment), "filter")
         assert item["ports"] == [{"name": "http", "containerPort": LOGIN_PORT}]

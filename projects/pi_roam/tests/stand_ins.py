@@ -10,6 +10,7 @@ from harness.settings import APP_KEY_FILE, required_names
 
 PROJECT = Path(__file__).resolve().parents[1]
 OPENHANDS = PROJECT.parent / "openhands"
+KUBE = PROJECT.parent / "raspberry_kube"
 UI_HOST = "roam.jwnwilson.co.uk"
 CLAUDE_KEY = "sk-ant-" + "k" * 40
 DIGEST = "sha256:" + "a" * 64
@@ -22,6 +23,7 @@ SHARED = tuple(
 )
 HOST_ENV = {name: f"value-{name.lower()}" for name in SHARED} | {
     "ALLOWED_EMAIL": "me@example.com",
+    "GITHUB_REPOSITORIES": "hexrepo,other",
     "OAUTH2_PROXY_COOKIE_SECRET": "c" * 32,
     "HCLOUD_TOKEN": "hetzner",
 }
@@ -56,6 +58,8 @@ def copy_projects(tmp_path: Path) -> Path:
             shutil.copy(source / name, target / name)
         # Both use the environment these tests run in
         (target / ".venv").symlink_to(PROJECT / ".venv")
+    for folder in ("scripts", "targets"):
+        shutil.copytree(KUBE / folder, tmp_path / KUBE.name / folder)
     write_env(tmp_path / "openhands/.env.host", HOST_ENV)
     (tmp_path / "openhands" / APP_KEY_FILE).write_text("key")
     path = tmp_path / PROJECT.name
@@ -89,11 +93,13 @@ case "$*" in
   kustomize*|*--dry-run=client*) exec "REAL_KUBECTL" "$@" ;;
 esac
 echo "$*" >> "$here/calls"
+echo "${KUBECONFIG-}" >> "$here/logins"
 # As when the cluster stops answering
 if [[ -n "${FAILS:-}" && "$*" == *"$FAILS"* ]]; then echo "No answer" >&2; exit 1; fi
 case "$*" in
-  "get node desktop-worker-01"*memory*) echo "${NODE_MEMORY-16331700Ki}" ;;
-  "get node desktop-worker-01"*) exit "${NODE_EXIT:-0}" ;;
+  "get nodes -o "*) echo "${NODES-InternalIP 10.0.0.7}" ;;
+  "get node desktop-worker-01"*memory*|"get node factory-01"*memory*) echo "${NODE_MEMORY-16331700Ki}" ;;
+  "get node desktop-worker-01"*|"get node factory-01"*) exit "${NODE_EXIT:-0}" ;;
   "get configmap agent-tasks "*) "$here/../.venv/bin/python" "$here/maps.py" get ;;
   "apply --server-side "*) "$here/../.venv/bin/python" "$here/maps.py" put "${*: -1}" ;;
   "exec roam-0 "*"sha256sum"*)
@@ -151,7 +157,7 @@ esac
 
 # The config maps with the code, as the cluster and then the pod have them
 MAPS = r"""
-import json, pathlib, shutil, sys
+import json, os, pathlib, shutil, sys
 import yaml
 
 here = pathlib.Path(__file__).parent
@@ -168,7 +174,10 @@ elif sys.argv[1] == "put":
     text = pathlib.Path(sys.argv[2]).read_text()
     found = [one for one in yaml.safe_load_all(text) if one]
     found = found[0]["items"] if found[0]["kind"] == "List" else found
-    store.write_text(json.dumps(found))
+    # Kubernetes changes them one by one, and can refuse one of them
+    halfway = os.environ.get("STOPS_HALFWAY") and sys.argv[2].endswith("code.yaml")
+    store.write_text(json.dumps(found[:1] + items[1:] if halfway else found))
+    sys.exit(1 if halfway else 0)
 elif sys.argv[1] == "sync":
     for item in items:
         folder = here / "pod" / folders[item["metadata"]["name"]]

@@ -1,5 +1,6 @@
 """Finds things in the manifests that scripts/render.sh prints."""
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -14,12 +15,18 @@ PRIVATE_NETWORKS = {
     "172.16.0.0/12",
     "192.168.0.0/16",
 }
+# scripts/deploy.sh puts the nodes' public addresses there, if they have any
+BLOCKED = PRIVATE_NETWORKS | {"BLOCKED_ADDRESSES"}
 Manifest = dict[str, Any]
 
 
-def render(*number: str) -> list[Manifest]:
+def render(*number: str, target: str = "home") -> list[Manifest]:
     rendered = subprocess.run(
-        [RENDER, *number], capture_output=True, text=True, check=True
+        [RENDER, *number],
+        env={**os.environ, "TARGET": target},
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return list(yaml.safe_load_all(rendered.stdout))
 
