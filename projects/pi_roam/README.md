@@ -476,6 +476,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | `roam-0` stays at `Init:0/2` | Its `guard` can't confirm that the home network is blocked. Run `kubectl get networkpolicy -n pi-roam` |
 | `roam-0` stays at `Init:1/2` | It can't download `kubectl`. Run `kubectl logs -n pi-roam roam-0 -c kubectl`. It retries by itself |
 | `roam-0` can't download its image | The GitHub package isn't public yet |
+| The page keeps saying **Updating or restarting** | Pi Roam doesn't answer. Look at the last run of its workflow on GitHub, then run `kubectl get pods -n pi-roam` |
 | The page keeps trying to reconnect | The Auth0 login lasts a week. Reload the page to log in again |
 | Pi Roam says that you're signed out, or not its owner | Reload the page. If that doesn't help, check that your address is first in `ALLOWED_EMAIL`, and run `make deploy`. Until it's fixed, `make login-link` prints a link that signs in one browser, once, within 10 minutes |
 | Claude doesn't answer | The key is wrong or has reached its limit. Check the Console. To replace it, run `make secret NAME=ANTHROPIC_API_KEY`, then `make deploy` |

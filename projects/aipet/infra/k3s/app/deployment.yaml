@@ -61,6 +61,11 @@ spec:
                 secretKeyRef:
                   name: aipet-server-secrets
                   key: aipet-llm-infer-path
+          # Kubernetes may send players here for a moment after it stops a pod
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             requests:
               cpu: "200m"

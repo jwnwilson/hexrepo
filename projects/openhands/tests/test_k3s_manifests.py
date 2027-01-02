@@ -278,6 +278,7 @@ def test_login_matches_the_hetzner_one(manifests: list[Manifest]) -> None:
         "OAUTH2_PROXY_UPSTREAMS": "http://canvas:8000,http://board:8010/board-api/",
         "OAUTH2_PROXY_API_ROUTES": "^/(api|board-api)/",
         "OAUTH2_PROXY_TRUSTED_PROXY_IPS": "10.42.0.0/16",
+        "OAUTH2_PROXY_CUSTOM_TEMPLATES_DIR": "/etc/login-pages",
     }
     shared = {
         name: value
@@ -288,6 +289,30 @@ def test_login_matches_the_hetzner_one(manifests: list[Manifest]) -> None:
     assert env == {**shared, **different}
     assert login["envFrom"] == [{"secretRef": {"name": "login"}}]
     assert login["image"] == hetzner["image"]
+
+
+def test_a_deploy_shows_our_page_instead_of_a_502(manifests: list[Manifest]) -> None:
+    pod = find(manifests, "Deployment", "login")["spec"]["template"]["spec"]
+    login = container(pod, "oauth2-proxy")
+    env = {item["name"]: item["value"] for item in login["env"]}
+    volume = mounts(login)[env["OAUTH2_PROXY_CUSTOM_TEMPLATES_DIR"]]
+    source = next(v for v in pod["volumes"] if v["name"] == volume)["configMap"]
+    pages = find(manifests, "ConfigMap", source["name"])["data"]
+
+    # The login looks for this file, and quietly uses its own page without it
+    assert set(pages) == {"error.html"}
+    # A `refresh` alone asks nothing when the address has a #, as sign-in links do
+    assert "location.reload()" in pages["error.html"]
+
+
+def test_a_login_finishes_its_requests_before_it_stops(
+    manifests: list[Manifest],
+) -> None:
+    for name in ("login", "sandbox-login"):
+        pod = find(manifests, "Deployment", name)["spec"]["template"]["spec"]
+        for item in containers(pod):
+            # Done by Kubernetes, because the image has no `sleep`
+            assert item["lifecycle"] == {"preStop": {"sleep": {"seconds": 5}}}
 
 
 def test_images_are_pinned(manifests: list[Manifest]) -> None:
@@ -556,9 +581,8 @@ def test_sandboxes_let_in_the_same_people_with_another_cookie(
 ) -> None:
     def settings(name: str) -> list[dict[str, str]]:
         pod = find(manifests, "Deployment", name)["spec"]["template"]["spec"]
-        assert pod["volumes"] == [
-            {"name": "emails", "secret": {"secretName": "login-emails"}}
-        ]
+        emails = {"name": "emails", "secret": {"secretName": "login-emails"}}
+        assert emails in pod["volumes"]
         return [{e["name"]: e["value"] for e in c["env"]} for c in pod["containers"]]
 
     (openhands,) = settings("login")
@@ -568,6 +592,8 @@ def test_sandboxes_let_in_the_same_people_with_another_cookie(
         "OAUTH2_PROXY_UPSTREAM_TIMEOUT",
         "OAUTH2_PROXY_API_ROUTES",
         "OAUTH2_PROXY_COOKIE_NAME",
+        # There, a 502 means that the agent's app isn't running
+        "OAUTH2_PROXY_CUSTOM_TEMPLATES_DIR",
     }
     for sandbox in settings("sandbox-login"):
         for name in set(openhands) - allowed_to_differ:

@@ -48,6 +48,8 @@ spec:
             # Background requests get a 401 rather than a redirect to Auth0
             - {name: OAUTH2_PROXY_API_ROUTES, value: ^/(api|board-api)/}
             - {name: OAUTH2_PROXY_UPSTREAM_TIMEOUT, value: 10m}
+            # Has error.html, for when the app behind this is restarting
+            - {name: OAUTH2_PROXY_CUSTOM_TEMPLATES_DIR, value: /etc/login-pages}
           ports:
             - {name: http, containerPort: 4180}
           readinessProbe:
@@ -55,6 +57,9 @@ spec:
           livenessProbe:
             httpGet: {path: /ping, port: http}
             periodSeconds: 30
+          # Kubernetes may send requests for a moment after it stops a pod, and the
+          # login refuses them at once. The image has no `sleep`
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
           securityContext:
             runAsUser: 65532
             runAsGroup: 65532
@@ -67,6 +72,9 @@ spec:
             limits: {cpu: 500m, memory: 128Mi}
           volumeMounts:
             - {name: emails, mountPath: /etc/oauth2-proxy, readOnly: true}
+            - {name: login-pages, mountPath: /etc/login-pages, readOnly: true}
       volumes:
         - name: emails
           secret: {secretName: login-emails}
+        - name: login-pages
+          configMap: {name: login-pages}
