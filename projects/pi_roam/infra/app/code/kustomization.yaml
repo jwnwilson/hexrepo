@@ -1,0 +1,110 @@
+# Our plugin and the task rules, which change while Pi Roam runs: see
+# scripts/update-code.sh. Apart from the other manifests, because together they are too
+# big for the ordinary `kubectl apply`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pi-roam
+
+# With names that stay the same, or each change would restart Pi Roam
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: agent-tasks
+    files:
+      # The board's page, which OpenHands shares too
+      - board-page.js=../../../../openhands/apps/task-board/extension.js
+      - ../../../plugin/automation-gate.ts
+      - ../../../plugin/board.module.css
+      - ../../../plugin/board.tsx
+      - ../../../plugin/commands.ts
+      - ../../../plugin/contract.ts
+      - ../../../plugin/fork.module.css
+      - ../../../plugin/fork.tsx
+      - ../../../plugin/forks.ts
+      - ../../../plugin/goal-gate.ts
+      - ../../../plugin/guide-plugins.tsx
+      - ../../../plugin/guide.module.css
+      - ../../../plugin/guide.tsx
+      - ../../../plugin/history.ts
+      - ../../../plugin/inbox.ts
+      - ../../../plugin/manager.ts
+      - ../../../plugin/messages.ts
+      - ../../../plugin/names.ts
+      - ../../../plugin/notice.tsx
+      - ../../../plugin/occupancy.ts
+      - ../../../plugin/pass.ts
+      - ../../../plugin/plugin.ts
+      - ../../../plugin/program.ts
+      - ../../../plugin/rail-plugins.module.css
+      - ../../../plugin/rail-plugins.tsx
+      - ../../../plugin/sandbox-gate.ts
+      - ../../../plugin/sandbox-keeper.ts
+      - ../../../plugin/sandbox-list.module.css
+      - ../../../plugin/sandbox-list.tsx
+      - ../../../plugin/sandbox-pool.tsx
+      - ../../../plugin/sandbox-sight.ts
+      - ../../../plugin/sandboxes.ts
+      - ../../../plugin/server.ts
+      - ../../../plugin/session-runs.ts
+      - ../../../plugin/sessions.ts
+      - ../../../plugin/sign-in-page.ts
+      - ../../../plugin/sign-in.ts
+      - ../../../plugin/store.ts
+      - ../../../plugin/styles.ts
+      - ../../../plugin/usage-breakdown.module.css
+      - ../../../plugin/usage-breakdown.ts
+      - ../../../plugin/usage-breakdown.tsx
+      - ../../../plugin/usage-charts.tsx
+      - ../../../plugin/usage-groups.ts
+      - ../../../plugin/usage-ledger.ts
+      - ../../../plugin/usage-report.ts
+      - ../../../plugin/usage-server.ts
+      - ../../../plugin/usage-store.ts
+      - ../../../plugin/usage.tsx
+      - ../../../plugin/web.tsx
+      - ../../../plugin/worker.ts
+      - ../../../plugin/plugin.json
+  - name: rules-domain
+    files:
+      - ../../../../openhands/src/harness_helper/domain/__init__.py
+      - ../../../../openhands/src/harness_helper/domain/approval_desk.py
+      - ../../../../openhands/src/harness_helper/domain/approvals.py
+      - ../../../../openhands/src/harness_helper/domain/closing.py
+      - ../../../../openhands/src/harness_helper/domain/errors.py
+      - ../../../../openhands/src/harness_helper/domain/interfaces.py
+      - ../../../../openhands/src/harness_helper/domain/merging.py
+      - ../../../../openhands/src/harness_helper/domain/models.py
+      - ../../../../openhands/src/harness_helper/domain/projects.py
+      - ../../../../openhands/src/harness_helper/domain/prompts.py
+      - ../../../../openhands/src/harness_helper/domain/pulls.py
+      - ../../../../openhands/src/harness_helper/domain/rules.py
+      - ../../../../openhands/src/harness_helper/domain/state.py
+      - ../../../../openhands/src/harness_helper/domain/task_board.py
+      - ../../../../openhands/src/harness_helper/domain/task_runner.py
+      - ../../../../openhands/src/harness_helper/domain/view.py
+      - ../../../../openhands/src/harness_helper/domain/waiting.py
+  - name: rules-adaptor
+    files:
+      - ../../../../openhands/src/harness_helper/adaptor/__init__.py
+      - ../../../../openhands/src/harness_helper/adaptor/approval_desk.py
+      - ../../../../openhands/src/harness_helper/adaptor/files.py
+      - ../../../../openhands/src/harness_helper/adaptor/github.py
+      - ../../../../openhands/src/harness_helper/adaptor/github_approver.py
+      - ../../../../openhands/src/harness_helper/adaptor/http.py
+      - ../../../../openhands/src/harness_helper/adaptor/notion.py
+      - ../../../../openhands/src/harness_helper/adaptor/notion_attributes.py
+      - ../../../../openhands/src/harness_helper/adaptor/notion_markdown.py
+      - ../../../../openhands/src/harness_helper/adaptor/notion_people.py
+      - ../../../../openhands/src/harness_helper/adaptor/openhands.py
+      - ../../../../openhands/src/harness_helper/adaptor/pi_roam.py
+  - name: rules-interactor
+    files:
+      - ../../../../openhands/src/harness_helper/interactor/__init__.py
+      - ../../../../openhands/src/harness_helper/interactor/approval_server.py
+      - ../../../../openhands/src/harness_helper/interactor/approver_setup.py
+      - ../../../../openhands/src/harness_helper/interactor/board_api.py
+      - ../../../../openhands/src/harness_helper/interactor/board_server.py
+      - ../../../../openhands/src/harness_helper/interactor/connections.py
+      - ../../../../openhands/src/harness_helper/interactor/openhands.py
+      - ../../../../openhands/src/harness_helper/interactor/pi_roam.py

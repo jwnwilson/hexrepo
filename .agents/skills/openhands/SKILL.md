@@ -68,7 +68,7 @@ Anything that should happen by itself around the agents goes in `src/harness_hel
 1. Write the rules in `domain`, with stand-ins for `domain/interfaces.py` in the tests.
 2. If it talks to something new, add a module in `adaptor`.
 3. Add one entry to `jobs` in `interactor/openhands.py`. Each pass is a new process, so keep what it must remember with an adaptor in `files.py`. A job must be safe to run again after it failed halfway.
-4. Add each new file to `infra/k3s/app/kustomization.yaml`. A test names the ones you forget.
+4. Add each new file to `infra/k3s/app/kustomization.yaml`, and to Pi Roam's `infra/app/code/kustomization.yaml`. A test names the ones you forget.
 
 **Tasks have an owner**, in Notion's optional **Owner** column: whoever should answer and review. Without one, it is the repository's owner. An agent whose task goes to Blocked or In Review tells them by [ending its turn](../code-workflow/SKILL.md#tell-the-tasks-owner). After 1, 3 and 7 days without an answer, the helper starts a turn to look again (`domain/waiting.py`), at most once for each.
 

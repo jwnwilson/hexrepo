@@ -15,6 +15,7 @@ VOLUMES=("$NAME-home" "$NAME-ssh" "$NAME-socket")
 OWNER=owner@example.com
 key=$(mktemp -d)
 made_up=$(mktemp -d)
+code=$(mktemp -d)
 echo "$OWNER" > "$key/OWNER_EMAIL"
 chmod -R a+rX "$key"
 
@@ -29,15 +30,35 @@ cleanup() {
   fi
   docker rm -f "$NAME" "$SANDBOX" "$PUBLISHER" "$NO_CONTAINERS" "$HOOKS" > /dev/null 2>&1 || true
   docker volume rm -f "${VOLUMES[@]}" > /dev/null 2>&1 || true
-  rm -rf "$key" "$made_up"
+  rm -rf "$key" "$made_up" "$code"
 }
 trap cleanup EXIT
+
+# Our plugin and the task rules aren't in the image. Each folder is as Kubernetes makes it
+# from a config map: links to files in "..data", itself a link that an update replaces
+kubectl kustomize --load-restrictor LoadRestrictionsNone "$(dirname "$0")/../infra/app/code" |
+  uv run --frozen --project "$(dirname "$0")/.." python -c '
+import pathlib, sys, yaml
+for item in yaml.safe_load_all(sys.stdin):
+    folder = pathlib.Path(sys.argv[1], item["metadata"]["name"])
+    (folder / "..1").mkdir(parents=True)
+    (folder / "..data").symlink_to("..1")
+    for name, text in item["data"].items():
+        (folder / "..1" / name).write_text(text)
+        (folder / name).symlink_to(f"..data/{name}")
+' "$code"
+chmod -R a+rX "$code"
+rules=/opt/harness-helper/src/harness_helper
 inside() { docker exec "$NAME" sh -c "$1"; }
 
 docker run -d --name "$NAME" --platform linux/amd64 --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp \
   --tmpfs /home/pi:uid=10001,gid=10001,mode=0700,exec \
-  -v "$key:/etc/roam-key:ro" "$IMAGE" pi-roam server --host 0.0.0.0 --port 8799 --public-host pi.example.com > /dev/null
+  -v "$key:/etc/roam-key:ro" \
+  -v "$code/agent-tasks:/opt/pi-plugins/agent-tasks/src:ro" \
+  -v "$code/rules-domain:$rules/domain:ro" -v "$code/rules-adaptor:$rules/adaptor:ro" \
+  -v "$code/rules-interactor:$rules/interactor:ro" \
+  "$IMAGE" pi-roam server --host 0.0.0.0 --port 8799 --public-host pi.example.com > /dev/null
 for _ in {1..45}; do
   inside "curl -fs -o /dev/null http://127.0.0.1:8799/healthz" 2> /dev/null && break
   sleep 1
@@ -87,7 +108,7 @@ check "loads the Plan plugin" \
 check "explains every plugin in its guide" \
   "names=\$(find /opt/pi-plugins -name plugin.json -not -path '*/node_modules/*' -exec jq -r .name {} +) &&
     test -n \"\$names\" && for name in \$names; do
-      grep -qF \"name: \\\"\$name\\\"\" /opt/pi-plugins/agent-tasks/guide-plugins.tsx || exit 1
+      grep -qF \"name: \\\"\$name\\\"\" /opt/pi-plugins/agent-tasks/src/guide-plugins.tsx || exit 1
     done"
 # As the plugin runs it, so with its packages, and as locked down as here
 check "changes an image" "node --input-type=module -e '
@@ -133,14 +154,65 @@ check "says on the board when Notion isn't set up" \
   "echo '{\"do\": \"list\"}' | notion-tasks board | grep -q \"Notion isn't set up on this server\""
 check "switches Notion tasks on and off" \
   "on=\$HOME/.local/state/agent-tasks/on; notion-tasks resume && test -f \$on && notion-tasks pause && test ! -e \$on"
-check "keeps the plugin and rules from the agent" \
-  "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path ! -user root -o -type f -perm /022 -o -type d -perm /022)\" || exit 1; done"
+# Not the folders above, which Kubernetes owns: tests/test_live_code.py checks those
+check "keeps the other plugins and settings from the agent" \
+  "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path \( -path /opt/pi-plugins/agent-tasks/src -o -path '$rules/*' \) -prune -o \( ! -user root -o -type f -perm /022 -o -type d -perm /022 \) -print)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"
 check "refuses the agent as the owner" "$sign_in -o /dev/null -w '%{http_code}' | grep -qx 403"
 report "signs in the owner after the login" login_signs_in
 check "holds no SSH host key" "! ls /etc/ssh/ssh_host_*"
 check "keeps a sandbox's commands off its own PATH" \
   "! command -v open-pr && ! bash -lc 'command -v open-pr'"
+
+# As scripts/update-code.sh does, which relies on what the list says
+send_plugin() { # number, line to add
+  local folder=$code/agent-tasks
+  cp -R "$folder/..1" "$folder/..$1"
+  echo "$2" >> "$folder/..$1/server.ts"
+  chmod -R a+rX "$folder/..$1"
+  # Inside the container, which sees the change as on the cluster
+  ln -s "..$1" "$folder/..new" && python3 -c 'import os, sys; os.replace(*sys.argv[1:])' "$folder/..new" "$folder/..data"
+}
+update_plugin() { # number, line to add, expected answer
+  local server line
+  server=$(inside "pgrep -o -f 'pi-roam server'")
+  send_plugin "$1" "$2"
+  inside "pi-roam apply" || true
+  line=$(inside "pi-roam plugin list | grep -F ' hexrepo.agent-tasks '")
+  echo "$line"
+  [[ "$line" =~ $3 && $(inside "pgrep -o -f 'pi-roam server'") == "$server" ]]
+}
+loaded='hexrepo.agent-tasks +required +[0-9.]+ *$'
+report "loads a new plugin without a restart" update_plugin 2 'console.log("version 2");' "$loaded"
+logs() { docker logs "$NAME" 2>&1 | grep -F "$1"; }
+report "runs the new plugin" logs "version 2"
+report "says that a broken plugin failed" update_plugin 3 'this is not code' 'failed|changed'
+report "stays up with a broken plugin" inside "curl -fs http://127.0.0.1:8799/healthz"
+report "loads the old plugin again" update_plugin 4 'console.log("version 4");' "$loaded"
+
+# A deploy that restarts Pi Roam too. Kubernetes starts a stopped container again
+stops_with_a_broken_plugin() {
+  local running
+  send_plugin 5 'this is not code'
+  docker restart "$NAME"
+  for _ in {1..60}; do
+    running=$(docker inspect -f '{{.State.Running}}' "$NAME") || return 1
+    [[ "$running" != false ]] || return 0
+    sleep 2
+  done
+  return 1
+}
+starts_again() {
+  send_plugin 6 'console.log("version 6");'
+  docker start "$NAME"
+  for _ in {1..60}; do
+    inside "curl -fs http://127.0.0.1:8799/healthz" && return
+    sleep 2
+  done
+  return 1
+}
+report "doesn't start with a broken plugin" stops_with_a_broken_plugin
+report "starts again once the old plugin is back" starts_again
 
 # The same image as a sandbox, and as the publisher beside it
 mkdir "$made_up/public"

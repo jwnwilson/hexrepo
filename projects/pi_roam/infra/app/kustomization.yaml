@@ -23,6 +23,11 @@ images:
   - name: pi-roam
     newName: PI_ROAM_IMAGE
     newTag: 1.12.0@IMAGE_DIGEST
+  # The same image, for the sandboxes and what manages them. Its digest only changes
+  # with their files, so that a change for one part doesn't restart the other
+  - name: pi-roam-sandbox
+    newName: PI_ROAM_IMAGE
+    newTag: 1.12.0@SANDBOX_IMAGE_DIGEST
   # Only for its Python, which runs the GitHub token job as in OpenHands
   - name: agent-canvas
     newName: ghcr.io/openhands/agent-canvas
