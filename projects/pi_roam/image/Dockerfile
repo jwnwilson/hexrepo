@@ -26,7 +26,7 @@ COPY pi_roam/pyproject.toml pi_roam/uv.lock /opt/harness-helper/
 RUN uv sync --frozen --no-dev --no-cache --no-python-downloads \
   --python /usr/bin/python3 --project /opt/harness-helper \
   && rm /opt/harness-helper/.venv/.lock
-COPY --chmod=755 pi_roam/image/notion-tasks /usr/local/bin/
+COPY --chmod=755 pi_roam/image/notion-tasks pi_roam/image/approve-pr /usr/local/bin/
 RUN cd /opt/harness-helper && mkdir -p /opt/pi-plugins/agent-tasks/src \
   src/harness_helper/domain src/harness_helper/adaptor src/harness_helper/interactor
 COPY --chmod=644 pi_roam/image/agent-tasks/package.json /opt/pi-plugins/agent-tasks/

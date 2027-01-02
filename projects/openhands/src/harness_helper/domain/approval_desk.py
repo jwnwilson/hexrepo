@@ -109,17 +109,14 @@ class ApprovalDesk:
             raise NotApproved(offer.hint or NOTHING_READY)
         if pull.head != commit:
             raise NotApproved(CODE_CHANGED)
-        if not self._is_owner(email):
+        if not self.is_owner(email):
             raise NotApproved(NOT_THE_OWNER)
         if not offer.is_open:
             return
         if not self.pull_requests.is_approved(pull):
             if is_too_late():
                 raise ServiceError("Too slow, so nothing was approved")
-            self._record(self.approver, pull)
-            latest = self.pull_requests.at(pull.number)
-            if latest is None or latest.head != pull.head:
-                raise NotApproved(CODE_CHANGED)
+            self.record(self.approver, pull, REVIEW)
         if page.status != Status.IN_REVIEW or not page.pull_request:
             if self.board.any_page(page_id).status != page.status:
                 raise NotApproved(WENT_ON)
@@ -127,19 +124,22 @@ class ApprovalDesk:
             self.board.update(page_id, Status.IN_REVIEW, pull_request=pull.url)
         self._say(page_id, approved(pull))
 
-    def _is_owner(self, email: str | None) -> bool:
+    def is_owner(self, email: str | None) -> bool:
         if email is None:
             return True
         address = self.board.email_of_user(self.owner)
         return bool(address) and email.strip().casefold() == address
 
-    def _record(self, approver: Approver, pull: PullRequest) -> None:
+    def record(self, approver: Approver, pull: PullRequest, review: str) -> None:
         try:
-            approver.approve(pull, REVIEW)
+            approver.approve(pull, review)
         except Refused as error:
             logger.warning("%s was not approved. %s", pull.url, error)
             raise NotApproved(REFUSED) from None
         logger.warning("Approved %s at %s", pull.url, pull.head)
+        latest = self.pull_requests.at(pull.number)
+        if latest is None or latest.head != pull.head:
+            raise NotApproved(CODE_CHANGED)
 
     def _say(self, page_id: str, text: str) -> None:
         try:

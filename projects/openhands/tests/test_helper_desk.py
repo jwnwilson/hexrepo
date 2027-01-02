@@ -37,6 +37,7 @@ class GitHub(World):
     def approve(self, pull: PullRequest, reason: str) -> None:
         self._before("approve")
         self.approved_commits.append(pull.head)
+        self.reviews.setdefault(pull.head, []).append(reason)
 
     def is_approved(self, pull: PullRequest) -> bool:
         return pull.head in self.approved_commits
@@ -286,7 +287,7 @@ def test_does_not_ask_a_service_again_that_just_failed(
     page = notion.add(1, "In Review", pull=PULL.url)
     asked: list[str] = []
 
-    class Down:
+    class Down(RemoteDesk):
         def look(self, page_id: str) -> Offer:
             asked.append("look")
             raise ServiceError("down")
@@ -296,8 +297,9 @@ def test_does_not_ask_a_service_again_that_just_failed(
             raise ServiceError("down")
 
     request = {"do": "approve", "id": page, "commit": "sha-1"}
+    http = httpx.Client()
     answer: Any = handle(
-        request, notion.board(), Memory(), NOW, "x", lambda _: None, None, Down()
+        request, notion.board(), Memory(), NOW, "x", lambda _: None, None, Down(http)
     )
 
     assert asked == ["approve"]

@@ -74,7 +74,7 @@ export function start() {
     window,
     asked: [],
     visited: [],
-    answers: { list: { ok: LIST }, read: { ok: TASK }, move: { ok: {} }, save: { ok: TASK }, reply: { ok: TASK }, approve: { ok: TASK }, archive: { ok: {} }, archived: { ok: { cards: [] } }, view: { ok: {} }, project: { ok: {} } },
+    answers: { list: { ok: LIST }, read: { ok: TASK }, move: { ok: {} }, save: { ok: TASK }, reply: { ok: TASK }, approve: { ok: TASK }, archive: { ok: {} }, archived: { ok: { cards: [] } }, pulls: { ok: { pulls: [] } }, view: { ok: {} }, project: { ok: {} } },
     of: (kind) => world.asked.filter((request) => request.do === kind),
   };
   globalThis.fetch = async (url, { method, headers, body, signal }) => {

@@ -439,6 +439,7 @@ OPEN: dict[str, Any] = {
     "draft": False,
     "merged_at": None,
     "state": "open",
+    "title": "Change the footer",
 }
 PULL = PullRequest(
     9,
@@ -449,6 +450,7 @@ PULL = PullRequest(
     is_open=True,
     is_for_main=True,
     branch="agent/notion-1",
+    title="Change the footer",
 )
 
 
@@ -469,6 +471,8 @@ def github(tmp_path: Path, **answers: Any) -> tuple[GitHubPullRequests, list[Any
             sent.append((request.method, path, json.loads(request.content)))
             return httpx.Response(answers.get("merge", 200), json={})
         if path.endswith("/pulls"):
+            if "head" not in request.url.params:
+                return httpx.Response(200, json=answers["pulls"])
             assert request.url.params["state"] == "all"
             is_match = request.url.params["head"] == "me:agent/notion-1"
             return httpx.Response(200, json=answers["pulls"] if is_match else [])
@@ -498,7 +502,9 @@ def test_leaves_out_a_pull_request_from_a_fork(
     """Anyone can open one. Without a repository, the fork was deleted."""
     fork = {**OPEN, "head": {**OPEN["head"], "repo": repository}}
 
-    assert github(tmp_path, **{"9": fork})[0].at(9) is None
+    pull_requests, _ = github(tmp_path, **{"9": fork}, pulls=[fork, OPEN])
+    assert pull_requests.at(9) is None
+    assert pull_requests.open() == (PULL,)
 
 
 def test_a_number_without_a_pull_request_is_not_an_outage(tmp_path: Path) -> None:
@@ -527,6 +533,7 @@ def review(
 ) -> dict[str, Any]:
     return {
         "state": state,
+        "body": "Because",
         "commit_id": commit,
         "author_association": by,
         "user": {"login": login},
@@ -563,6 +570,18 @@ def test_only_the_owners_approval_of_this_commit_counts(
     pull_requests, _ = github(tmp_path, reviews=reviews)
 
     assert pull_requests.is_approved(PULL) is expected
+    assert bool(pull_requests.approvals(PULL)) is expected
+
+
+def test_an_approval_lasts_when_another_follows(tmp_path: Path) -> None:
+    """Such as on GitHub, after the one on the board that gets it merged."""
+    first = {**noted(), "body": "On the board"}
+    reviews = [noted(), review("CHANGES_REQUESTED"), first, review("APPROVED")]
+
+    assert github(tmp_path, reviews=reviews)[0].approvals(PULL) == (
+        "Because",
+        "On the board",
+    )
 
 
 def run_of(status: str, conclusion: str | None = None) -> dict[str, str | None]:

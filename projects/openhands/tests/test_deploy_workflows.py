@@ -115,8 +115,10 @@ def test_a_change_in_the_image_reaches_the_part_that_uses_it() -> None:
             file.name
             for file, target in files
             if not target.startswith(only[other])
-            # Only the plugin runs it
-            and not (part == "SANDBOX_IMAGE" and file.name == "notion-tasks")
+            # Only Pi Roam's plugin and agents run these
+            and not (
+                part == "SANDBOX_IMAGE" and file.name in {"notion-tasks", "approve-pr"}
+            )
             and not is_covered(file, "pi_roam", part)
         ]
         assert missed == []

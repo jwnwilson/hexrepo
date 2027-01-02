@@ -29,6 +29,7 @@ from harness_helper.adaptor.notion import NotionBoard
 from harness_helper.adaptor.openhands import OpenHandsAgent
 from harness_helper.domain.approvals import Approvals
 from harness_helper.domain.models import CONVERSATION_PATHS, OPENHANDS, Tool
+from harness_helper.domain.pull_merging import PullMerger
 from harness_helper.domain.task_runner import TaskRunner
 from harness_helper.interactor.connections import (
     TIMEOUT_SECONDS,
@@ -61,6 +62,7 @@ def jobs(services: Services) -> tuple[Callable[[], None], ...]:
         # First, so that the tasks can merge what was approved
         lambda: _record_approvals(services),
         lambda: _run_tasks(services),
+        lambda: _merge_without_task(services),
     )
 
 
@@ -97,6 +99,13 @@ def _record_approvals(services: Services) -> None:
         settings.owner if settings else "",
         FileLooks(_state_folder()),
     ).run_pass()
+
+
+def _merge_without_task(services: Services) -> None:
+    """Also while tasks are paused. Only on the server where these can be approved."""
+    folder = os.environ.get("APPROVER_FOLDER")
+    if folder and read_settings(Path(folder)):
+        PullMerger(services.pull_requests).run_pass()
 
 
 def _approver(services: Services, settings: ApproverSettings) -> GitHubApprover:

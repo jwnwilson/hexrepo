@@ -148,6 +148,7 @@ report "signs nobody in through the filter" \
   through_the_filter /_pi-roam/sign-in/auth0/ '* 404'
 check "can run the task rules" \
   "PYTHONPATH=/opt/harness-helper/src /opt/harness-helper/.venv/bin/python -c 'import harness_helper.interactor.pi_roam'"
+check "has the command that approves" "approve-pr 2>&1 | grep -q 'approves that commit'"
 check "says when Notion isn't set up" \
   "notion-tasks check 2>&1 | grep -q 'No Notion settings'"
 check "says on the board when Notion isn't set up" \
@@ -156,7 +157,7 @@ check "switches Notion tasks on and off" \
   "on=\$HOME/.local/state/agent-tasks/on; notion-tasks resume && test -f \$on && notion-tasks pause && test ! -e \$on"
 # Not the folders above, which Kubernetes owns: tests/test_live_code.py checks those
 check "keeps the other plugins and settings from the agent" \
-  "for path in /opt /etc/pi /usr/local/bin/notion-tasks; do test -z \"\$(find \$path \( -path /opt/pi-plugins/agent-tasks/src -o -path '$rules/*' \) -prune -o \( ! -user root -o -type f -perm /022 -o -type d -perm /022 \) -print)\" || exit 1; done"
+  "for path in /opt /etc/pi /usr/local/bin/notion-tasks /usr/local/bin/approve-pr; do test -z \"\$(find \$path \( -path /opt/pi-plugins/agent-tasks/src -o -path '$rules/*' \) -prune -o \( ! -user root -o -type f -perm /022 -o -type d -perm /022 \) -print)\" || exit 1; done"
 check "uses the GitHub token for git" "git config --system credential.https://github.com.helper"
 check "refuses the agent as the owner" "$sign_in -o /dev/null -w '%{http_code}' | grep -qx 403"
 report "signs in the owner after the login" login_signs_in

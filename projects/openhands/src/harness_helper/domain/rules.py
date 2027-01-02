@@ -1,10 +1,12 @@
 """Decides what happens to a task next. No network or files here."""
 
+import re
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum, auto
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from harness_helper.domain.models import CONVERSATION_PATHS, Comment, Run, Task
 from harness_helper.domain.prompts import elsewhere, failed
@@ -15,6 +17,7 @@ TIME_LIMIT = timedelta(minutes=90)  # For each turn
 SETTLE_TIME = timedelta(minutes=3)
 # Until then, the status may still be about the previous turn
 START_GRACE = timedelta(minutes=1)
+TASK_BRANCH = "agent/notion-"
 APPROVALS = frozenset({"approve", "approved"})
 MINUTES = int(TIME_LIMIT.total_seconds() // 60)
 
@@ -138,4 +141,10 @@ def may_start(starts: Iterable[datetime], now: datetime) -> bool:
 
 
 def branch_name(page_id: str) -> str:
-    return f"agent/notion-{page_id.replace('-', '').lower()}"
+    return f"{TASK_BRANCH}{page_id.replace('-', '').lower()}"
+
+
+def page_id_of(branch: str) -> str | None:
+    """The task whose own branch this is, if any."""
+    found = re.fullmatch(rf"{TASK_BRANCH}([0-9a-f]{{32}})", branch)
+    return str(UUID(found[1])) if found else None

@@ -45,7 +45,7 @@ lint: plugin-tools
 	cd manager && uv run --frozen ruff check .
 	cd manager && uv run --frozen ruff format --check .
 	cd manager && uv run --frozen mypy src tests
-	shellcheck scripts/*.sh image/notion-tasks image/sandbox/start image/sandbox/profile.sh
+	shellcheck scripts/*.sh image/approve-pr image/notion-tasks image/sandbox/start image/sandbox/profile.sh
 	cd plugin && npm run check
 
 # The cluster's x86 node runs it. Starts from projects/, to reuse OpenHands' git setup.

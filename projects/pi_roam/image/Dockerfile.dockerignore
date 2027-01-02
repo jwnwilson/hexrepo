@@ -4,6 +4,7 @@
 !openhands/infra/host/gitconfig
 !pi_roam/image/agent-tasks/package.json
 !pi_roam/image/models.json
+!pi_roam/image/approve-pr
 !pi_roam/image/notion-tasks
 !pi_roam/image/pi.json
 !pi_roam/image/rcarmo/package.json

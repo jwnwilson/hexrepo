@@ -383,6 +383,22 @@ GitHub only accepts an approval from someone other than the author, so this uses
 
 **To turn it off,** remove the three `APPROVER_` lines from `.env.k3s` and run `make k3s-deploy`, or uninstall the App on GitHub.
 
+### Approve a pull request without a task
+
+Such as one from an ordinary chat. There are two ways:
+
+- **On the board:** choose **Pull requests** at the top, then **Approve** beside one. It lists all that are open and go into main, except those from forks and those of a task, by its branch or link, which you approve on the task.
+- **In a Pi Roam chat:** write "approve #234" to an agent on **This device**. It runs `approve-pr`, which also works for a task that waits for you, and for the task's own agent. That one is merged after the agent's turn. Agents in a sandbox can't.
+
+Both approve the commit that was shown, and refuse if the code changed since. The [harness helper](#the-harness-helper) then merges it within about a minute after its checks pass, and marks a draft as ready first.
+
+- **If a check fails or there are conflicts,** it waits, and is merged as soon as that is solved without new code. New code needs a new approval.
+- **To take an approval back,** dismiss it or request changes on GitHub before it is merged.
+- **An approval that you give on GitHub** doesn't merge a pull request without a task. Merge it there, or approve it here too.
+- **Nothing checks that you really asked the agent.** Like the button, the command only trusts where it runs, so a misled agent could approve code, and a merge into main deploys it.
+
+It needs the same setup as [approving on the task](#approve-on-the-task).
+
 ### Names on messages
 
 Each message shows who wrote it, and the agent is told the names too. It still follows everyone's comments as if they were the owner's, so let only people you trust comment on **Agent tasks**.
@@ -398,6 +414,7 @@ A small program that does the jobs around the agents that must not be left to an
 
 1. Records your [approvals](#approve-on-the-task) on GitHub. Only on the home cluster.
 2. Moves [Notion tasks](#8-start-tasks-from-notion-optional) along: starts them, passes on your replies, and merges what you approved.
+3. Merges the [pull requests without a task](#approve-a-pull-request-without-a-task) that you approved. Only on the home cluster, and also while tasks are paused.
 
 It runs beside OpenHands as a user of its own, so agents can't read its keys: the container `harness-helper` in `canvas-0` on the cluster, and `harness-helper.timer` on Hetzner. Its records are in a folder still called `notion-station`, its old name, so that nothing is lost.
 

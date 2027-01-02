@@ -3,7 +3,8 @@
 The Pi Roam plugin starts this every 30 seconds and answers its questions about
 sessions: one JSON object per line, on standard output and input.
 
-With --board it answers one request of the task board instead, the same way.
+With --board it answers one request of the task board instead, the same way. With
+--approve it is the command `approve-pr`, for the agents.
 """
 
 import json
@@ -22,6 +23,7 @@ from harness_helper.domain.models import CONVERSATION_PATHS, PI_ROAM, Tool
 from harness_helper.domain.projects import default_for
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN, handle, problem
 from harness_helper.domain.task_runner import TaskRunner
+from harness_helper.interactor.approve_pr import approve_pr
 from harness_helper.interactor.connections import (
     check,
     connect,
@@ -100,9 +102,11 @@ def _answer_board() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if list(args) == ["--board"]:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args == ["--board"]:
         return _answer_board()
+    if args[:1] == ["--approve"]:
+        return approve_pr(desk_at(APPROVALS_URL), args[1:])
     return run_command(_run, __doc__, argv)
 
 

@@ -7,6 +7,7 @@
 - **Never show an owner link** (`/_pi-roam/sign-in/owner/...`). It signs in as the owner. Read logs with `make logs`, which hides them, not with `kubectl logs`.
 - **The Auth0 login signs in the owner** (`plugin/sign-in.ts`). It trusts `X-Forwarded-Email`, but only from another machine, because the network policy lets only the login and the webhooks' filter reach the pod. Keep both, or the agent's containers could sign in as the owner.
 - **Webhooks go round the login** through that filter, `infra/app/hooks.conf`. It passes on one path, with a list of headers, and never `X-Forwarded-Email`. Don't widen either. `make check-image` tries it in front of the real image.
+- **Agents approve a pull request with `approve-pr`** (`image/approve-pr`), when the owner asks for it in the chat. Only sessions on **This device** can: a sandbox can't reach the service.
 - **Agents can't use the Automations plugin's tools** (`plugin/automation-gate.ts`), or one could start work that nobody asked for.
 - **Agents can't start or resume a goal** (`plugin/goal-gate.ts`), or one could keep itself running and spend money.
 - Install only `@earendil-works/pi-roam` from npm. The package called plain `pi-roam` is somebody else's.

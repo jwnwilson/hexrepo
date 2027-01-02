@@ -12,6 +12,7 @@ from harness_helper.domain.models import (
     Notice,
     Offer,
     Page,
+    PullOffer,
     PullRequest,
     Status,
     Task,
@@ -160,6 +161,9 @@ class DeskBoard(Protocol):
 
     def any_page(self, page_id: str) -> Page: ...
 
+    def active(self) -> tuple[Page, ...]:
+        """What an agent works on or will, or what waits for the owner."""
+
     def email_of_user(self, user_id: str) -> str | None:
         """In small letters. None if it may not be read. An error if it can't be right
         now."""
@@ -179,6 +183,15 @@ class Desk(Protocol):
     def approve(self, page_id: str, commit: str, email: str | None) -> None:
         """Raises NotApproved with the reason."""
 
+    def pulls(self) -> tuple[PullOffer, ...]:
+        """The open pull requests that no task is about."""
+
+    def look_at(self, number: int) -> PullOffer:
+        """Any pull request. Raises NotApproved if there is none."""
+
+    def approve_pull(self, number: int, commit: str, email: str | None) -> PullOffer:
+        """Raises NotApproved with the reason."""
+
 
 class PullRequests(Protocol):
     def repository(self) -> str:
@@ -190,8 +203,14 @@ class PullRequests(Protocol):
     def at(self, number: int) -> PullRequest | None:
         """The one with this number, unless it comes from a fork."""
 
+    def open(self) -> tuple[PullRequest, ...]:
+        """All that are open, unless they come from a fork."""
+
     def is_approved(self, pull: PullRequest) -> bool:
         """Whether the owner's last word was to approve exactly this commit."""
+
+    def approvals(self, pull: PullRequest) -> tuple[str, ...]:
+        """What each approval of this commit says that nothing took back since."""
 
     def checks(self, pull: PullRequest) -> Checks: ...
 

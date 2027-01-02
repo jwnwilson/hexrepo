@@ -77,6 +77,8 @@ configMapGenerator:
       - ../../../../openhands/src/harness_helper/domain/models.py
       - ../../../../openhands/src/harness_helper/domain/projects.py
       - ../../../../openhands/src/harness_helper/domain/prompts.py
+      - ../../../../openhands/src/harness_helper/domain/pull_desk.py
+      - ../../../../openhands/src/harness_helper/domain/pull_merging.py
       - ../../../../openhands/src/harness_helper/domain/pulls.py
       - ../../../../openhands/src/harness_helper/domain/rules.py
       - ../../../../openhands/src/harness_helper/domain/state.py
@@ -102,6 +104,7 @@ configMapGenerator:
     files:
       - ../../../../openhands/src/harness_helper/interactor/__init__.py
       - ../../../../openhands/src/harness_helper/interactor/approval_server.py
+      - ../../../../openhands/src/harness_helper/interactor/approve_pr.py
       - ../../../../openhands/src/harness_helper/interactor/approver_setup.py
       - ../../../../openhands/src/harness_helper/interactor/board_api.py
       - ../../../../openhands/src/harness_helper/interactor/board_server.py

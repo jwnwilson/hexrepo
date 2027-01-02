@@ -11,7 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from harness_helper.domain.task_board import Json, problem
 
-READING = ("list", "read", "archived")
+READING = ("list", "read", "archived", "pulls")
 MAX_BODY = 1_000_000  # Bytes. The longest text of a task fits several times
 MAX_WAIT = 20.0  # Seconds, for an earlier change to finish
 BUSY = "An earlier change isn't finished yet. Try again."
