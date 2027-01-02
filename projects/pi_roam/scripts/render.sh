@@ -40,6 +40,6 @@ repeat_previews='
 kubectl kustomize --load-restrictor LoadRestrictionsNone "$app" |
   sed "s/TARGET_DOMAIN/$DOMAIN/; s/AGENT_NODE_MEMORY_GB/\"$AGENT_NODE_MEMORY_GB\"/
     s/AGENT_NODE/$AGENT_NODE/; s/HAS_APPROVER/\"$has_approver\"/
-    s|TASK_REPOSITORY|$REPOSITORY|; s|PI_ROAM_IMAGE|$PI_ROAM_IMAGE|" |
+    s/CERTIFICATE_ISSUER/$CERTIFICATE_ISSUER/; s|TASK_REPOSITORY|$REPOSITORY|; s|PI_ROAM_IMAGE|$PI_ROAM_IMAGE|" |
   sed "s/SANDBOX_COUNT/$number/; s/SANDBOX_MEMORY/$memory/; s/SANDBOX_CPUS/\"$cpus\"/" |
   awk -v count="$previews" "$repeat_previews"

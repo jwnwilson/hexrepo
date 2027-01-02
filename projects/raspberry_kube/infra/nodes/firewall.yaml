@@ -8,9 +8,8 @@
 - name: Write the rules
   ansible.builtin.template:
     src: firewall.nft.j2
-    dest: /etc/agents-firewall.nft
+    dest: /etc/agents-firewall.wanted
     mode: "0600"
-  register: rules
 
 - name: Write its service
   ansible.builtin.copy:
@@ -32,8 +31,8 @@
       WantedBy=multi-user.target
   register: service
 
-- name: Look whether it is on
-  ansible.builtin.command: systemctl is-active agents-firewall
+- name: Look whether it is on, with these rules
+  ansible.builtin.shell: systemctl is-active agents-firewall && cmp /etc/agents-firewall.wanted /etc/agents-firewall.nft
   register: firewall
   changed_when: false
   failed_when: false
@@ -41,4 +40,4 @@
 
 - name: Switch it on
   ansible.builtin.include_tasks: firewall_on.yaml
-  when: (rules is changed or service is changed or firewall.stdout != 'active') and not ansible_check_mode
+  when: (service is changed or firewall.rc != 0) and not ansible_check_mode

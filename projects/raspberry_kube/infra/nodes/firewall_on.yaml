@@ -1,16 +1,16 @@
-# A wrong address in the list would lock everybody out, so this switches it off again
-# unless a new connection works
+# A wrong address in the list would lock everybody out, so this puts back what was there,
+# which is nothing the first time, unless a new connection works
 - name: Undo it in a minute, unless this goes well
   ansible.builtin.shell: |
     systemctl daemon-reload
     systemctl stop agents-firewall-undo.timer 2> /dev/null
-    systemd-run --collect --unit agents-firewall-undo --on-active=60 systemctl stop agents-firewall
+    systemd-run --collect --unit agents-firewall-undo --on-active=60 sh -c \
+      'if [ -f /etc/agents-firewall.nft ]; then nft -f /etc/agents-firewall.nft; else nft delete table inet agents_firewall; fi'
   changed_when: true
 
 - name: Use the rules
-  ansible.builtin.systemd_service:
-    name: agents-firewall
-    state: restarted
+  ansible.builtin.command: nft -f /etc/agents-firewall.wanted
+  changed_when: true
 
 - name: Forget the connection that was already open
   ansible.builtin.meta: reset_connection
@@ -19,9 +19,10 @@
   ansible.builtin.wait_for_connection:
     timeout: 30
 
-- name: Keep it
+- name: Keep them, also after a restart
   ansible.builtin.shell: |
     systemctl stop agents-firewall-undo.timer &&
-    systemctl is-active agents-firewall &&
-    systemctl enable agents-firewall
+    cp -p /etc/agents-firewall.wanted /etc/agents-firewall.nft &&
+    systemctl enable agents-firewall &&
+    systemctl start agents-firewall
   changed_when: true

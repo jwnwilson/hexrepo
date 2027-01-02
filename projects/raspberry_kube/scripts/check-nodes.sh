@@ -130,6 +130,18 @@ if [[ $kind == rented ]]; then
   report "also after K3s restarts" refused
   again_rented() { play -e "$mine" && ! grep -E 'changed=[1-9]' "$work/log"; }
   report "running it again changes nothing" again_rented
+  still_closed() {
+    ! play -e "$(admin 192.0.2.1/32)" || return 1
+    for _ in {1..40}; do
+      if grep -qF "$(address 1)" <<< "$(on rented nft list table inet agents_firewall)"; then
+        refused
+        return
+      fi
+      sleep 2
+    done
+    return 1
+  }
+  report "a wrong address later brings the last rules back" still_closed
   docker restart "$name-rented" > /dev/null
   starts rented
   report "the firewall is there after a restart" on rented systemctl is-active agents-firewall

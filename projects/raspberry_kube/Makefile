@@ -35,6 +35,13 @@ NAMED = [ "$(origin TARGET)" != file ] || { echo "Say which cluster, such as TAR
 # The server Terraform made, unless you give another with IP=<address>
 SERVER = ip="$(IP)"; [ -n "$$ip" ] || ip=$$(./scripts/edge-address.sh) || exit 1
 
+# What only home has. These use the usual login, which is home's
+.PHONY: home-only
+temporal-up temporal-down temporal-status secrets-check edge-plan edge-apply edge-forget tunnel-server \
+tunnel-deploy tunnel-status traefik-check agent-access-on agent-access-off agent-access-verify dns-plan dns-apply: home-only
+home-only:
+	@[ "$(TARGET)" = home ] || { echo "Only for home"; exit 1; }
+
 .PHONY: check up verify down
 ## Check a target's tools, settings and cluster. Changes nothing
 check:
@@ -163,8 +170,8 @@ traefik-check:
 
 ## Show Traefik and its last messages
 traefik-status:
-	kubectl get pods -n traefik -o wide
-	kubectl logs -n traefik deployment/traefik --tail=20
+	@./scripts/on-target.sh kubectl get pods -n traefik -o wide
+	@./scripts/on-target.sh kubectl logs -n traefik deployment/traefik --tail=20
 
 ## Let the agents read the cluster, and OpenHands' agent run things in agent-work. Asks first
 agent-access-on:
