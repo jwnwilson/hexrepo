@@ -505,3 +505,7 @@ After `make destroy`, remove the Auth0 URL, the Console key and the GitHub packa
 | It gets 403, or a login page | The address is wrong. Copy the **Address** again |
 | It gets 202, but no agent starts | The event isn't in **Only these events**. **Runs** says so |
 | The browser warns about the certificate | See [Run it on K3s](../openhands/README.md#run-it-on-k3s). Don't keep forcing a retry |
+
+## Collaborative review
+
+Use the [code review widget](widgets/code-review/README.md) to discuss a Git patch with people and agents in a shared Pi Roam session.
