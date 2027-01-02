@@ -17,14 +17,14 @@
 	inline-size: 100%;
 	max-inline-size: 52rem;
 	margin-inline: auto;
-	padding: 12px 12px 0;
+	padding: var(--semantic-dimension-space-padding-medium) var(--semantic-dimension-space-padding-medium) 0;
 }
 
 .card {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	padding: 12px;
+	padding: var(--semantic-dimension-space-padding-medium);
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: 8px;
 	background: var(--semantic-color-background-surface);
@@ -51,6 +51,8 @@
 }
 
 .select {
+	flex: 1;
+	min-inline-size: 0;
 	max-inline-size: 14rem;
 	padding: 4px 8px;
 	border: 1px solid var(--semantic-color-border-secondary);
@@ -90,6 +92,10 @@
 
 .table tbody th {
 	font-weight: 400;
+}
+
+.table a {
+	color: inherit;
 }
 
 .table tfoot :is(th, td) {
