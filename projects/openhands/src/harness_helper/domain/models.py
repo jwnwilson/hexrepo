@@ -183,6 +183,8 @@ class Tool:
     work_folder: str
     # For tasks without one. None if the tool has no projects
     default_project: str | None = None
+    # Or the owner merges each pull request on GitHub
+    merges_approved: bool = True
 
 
 # The link on the task, then the pull request and its latest commit

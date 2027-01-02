@@ -11,6 +11,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "raspberry_kube/scripts/check-cluster.sh"
 TUNNEL = "203.0.113.7"
+PUBLIC = "8.8.4.4"  # Never asked: curl and dig are stand-ins
 INVENTORY = """
 cluster:
   vars: {ansible_become_password: "{{ lookup('pipe', 'exit 1') }}"}
@@ -97,11 +98,13 @@ def healthy() -> dict[str, list[Any]]:
     }
 
 
-def verify(folder: Path, cluster: dict[str, list[Any]], **env: str) -> tuple[int, str]:
+def verify(
+    folder: Path, cluster: dict[str, list[Any]], address: str = TUNNEL, **env: str
+) -> tuple[int, str]:
     for name, items in cluster.items():
         (folder / f"{name}.json").write_text(json.dumps({"items": items}))
     for name, body in {"kubectl": KUBECTL, "curl": CURL, "dig": DIG}.items():
-        (folder / name).write_text(body)
+        (folder / name).write_text(body.replace(TUNNEL, address))
         (folder / name).chmod(0o755)
     (folder / "inventory.yaml").write_text(INVENTORY)
     result = subprocess.run(
@@ -123,7 +126,15 @@ def test_a_complete_cluster_passes(tmp_path: Path) -> None:
 
     assert code == 0, output
     assert "FAIL" not in output
-    for site in ("rancher", "agents", "sandbox-3", "roam", "llm-api", "temporal"):
+    for site in (
+        "rancher",
+        "agents",
+        "sandbox-3",
+        "roam",
+        "sandbox-pi-5",
+        "llm-api",
+        "temporal",
+    ):
         assert f"{site}.jwnwilson.co.uk" in output
 
 
@@ -248,7 +259,32 @@ def test_a_disconnected_tunnel_is_a_failure(tmp_path: Path) -> None:
     code, output = verify(tmp_path, healthy(), CONNECTED="")
 
     assert code == 1
-    assert "FAIL  the tunnel is connected" in output
+    assert "FAIL  the cluster has a public address" in output
+
+
+def test_another_target_needs_only_its_own_apps(tmp_path: Path) -> None:
+    cluster = healthy()
+    own = ("traefik", "cert-manager", "cattle-system", "pi-roam")
+    cluster["workloads"] = [
+        app for app in cluster["workloads"] if app["metadata"]["namespace"] in own
+    ]
+    example = SCRIPT.parents[1] / "targets/example"
+    target = tmp_path / "acme"
+    target.mkdir()
+    settings = (example / "target.env").read_text()
+    (target / "target.env").write_text(f"{settings}ADDRESS=203.0.113.7\n")
+    (target / "inventory.yaml").write_text(INVENTORY)
+
+    code, output = verify(tmp_path, cluster, TARGET=str(target))
+
+    # 203.0.113.0/24 is for examples, and DNS can never point there
+    assert "isn't a public one" in output
+    (target / "target.env").write_text(f"{settings}ADDRESS={PUBLIC}\n")
+    code, output = verify(tmp_path, cluster, PUBLIC, TARGET=str(target))
+
+    assert code == 0, output
+    assert "roam.agents-1.example.org answers, with a test certificate" in output
+    assert "jwnwilson" not in output
 
 
 def test_no_answer_from_the_cluster_never_passes(tmp_path: Path) -> None:

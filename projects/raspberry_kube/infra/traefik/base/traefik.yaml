@@ -71,7 +71,7 @@ spec:
         - name: tmp
           emptyDir: {sizeLimit: 1Gi}
 ---
-# Only reachable inside the cluster. Visitors come through the frp tunnel.
+# Only reachable inside the cluster. Visitors come another way: see ../tunnel and ../direct.
 apiVersion: v1
 kind: Service
 metadata:

@@ -46,7 +46,7 @@ chmod 600 "$HOST_KEY" # sshd refuses one that others can read
 
 # For the preview here, and below for every session
 export DOCKER_HOST=unix:///run/docker-agent/docker.sock
-export SANDBOX_URLS=https://sandbox-pi-$((number + 1)).jwnwilson.co.uk
+export SANDBOX_URLS=https://sandbox-pi-$((number + 1)).${PREVIEW_DOMAIN:?}
 export SANDBOX_FIRST_PORT=8101
 export SANDBOX_STATE=$HOME/.local/state/previews
 export OPEN_PR_SOCKET=/run/open-pr/socket

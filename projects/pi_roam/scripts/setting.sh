@@ -3,5 +3,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-PYTHONPATH=../openhands/src uv run --frozen python -m harness.read_setting . \
+# shellcheck source=/dev/null
+source ../raspberry_kube/scripts/target.sh
+PYTHONPATH=../openhands/src uv run --frozen python -m harness.read_setting "$ROAM_SETTINGS" \
   "${1:?Name a setting}" --env-file .env.roam
