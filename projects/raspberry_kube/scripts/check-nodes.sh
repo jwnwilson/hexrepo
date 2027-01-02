@@ -112,8 +112,14 @@ if [[ $kind == rented ]]; then
   mine=$(admin "$(address 1)/32")
   report "with the right one, the cluster installs" play -e "$mine"
   # DNS for pods only becomes ready once it can reach the Kubernetes API
-  report "pods work behind the firewall" \
+  pods_work() {
+    for _ in {1..60}; do # K3s makes it a little after it starts
+      on rented k3s kubectl get -n kube-system deployment/coredns && break
+      sleep 2
+    done
     on rented k3s kubectl rollout status -n kube-system deployment/coredns --timeout=3m
+  }
+  report "pods work behind the firewall" pods_work
   on rented sh -c 'for port in 80 8472; do setsid python3 -m http.server $port > /dev/null 2>&1 & done'
   visit() { on visitor curl -sk -o /dev/null -m 5 "$1://$(address 4):$2"; }
   refused() { # Nothing answers at all
