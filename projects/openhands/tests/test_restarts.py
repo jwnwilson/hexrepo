@@ -26,7 +26,10 @@ def install(tmp_path: Path) -> Path:
     """The real script, for a made-up download. Run it with `start`."""
     checksum = hashlib.sha256(RIGHT.encode()).hexdigest()
     script = re.sub(
-        r"^CHECKSUM=.*$", f"CHECKSUM={checksum}", INSTALL.read_text(), flags=re.M
+        r"^CHECKSUM=.*$",
+        f"CHECKSUM={checksum}",
+        INSTALL.read_text(),
+        flags=re.MULTILINE,
     )
     (tmp_path / "install.sh").write_text(script)
     for name in ("bin", "pod", "saved"):
