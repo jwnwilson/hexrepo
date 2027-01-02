@@ -281,12 +281,14 @@ Each session can have a checklist that you and the agent share. This is the plug
 
 With a goal, an agent keeps working in its session until it meets the objective or reaches a limit. This is the plugin [Goals](https://rcarmo.github.io/pi-roam-plugins/plugins/goals/) by Rui Carmo.
 
-1. In a session, ask the agent for [a plan](#plan-work-with-an-agent).
+1. In a session, ask the agent for a new [plan](#plan-work-with-an-agent), also if an earlier one is finished.
 2. Press **+** and choose **Goals**, then **Set goal**. Say what to reach and how to check it.
 3. Set the limits: turns (12 if you change nothing), tokens or minutes. Then choose **Activate goal**.
 
-- **It ends when every step of the plan is done.** It also stops, as `blocked`, after three turns in a row that finish no step. Choose **Resume** to go on. So without a plan, it stops after three turns.
+- **It ends when every step of the plan is done.** It also stops, as `blocked`, after three turns in a row that don't get further in the plan. Choose **Resume** to go on. So it stops after three turns without a plan, with one that was finished before, and sometimes when its plan is replaced partway.
+- **The limits are the real brake.** An agent can add steps and tick them off, and so go on until it reaches them.
 - **Only people start and resume goals.** Agents can read, pause and end one, and add notes. Otherwise an agent could keep itself running, and each turn costs money.
+- **Friends can start one too**, in any session that they can write in, and you pay for it.
 - Limits are checked between turns, so the last turn can go over.
 
 ## Work with images

@@ -44,7 +44,7 @@ export const GUIDE: readonly GuidePlugin[] = [
 		use: [
 			"Open Automations in the sidebar, then New automation. Choose the project, the time and the instructions.",
 			"Use Run now to try it, and open a run to see what the agent did.",
-			"Only people can make or change one. Each run costs as much as a session that you start yourself.",
+			"Only the owner and a project's editors can make one, and agents can't. Each run costs as much as a session that you start yourself.",
 		],
 	},
 	{
@@ -54,6 +54,7 @@ export const GUIDE: readonly GuidePlugin[] = [
 		does: "A shared drawing board for each session, where agents can draw too.",
 		use: [
 			"Open Whiteboards in the sidebar, then New whiteboard. In a session, press Whiteboard at the top right.",
+			"If you don't see those, ask the owner to start the board. Everybody in the session can then draw on it.",
 			"Select something on the board, and the agent knows what you mean by “this”.",
 		],
 		asks: ["Draw our plan on the whiteboard.", "Make this one blue."],
@@ -76,7 +77,7 @@ export const GUIDE: readonly GuidePlugin[] = [
 		use: [
 			"In a session, press + and choose Goals, then Set goal. Say what to reach, and how to check it.",
 			"Set the limits: turns (12 if you change nothing), tokens or minutes. Each turn costs money.",
-			"Ask for a plan first. The goal stops after three turns in a row that finish no step of the plan. Resume it to go on.",
+			"Ask for a new plan first, and keep it until the goal is met. The goal stops after three turns in a row that don't get further than before. Resume it to go on.",
 			"Only people can start or resume a goal. Agents can pause or end one.",
 		],
 		pane: "rcarmo.goals.pane",
