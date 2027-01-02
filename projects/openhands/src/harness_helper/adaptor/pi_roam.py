@@ -5,8 +5,9 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import TextIO
 
+from harness_helper.adaptor.notion_markdown import safe_link
 from harness_helper.domain.errors import NoSandbox, NotFound, ServiceError
-from harness_helper.domain.models import Task
+from harness_helper.domain.models import Notice, Task
 
 
 class PiRoamAgent:
@@ -100,6 +101,17 @@ class PiRoamAgent:
 
     def rename(self, conversation_id: str, title: str) -> None:
         self._ask("rename", conversation_id, title=title)
+
+    def notify(self, notice: Notice) -> None:
+        self._ask(
+            "notify",
+            notice.conversation_id,
+            title=notice.title,
+            text=notice.text,
+            owners="\n".join(notice.owners),
+            task=safe_link(notice.task) or "",
+            pull=safe_link(notice.pull_request) or "",
+        )
 
     def last_message(self, conversation_id: str) -> str:
         message = self._ask("last_message", conversation_id)

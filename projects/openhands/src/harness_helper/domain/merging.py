@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from harness_helper.domain import prompts
-from harness_helper.domain.errors import Refused
+from harness_helper.domain.errors import Refused, ServiceError
 from harness_helper.domain.interfaces import PullRequests, Tasks
 from harness_helper.domain.models import Checks, PullRequest, Status, Task
 from harness_helper.domain.pulls import find_pull
@@ -66,5 +66,8 @@ class Merger:
     def _block(self, task: Task, reason: str) -> Status:
         # The status first, so a failure here can't repeat the comment every pass
         self.board.update(task.page_id, Status.BLOCKED)
-        self.board.comment(task.page_id, reason)
+        try:
+            self.board.comment(task.page_id, reason)
+        except ServiceError as error:
+            logger.warning("Could not say why a task is Blocked. %s", error)
         return Status.BLOCKED

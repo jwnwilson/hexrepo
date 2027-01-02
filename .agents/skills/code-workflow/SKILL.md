@@ -236,6 +236,14 @@ Run `gh pr ready`, then wait for the checks and automatic reviews. Fix what fail
 
 Then tell the owner it is ready, with the link. **Never merge it yourself**, because merging can deploy it, unless the owner asks for that pull request by name.
 
+### Tell the task's owner
+
+A task's **Owner** in Notion reviews it and answers questions. If it is empty, that is the repository's owner.
+
+- **Tasks that OpenHands or Pi Roam gave you:** end your turn with what you need from them. The server comments that on the task and, in Pi Roam, puts it in their inbox. Don't send a second message.
+- **Scheduled checks:** if nobody answers, the server wakes you after 1, 3 and 7 days. Fix what you can without them, such as conflicts and failed checks. Otherwise change nothing, and say again what you need. Your answer is their reminder, so it must make sense by itself.
+- **Another session in Pi Roam, for a task on a board that you can read:** when the pull request is ready, or you are stuck, ask its owner with `pi__things__workspace__ask`. Put the task, the link and what you need in `question`, and the owner in `to`, if they are in the session. If nobody has answered when you next work on it, ask once more, not each time.
+
 ## When you want to skip a step
 
 | Thought | Instead |

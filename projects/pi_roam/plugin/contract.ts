@@ -90,6 +90,17 @@ export const SessionForks = tasksPlugin.remote("session-forks", {
 	methods: { fork: method(obj({ session: SessionId, answeredAt: int({ min: 0 }) }), Forked) },
 });
 
+/**
+ * A message in the inbox of a task's owner, for a week. Marking it as done only clears it there: it tells no agent, and
+ * approves nothing. `missed` are the owners in Notion that it couldn't reach.
+ */
+export const TaskNotice = tasksPlugin.request("notice", {
+	version: 1,
+	input: obj({ title: str(), task: str(), pull: str(), session: union([SessionId, nul()]), missed: str() }),
+	answeredBy: { atLeast: viewer },
+	describe: ({ title }) => title,
+});
+
 /** What a fork's transcript shows after the copied messages. */
 export const ForkNote = tasksPlugin.entry<{ readonly from: SessionId }>("fork");
 

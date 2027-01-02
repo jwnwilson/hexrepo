@@ -60,8 +60,9 @@ def test_every_file_on_the_cluster_starts_a_deploy(name: str, app: str) -> None:
 def test_every_file_in_the_image_starts_a_deploy() -> None:
     dockerfile = (PROJECTS / "pi_roam/image/Dockerfile").read_text()
     dockerfile = dockerfile.replace("\\\n", " ")
+    # Not what it writes itself, after <<
     copies = re.findall(
-        r"^COPY (?!--from)(?:--\S+ )*(.+) \S+$", dockerfile, re.MULTILINE
+        r"^COPY (?!--from)(?:--\S+ )*(?!<<|--)(.+) \S+$", dockerfile, re.MULTILINE
     )
     # "<<EOF" is text inside the Dockerfile, not a file
     sources = [one for copy in copies for one in copy.split() if one[:2] != "<<"]

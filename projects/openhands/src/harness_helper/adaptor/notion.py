@@ -19,6 +19,8 @@ from harness_helper.adaptor.notion_attributes import (
     attributes,
     id_columns,
     needs_sandbox,
+    owner_columns,
+    owners,
     project,
     project_columns,
     sandbox_columns,
@@ -139,6 +141,8 @@ def _task(page: Any) -> Task:
         project=project(columns),
         needs_sandbox=needs_sandbox(columns),
         is_archived=_has_archive(columns) and columns[ARCHIVED]["checkbox"],
+        owners=owners(columns),
+        link=safe_link(page.get("url")),
     )
 
 
@@ -231,6 +235,7 @@ class NotionBoard:
             *id_columns(columns),
             *project_columns(columns),
             *sandbox_columns(columns),
+            *owner_columns(columns),
         )
         asked = (STATUS, PULL_REQUEST, CONVERSATION, *optional)
         return self._query({"and": rules}, "created_time", *asked)

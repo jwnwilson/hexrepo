@@ -74,6 +74,12 @@ export const messages = tasksPlugin.messages({
 		nobodyWaits: "Nobody is waiting.",
 		othersWait: (count: number) => (count === 1 ? "1 more that you can't see" : `${count} more that you can't see`),
 		previewOf: (sandbox: string) => `Preview of ${sandbox}`,
+		aboutTask: "Task update",
+		openTask: "Open task",
+		openPull: "Open pull request",
+		openSession: "Open session",
+		done: "Done",
+		missed: (owners: string) => `For ${owners}, who can't get messages about this task here.`,
 		notReached: "Pi Roam can't be reached. Try again.",
 	},
 });

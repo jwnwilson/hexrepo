@@ -11,6 +11,7 @@
 - Install only `@earendil-works/pi-roam` from npm. The package called plain `pi-roam` is somebody else's.
 - Its Claude key has a spending limit, and the agent can read it. Don't move it to a key without one.
 - **Notion tasks have one set of rules**, in `projects/openhands/src/harness_helper`, for both tools. The plugin in `projects/pi_roam/plugin` only starts, messages, stops and reads sessions. Never put a status, limit, message, or Notion or GitHub call in TypeScript.
+- **The server tells a task's owner** when it waits for them, in their Pi Roam inbox: `_notify` in `domain/task_runner.py` decides, `plugin/inbox.ts` delivers. See [its README](../../../../projects/pi_roam/README.md#messages-to-a-tasks-owner). Keep the "Done" of such a message from approving or starting anything.
 - **Pi Roam doesn't start if its plugin fails to load.** Run `make image` and `make check-image` after any change to it.
 - The agent can read Pi Roam's Notion token, which the owner accepted. Its connection must only open the task board.
 - **GitHub builds and deploys a new image** after the merge, without asking. `make deploy` keeps the image that is running, so it can't deliver a new one unless you set `IMAGE_DIGEST`.

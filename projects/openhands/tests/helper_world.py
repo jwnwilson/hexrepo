@@ -13,6 +13,7 @@ from harness_helper.domain.models import (
     NOT_OPEN,
     Checks,
     Comment,
+    Notice,
     PullRequest,
     Status,
     Task,
@@ -75,6 +76,7 @@ class World:
     in_sandbox: list[str] = field(default_factory=list)  # Conversations
     shown_waiting: list[str] = field(default_factory=list)
     names_given: list[tuple[str, str]] = field(default_factory=list)
+    notices: list[Notice] = field(default_factory=list)
     says: str = "Which footer?"
     failed_because: str = ""
     failed_at: datetime = NOW
@@ -252,6 +254,10 @@ class World:
         if conversation_id not in self.sessions:
             raise NotFound("No such session")
         self.names_given.append((conversation_id, title))
+
+    def notify(self, notice: Notice) -> None:
+        self._before("notify")
+        self.notices.append(notice)
 
     def last_message(self, conversation_id: str) -> str:
         self._before("last_message")
