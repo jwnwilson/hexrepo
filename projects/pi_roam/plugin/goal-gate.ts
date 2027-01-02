@@ -25,7 +25,7 @@ export const GOAL_GATE = defineExtension({
 			beforeTool: async ({ name, arguments: args }) =>
 				startsGoal(name, args)
 					? {
-							block: "Only people start and resume goals here. Ask for it: they do that in Goals, beside the session.",
+							block: "Only people start and resume goals here. Ask for it: they do that in Goals, beside the session. To add a note to a goal that is already running, call checkpoint without a status.",
 						}
 					: undefined,
 		}),

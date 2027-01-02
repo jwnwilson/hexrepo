@@ -33,7 +33,8 @@ it("lets no agent give itself a goal, which would keep it running, but lets it r
 
 	const { refused, ...goal } = answer as { refused: string };
 	assert.deepEqual(goal, { status: "idle", objective: "" });
-	assert.match(refused, /Only people/);
+	// An agent that only marks its note as active loses it, unless it hears how to write it
+	assert.match(refused, /Only people.*without a status/);
 });
 
 it("turns an SVG into a PNG for an agent", async () => {

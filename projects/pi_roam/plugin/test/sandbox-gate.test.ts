@@ -6,10 +6,15 @@ import { refusal, usesMachine } from "../sandbox-gate.ts";
 const TAKEN = { granted: false, sandbox: "sandbox-0", reason: "in_use" } as const;
 
 it("asks about every tool but those that only reach Pi Roam", () => {
-	const asked = ["bash", "read", "write", "edit", "terminal", "a_new_tool"];
+	const asked = ["bash", "read", "write", "edit", "terminal", "rcarmo__images__tools__process", "a_new_tool"];
 	assert.deepEqual(asked.filter(usesMachine), asked);
-	// Or a refused agent couldn't move to another sandbox
-	const free = ["codemode", "pi__sessions__session__configure", "pi__things__workspace__things"];
+	// Or a refused agent couldn't move to another sandbox, or end a goal that keeps starting it
+	const free = [
+		"codemode",
+		"pi__sessions__session__configure",
+		"pi__things__workspace__things",
+		"rcarmo__goals__goal__stop",
+	];
 	assert.deepEqual(free.filter(usesMachine), []);
 });
 
