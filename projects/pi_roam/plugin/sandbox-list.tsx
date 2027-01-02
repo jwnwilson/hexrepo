@@ -167,23 +167,27 @@ function timeText(at: number): string {
 
 function WaitingList({ tasks, sessions, others }: Waiting) {
 	const { t } = useMessages(messages);
-	if (tasks.length + sessions.length + others === 0) return null;
+	const isEmpty = tasks.length + sessions.length + others === 0;
 	return (
 		<section>
 			<h2 className={styles.heading}>{t("waitingForOne")}</h2>
-			<ul aria-label={t("waitingForOne")} className={styles.list}>
-				{tasks.map((task) => (
-					<li key={task.id}>
-						<TaskLine task={task} />
-					</li>
-				))}
-				{sessions.map((session) => (
-					<li key={session.id}>
-						<SessionLine session={session} />
-					</li>
-				))}
-				{others > 0 ? <li className={styles.about}>{t("othersWait", others)}</li> : null}
-			</ul>
+			{isEmpty ? (
+				<span className={styles.about}>{t("nobodyWaits")}</span>
+			) : (
+				<ul aria-label={t("waitingForOne")} className={styles.list}>
+					{tasks.map((task) => (
+						<li key={task.id}>
+							<TaskLine task={task} />
+						</li>
+					))}
+					{sessions.map((session) => (
+						<li key={session.id}>
+							<SessionLine session={session} />
+						</li>
+					))}
+					{others > 0 ? <li className={styles.about}>{t("othersWait", others)}</li> : null}
+				</ul>
+			)}
 		</section>
 	);
 }

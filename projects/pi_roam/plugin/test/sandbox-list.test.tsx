@@ -80,6 +80,16 @@ it("shows who waits", async () => {
 	);
 });
 
+it("says so when nobody waits", async () => {
+	const page = await componentPage({ as: "owner" });
+
+	page.render(<SandboxList sandboxes={[USED]} pool={null} waiting={NOBODY} />);
+
+	assert.ok(await page.screen.findByRole("heading", { name: "Waiting for a sandbox" }));
+	assert.ok(page.screen.getByText("Nobody is waiting."));
+	assert.equal(page.screen.queryByRole("list", { name: "Waiting for a sandbox" }), null);
+});
+
 it("shows what each sandbox uses, and which are off", async () => {
 	const page = await componentPage({ as: "owner" });
 	const off: Sandbox = { ...USED, name: "sandbox-2", state: "unreachable", sessions: [] };
@@ -87,12 +97,37 @@ it("shows what each sandbox uses, and which are off", async () => {
 	page.render(<SandboxList pool={POOL} sandboxes={[USED, off]} waiting={NOBODY} />);
 
 	// Its own limit, because it still has the old one
-	assert.ok(await page.screen.findByText("Memory 1.2 of 6 GB · Docker 0.0 GB"));
+	assert.ok(await page.screen.findByText("Memory 1.2 of 6 GB (20%) · Docker 0.0 GB"));
 	assert.ok(await page.screen.findByText("Off"));
 	assert.ok(await page.screen.findByText("4 GB, 4 CPUs each"));
 	// Friends only look
 	assert.deepEqual(page.screen.queryAllByRole("button"), []);
 	assert.equal(page.screen.queryByText(/Not in Pi Roam yet/), null);
+});
+
+it("colours the memory pie by how full it is", async () => {
+	const page = await componentPage({ as: "owner" });
+	// Of 4 GB: 49%, 50%, 74%, 75%, more than all of it, and not known
+	const used = [2007, 2048, 3031, 3072, 5000, null];
+	const one = POOL.sandboxes[1]!;
+	const pool = { ...POOL, sandboxes: used.map((mb, n) => ({ ...one, name: `sandbox-${n}`, memoryUsedMb: mb })) };
+	const sandboxes = pool.sandboxes.map(({ name }) => ({ ...USED, name, sessions: [] }));
+
+	page.render(<SandboxList pool={pool} sandboxes={sandboxes} waiting={NOBODY} />);
+
+	const list = await page.screen.findByRole("list", { name: "Sandboxes" });
+	const pies = [...list.children].map((row) => {
+		const pie = row.querySelector("svg[data-level]");
+		return pie && [pie.getAttribute("data-level"), pie.querySelector("circle")?.getAttribute("stroke-dasharray")];
+	});
+	assert.deepEqual(pies, [
+		["green", "49 100"],
+		["yellow", "50 100"],
+		["yellow", "74 100"],
+		["red", "75 100"],
+		["red", "100 100"],
+		null,
+	]);
 });
 
 it("says that a sandbox restarts, whatever else is known of it", async () => {
