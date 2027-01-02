@@ -46,6 +46,8 @@ COPY --chmod=644 \
   pi_roam/plugin/sandbox-list.tsx pi_roam/plugin/sandbox-pool.tsx pi_roam/plugin/sandbox-sight.ts \
   pi_roam/plugin/sandboxes.ts pi_roam/plugin/server.ts \
   pi_roam/plugin/session-runs.ts \
+  pi_roam/plugin/skills-page.module.css pi_roam/plugin/skills-page.tsx \
+  pi_roam/plugin/skills-tree-fs.ts pi_roam/plugin/skills-tree-server.ts \
   pi_roam/plugin/sessions.ts pi_roam/plugin/sign-in.ts \
   pi_roam/plugin/sign-in-page.ts pi_roam/plugin/store.ts \
   pi_roam/plugin/styles.ts \

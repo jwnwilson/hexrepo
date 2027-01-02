@@ -18,13 +18,23 @@ import {
 	thingServer,
 } from "@earendil-works/pi-roam/v1/server";
 import { boardRunner } from "./commands.ts";
-import { BoardKind, GuideKind, RecentSessions, SessionForks, TaskBoard, TaskNotice } from "./contract.ts";
+import {
+	BoardKind,
+	GuideKind,
+	RecentSessions,
+	SessionForks,
+	SkillsKind,
+	SkillTree,
+	TaskBoard,
+	TaskNotice,
+} from "./contract.ts";
 import { forkSession } from "./forks.ts";
 import { keepRunning } from "./pass.ts";
 import { tasksPlugin } from "./plugin.ts";
 import { keepLooking, Sandboxes, serveSandboxes } from "./sandboxes.ts";
 import { answerQuestion, type ServerCtx, sessionFor } from "./sessions.ts";
 import { isThisMachine, serveSignIn } from "./sign-in.ts";
+import { skillTreeMethods } from "./skills-tree-server.ts";
 import { serveStore } from "./store.ts";
 import { serveUsage } from "./usage-server.ts";
 
@@ -46,6 +56,9 @@ export default defineFacet((host) => {
 	thingServer(host, BoardKind, { implement: () => ({}) });
 	serveUsage(host);
 	thingServer(host, GuideKind, { implement: () => ({}) });
+	thingServer(host, SkillsKind, { implement: () => ({}) });
+	// Only Pi Roam's owner reads and saves skill files on this machine
+	host.serve(SkillTree, () => skillTreeMethods, { admit: admitOwner });
 	serveSelections(host, [RecentSessions]);
 	serveSandboxes(host, logSandboxes);
 	contribute(host, tasksPlugin.id("sandboxes-timer"), (self) => {

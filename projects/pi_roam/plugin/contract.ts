@@ -126,6 +126,55 @@ export const GuideKind = tasksPlugin.thing("plugin-guide", {
 });
 export const GuideView = tasksPlugin.view("plugin-guide");
 
+/**
+ * The skills on this machine, as a tree to browse, search and edit. Like the board, there is one, and it holds nothing.
+ * Only Pi Roam's owner may open it (`SkillTree` admits the owner alone).
+ */
+export const SkillsKind = tasksPlugin.thing("skills", {
+	version: 1,
+	seed: { name: "Skills", input: {} },
+	state: {},
+	ticks: { read: { label: messages.message("open"), for: "people", gives: [], atLeast: admin } },
+});
+export const SkillsView = tasksPlugin.view("skills");
+
+/** A folder the skills are read from, by its name for people and its full path. */
+export const SkillRootRow = obj({ label: str(), path: str() });
+export type SkillRootRow = Static<typeof SkillRootRow>;
+/** A file or folder in a skill folder: its name, full path and kind. */
+export const SkillEntryRow = obj({ name: str(), path: str(), kind: oneOf("file", "directory") });
+export type SkillEntryRow = Static<typeof SkillEntryRow>;
+/** A name that a search found, with the root it is under. */
+export const SkillFound = obj({ name: str(), path: str(), root: str() });
+export type SkillFound = Static<typeof SkillFound>;
+/** Why the server would not do what was asked, in words to show. */
+const Refused = obj({ kind: lit("refused"), message: str() });
+
+/** What a file holds and the hash a save must match. */
+export const SkillText = union([obj({ kind: lit("text"), text: str(), hash: str() }), Refused]);
+/** How a save went: saved (with the new hash), or another change came first (with the current hash). */
+export const SkillSaved = union([
+	obj({ kind: lit("saved"), hash: str() }),
+	obj({ kind: lit("conflict"), hash: str() }),
+	Refused,
+]);
+
+/** The skill folders and what is in them, for Pi Roam's owner only. */
+export const SkillTree = tasksPlugin.remote("skill-tree", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: {
+		roots: method(obj({}), obj({ roots: arr(SkillRootRow) })),
+		list: method(obj({ path: str() }), union([obj({ kind: lit("listed"), entries: arr(SkillEntryRow) }), Refused])),
+		read: method(obj({ path: str() }), SkillText),
+		save: method(obj({ path: str(), text: str(), base: str() }), SkillSaved),
+		find: method(obj({ query: str() }), obj({ found: arr(SkillFound) })),
+	},
+});
+
 /** Every session that the reader may open, the latest first. */
 export const RecentSessions = tasksPlugin.selection("recent-sessions", {
 	kinds: [SessionWorkspace],
