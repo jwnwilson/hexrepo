@@ -185,7 +185,7 @@ it("gives the charts what the Usage plugin gives them, and only what a filter le
 
 	for (const days of [7, 30] as const) {
 		const found = (await breakdownOf(boss, days))!;
-		const ours = reportOf(found, found.rows);
+		const ours = reportOf(found, { project: "", person: "" });
 		const theirs = await world.server.host.root(
 			async (ctx) => (await ctx.get(UsageAdmin, {})).queryUsage({ scope: "instance", windowDays: days }, ctx),
 			context,
@@ -203,10 +203,13 @@ it("gives the charts what the Usage plugin gives them, and only what a filter le
 	}
 
 	const found = (await breakdownOf(boss))!;
-	const mine = reportOf(
-		found,
-		found.rows.filter(({ session }) => session === one),
-	);
+	/** As if it were in a project that is chosen. */
+	const only = (chosen: string) => {
+		const project = { kind: "known", id: "p", name: "" } as const;
+		const rows = found.rows.map((row) => (row.session === chosen ? { ...row, project } : row));
+		return reportOf({ ...found, rows }, { project: "known:p", person: "" });
+	};
+	const mine = only(one);
 	assert.deepEqual(
 		mine.days.map(({ total }) => total),
 		[0, 0, 0, 1220, 0, 0, 1020],
@@ -215,10 +218,7 @@ it("gives the charts what the Usage plugin gives them, and only what a filter le
 		mine.series.map(({ provider, model, total }) => [provider, model, total]),
 		[["openrouter", "lab/large", 2240]],
 	);
-	const others = reportOf(
-		found,
-		found.rows.filter(({ session }) => session === other),
-	);
+	const others = only(other);
 	// Nothing used isn't the same as nothing known
 	assert.deepEqual([others.days[6]?.observed, others.days[6]?.total], [true, 0]);
 	assert.equal(mine.totals.hitRatePercent, 63.64);

@@ -1,6 +1,7 @@
 // Turns the page's rows into the report that the Usage plugin's charts draw, added up as that plugin does.
 import type { UsageReport, UsageTotals } from "rcarmo-plugins/shared/usage-contract.ts";
-import type { Breakdown, UsageDay, UsageRow } from "./contract.ts";
+import type { Breakdown, UsageDay } from "./contract.ts";
+import { chosen, type Filter, filteredBy } from "./usage-groups.ts";
 
 const DAY_MS = 86_400_000;
 const NOTHING: Omit<UsageDay, "day"> = {
@@ -15,8 +16,8 @@ const NOTHING: Omit<UsageDay, "day"> = {
 };
 const FIELDS = Object.keys(NOTHING) as (keyof typeof NOTHING)[];
 
-/** `rows` are those of the breakdown that the filters leave. */
-export function reportOf({ days, lastDay, misses, rows: all }: Breakdown, rows: readonly UsageRow[]): UsageReport {
+export function reportOf({ days, lastDay, misses, rows: all }: Breakdown, filter: Filter): UsageReport {
+	const rows = chosen(all, filter);
 	const last = Date.parse(lastDay);
 	const keys = Array.from({ length: days }, (_none, index) =>
 		new Date(last - (days - 1 - index) * DAY_MS).toISOString().slice(0, 10),
@@ -27,7 +28,7 @@ export function reportOf({ days, lastDay, misses, rows: all }: Breakdown, rows: 
 	const known = new Set(all.flatMap((row) => row.days.map(({ day }) => day)));
 	const sessions = new Set(rows.map(({ session }) => session));
 	// Without a filter, also those of sessions that have nothing else counted
-	const isFiltered = rows.length < all.length;
+	const isFiltered = filteredBy(all, filter).length > 0;
 	return {
 		scope: "instance",
 		windowDays: days,

@@ -10,7 +10,7 @@ import { useMemo } from "react";
 import type { Breakdown } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./usage-breakdown.module.css";
-import { chosen, type Filter } from "./usage-groups.ts";
+import type { Filter } from "./usage-groups.ts";
 import { reportOf } from "./usage-report.ts";
 
 type UsageChartsProps = { readonly filter: Filter; readonly found: Breakdown };
@@ -18,7 +18,7 @@ type UsageChartsProps = { readonly filter: Filter; readonly found: Breakdown };
 export function UsageCharts({ filter, found }: UsageChartsProps) {
 	const { t } = useMessages(messages);
 	// The charts index their bars anew for each new report
-	const report = useMemo(() => reportOf(found, chosen(found.rows, filter)), [filter, found]);
+	const report = useMemo(() => reportOf(found, filter), [filter, found]);
 	return (
 		<>
 			<UsageTokenChart report={report} />

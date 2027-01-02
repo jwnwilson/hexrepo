@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { UsageRow } from "../contract.ts";
 import { chosen, groupsOf, optionsOf } from "../usage-groups.ts";
+import { reportOf } from "../usage-report.ts";
 
 const SHOP = { kind: "known", id: "p1", name: "Shop" } as const;
 const SAM = { kind: "person", id: "a", name: "Sam" } as const;
@@ -70,4 +71,15 @@ it("filters by project and person together, and ignores a choice that is no long
 		optionsOf(ROWS, "project").map(({ key }) => key),
 		["known:p1", "known:p2", "none"],
 	);
+});
+
+it("leaves out the cache misses of unknown sessions once a filter is set, even one that fits every row", () => {
+	const miss = { id: "m1", session: "gone", timestamp: 0, provider: "a", model: "b" };
+	const tokens = { prevPromptTokens: 0, reBilledTokens: 0, cacheReadTokens: 0, estimatedExtraCost: 0 };
+	const found = { days: 7, lastDay: "2027-01-31", rows: [ROW], misses: [{ ...miss, ...tokens }] } as const;
+	const missesFor = (project: string) =>
+		reportOf({ ...found, rows: [...found.rows], misses: [...found.misses] }, { project, person: "" }).cacheRebills
+			.length;
+
+	assert.deepEqual([missesFor(""), missesFor("known:gone"), missesFor("known:p1")], [1, 1, 0]);
 });

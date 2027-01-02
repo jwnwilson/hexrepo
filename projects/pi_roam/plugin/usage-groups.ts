@@ -47,8 +47,12 @@ export type Option = { readonly key: string; readonly sample: UsageRow };
 export const optionsOf = (rows: readonly UsageRow[], by: keyof Filter): readonly Option[] =>
 	[...Map.groupBy(rows, KEYS[by])].map(([key, own]) => ({ key, sample: own[0]! }));
 
-/** The rows that a filter leaves. A choice that no row has, as after a change of days, leaves them all. */
+/** What is filtered by. A choice that no row has, as after a change of days, doesn't count. */
+export const filteredBy = (rows: readonly UsageRow[], filter: Filter): readonly (keyof Filter)[] =>
+	(["project", "person"] as const).filter((by) => rows.some((row) => KEYS[by](row) === filter[by]));
+
+/** The rows that a filter leaves. */
 export function chosen(rows: readonly UsageRow[], filter: Filter): readonly UsageRow[] {
-	const wanted = (["project", "person"] as const).filter((by) => rows.some((row) => KEYS[by](row) === filter[by]));
+	const wanted = filteredBy(rows, filter);
 	return rows.filter((row) => wanted.every((by) => KEYS[by](row) === filter[by]));
 }
