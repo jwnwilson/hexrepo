@@ -59,6 +59,8 @@ def test_every_file_on_the_cluster_starts_a_deploy(name: str, app: str) -> None:
     ]
     # This also decides what is installed
     files.append(PROJECTS / SCRIPTS[name])
+    if name == "openhands":  # Sent by that script
+        files.extend((PROJECTS / "openhands/apps").glob("*/extension.js"))
 
     assert [str(file) for file in files if not is_covered(file, name)] == []
 
@@ -152,35 +154,66 @@ def test_only_the_parts_that_changed_restart(
     assert parts(repo, tmp_path / "output", "workflow_dispatch") == everything
 
 
-def test_a_deploy_that_fails_is_not_the_one_to_compare_with() -> None:
-    """Its image may run already, and a revert must replace it."""
-    steps = load("pi_roam")["jobs"]["deploy"]["steps"]
+TAGS = {"openhands": "deployed-openhands", "pi_roam": "deployed-pi-roam"}
+
+
+@pytest.mark.parametrize("name", APPS)
+def test_a_deploy_that_fails_is_not_the_one_to_compare_with(name: str) -> None:
+    """Part of it may run already, and a revert must replace that."""
+    steps = load(name)["jobs"]["deploy"]["steps"]
     commands = [step.get("run", "") for step in steps]
-    deploy = commands.index("./scripts/deploy.sh --keep-secrets")
+    deploy = commands.index(f"./scripts/{Path(SCRIPTS[name]).name} --keep-secrets")
 
     assert '-X DELETE "$TAG"' in commands[deploy - 1]
-    assert steps[deploy - 1]["env"]["TAG"].endswith("/git/refs/tags/deployed-pi-roam")
+    assert steps[deploy - 1]["env"]["TAG"].endswith(f"/git/refs/tags/{TAGS[name]}")
 
 
+@pytest.mark.parametrize("name", APPS)
 @pytest.mark.parametrize(
     ("has_tag", "can_remove", "goes_on"),
     [(True, True, True), (False, False, True), (True, False, False)],
 )
 def test_a_deploy_stops_if_the_last_one_cannot_be_forgotten(
-    repo: Path, tmp_path: Path, has_tag: bool, can_remove: bool, goes_on: bool
+    repo: Path,
+    tmp_path: Path,
+    name: str,
+    has_tag: bool,
+    can_remove: bool,
+    goes_on: bool,
 ) -> None:
     gh = tmp_path / "bin/gh"
     gh.parent.mkdir()
     gh.write_text(f"#!/bin/bash\nexit {0 if can_remove else 1}\n")
     gh.chmod(0o755)
     if has_tag:
-        git(repo, "tag", "deployed-pi-roam")
+        git(repo, "tag", TAGS[name])
     env = {
         "PATH": f"{gh.parent}:{os.environ['PATH']}",
-        "TAG": "repos/a/b/git/refs/tags/deployed-pi-roam",
+        "TAG": f"repos/a/b/git/refs/tags/{TAGS[name]}",
     }
 
-    assert (run_step(repo, "deploy", "-X DELETE", "pi_roam", **env) == 0) is goes_on
+    assert (run_step(repo, "deploy", "-X DELETE", name, **env) == 0) is goes_on
+
+
+@pytest.mark.parametrize(
+    ("answer", "waits"),
+    [("echo no", False), ("echo yes", True), ("exit 1", True), ("true", True)],
+    ids=["nothing restarts", "restarts", "cannot tell", "says nothing"],
+)
+def test_openhands_only_waits_for_agents_that_it_would_restart(
+    repo: Path, answer: str, waits: bool
+) -> None:
+    scripts = {
+        "will-restart.sh": answer,
+        "wait-for-agents.sh": 'echo "$1" > waited',
+    }
+    (repo / "scripts").mkdir()
+    for name, script in scripts.items():
+        (repo / "scripts" / name).write_text(f"#!/bin/bash\n{script}\n")
+        (repo / "scripts" / name).chmod(0o755)
+
+    assert run_step(repo, "deploy", "wait-for-agents.sh") == 0
+    assert (repo / "waited").exists() is waits
 
 
 def test_a_failed_image_stops_the_deploy_but_a_missing_one_does_not() -> None:
