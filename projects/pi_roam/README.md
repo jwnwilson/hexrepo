@@ -92,7 +92,7 @@ Do this for each project that you want friends in, **before you invite the first
 1. Press **...** beside the project, and choose **Settings**. Under **Things**, press **...** beside each of these and choose **Disable here**:
    - **This device**, which is the server itself. Every session here then has to run in a sandbox, [Notion tasks](#tasks-that-need-a-sandbox) included.
    - **Agent to agent**, under **Agent tools**. With it on, friends could give orders to the sessions that run on the server, through the agents here.
-2. Under **Session defaults**, choose a model, and as the folder **Home** on a sandbox. Your new sessions start there. Cleaning moves other folders away, so a default folder inside it would go missing.
+2. Under **Session defaults**, choose a model, and as the folder **Home** on a sandbox. Your new sessions start there. Until you choose one, they have no machine, because the project's first folder is on **This device**. Cleaning moves other folders away, so a default folder inside it would go missing.
 3. Look through the sessions that are already there. Friends can read all of them, so move or archive any they shouldn't see. Those that ran on the server can't go on here.
 4. Do [the checks](docs/sandboxes-check.md) before you invite anybody.
 
@@ -104,8 +104,9 @@ To let someone in:
 
 1. Put their email address in `ALLOWED_EMAIL`, after yours, separated by a comma. `make secret NAME=ALLOWED_EMAIL` replaces the whole list, so copy all of it.
 2. Run `make deploy`.
-3. Press **...** beside [a project that is ready to share](#share-a-project), choose **Settings**, then **Create link**. Keep the role **Participant**, and under **Options** set **Uses** to **One use**.
-4. Send them the link. For another project, add them under **Add access** there, as a **Participant** too.
+3. On Pi Roam's Home page, under **Radius**, turn off **Open this Pi from anywhere**. While it is on, invite links open through Radius instead. That goes round the Auth0 login, and `ALLOWED_EMAIL` with it.
+4. Press **...** beside [a project that is ready to share](#share-a-project), choose **Settings**, then **Create link**. Keep the role **Participant**, and under **Options** set **Uses** to **One use**.
+5. Check that the link starts with `https://roam.jwnwilson.co.uk/`, and send it to them. For another project, add them under **Add access** there, as a **Participant** too.
 
 A Participant can read every session in the project that isn't private, and give its agent work. They can't start or archive sessions, so start one for them.
 
