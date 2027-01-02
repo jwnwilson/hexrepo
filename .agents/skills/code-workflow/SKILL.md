@@ -9,12 +9,12 @@ The owner reviews the pull request, not the code as you write it. Everything her
 
 Do the five steps in order. Fix what you find without asking, unless the fix changes what the owner asked for. Steps 2 to 4 also apply when the work was finished before you read this.
 
-## 1. Build it and open a draft
+## 1. Build it and open a draft (and mark it ready when complete)
 
 1. Read the `hexrepo-architecture` skill to see where the code goes, and decide the layer of each part before you write it. For `openhands`, `pi_roam` or the cluster, read their skill too.
 2. Branch from an updated `origin/main`. Use a separate worktree if other work is in the checkout.
 3. Write a failing test, then the code. Run the project's tests and lint.
-4. Commit only when both pass. Push, then `gh pr create --draft`.
+4. Commit only when both pass. Push, then `gh pr create --draft`. When the work is complete (see step 4 below), `gh pr ready` it.
 5. **Add the pull request to its task**, if there is one, so the owner finds it even if you stop with a question. Tasks that OpenHands or Pi Roam gave you, on a branch `agent/notion-...`, get the link by themselves: open the pull request from that branch and from no other. For any other task on a board that you can edit, put the link in its **Pull request** field yourself. If you can't, give the owner the link and say that the task doesn't have it.
 
 If the owner said not to push, do steps 2 to 4 and stop there.
@@ -239,10 +239,10 @@ Opening the PR, updating its body, pushing a fix, or seeing one green check is *
 1. **Read it back.** Run `gh pr view <PR> --json body,headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,url`. Compare the published body with the file you submitted and the head SHA with `git rev-parse HEAD`. If an edit failed, correct it and read it back. Don't assume that a successful push updated the description.
 2. **Watch checks and reviews together.** Use `gh pr checks <PR> --watch --interval 30` for CI. Also inspect PR conversation comments, submitted reviews and **all pages** of review threads (including unresolved inline threads, via GitHub's `pullRequest.reviewThreads` GraphQL connection). Repeat while checks or requested bot reviews are pending, and once again after they settle. No checks yet, a failed lookup, `UNKNOWN` mergeability or a stale SHA is not green. A skipped deployment on a PR is expected; a missing applicable test is not.
 3. **Fix proactively.** Read failed logs (`gh run view <run> --log-failed`), reproduce the problem, make the smallest in-scope fix, rerun the affected tests, push, and update the PR's evidence. Address valid review findings; reply on the thread with the fix/commit or a concrete reason not to change it. Don't dismiss reviews, resolve someone else's objection without agreement, or weaken checks to turn them green. Fix conflicts without dropping others' changes. For transient failures, verify the cause before retrying. After every push or new review, repeat from step 1 for the **new head**. If a dependency was rerun, rerun the evidence gate too.
-4. **Leave draft when the work is reviewable.** Keep it draft for missing evidence or broken code. Use `gh pr ready <PR>` when pre-review checks pass (or a required review only starts on ready), then monitor the checks and reviews this triggers. Ready-for-review is not the same as ready-to-merge.
+4. **Always mark it ready once the work is complete.** As soon as the code, the tests, the evidence and the PR body are done, run `gh pr ready <PR>`, even when checks are still pending or a human approval is still needed. Draft means only "still in progress by me". Leave it draft only while you are still fixing your own work, and say so in the PR. Then verify with `gh pr view <PR> --json isDraft` that it reads `false`; a PR left in draft counts as not finished. Ready-for-review is not the same as ready-to-merge: keep monitoring checks and reviews after marking ready.
 5. **Finish only on verified evidence.** Recheck the SHA, applicable checks, review decision, unresolved threads and merge state immediately before reporting. The PR must be open, non-draft, green, conflict-free, with required reviews satisfied and no outstanding actionable feedback. Report the link and verified commit. **Never merge, enable auto-merge, approve your own PR or bypass protection.** The existing rule about explicit owner instructions to merge still applies.
 
-If progress really needs a person (required approval, missing rights, a scope decision, or an unavailable service), say **blocked**, not ready: link the PR, give the failing check or review and the exact next action. Keep unfinished work in draft; leave a reviewable PR open for the approval it needs. Use the existing task follow-up below or an authorized wake-up if the wait outlasts the session. Don't silently abandon pending CI, spin indefinitely on a human approval, or post duplicate reminders. Stop if the owner cancels the task.
+If progress really needs a person (required approval, missing rights, a scope decision, or an unavailable service), say **blocked**: link the PR, give the failing check or review and the exact next action. The PR stays ready (it is complete and waiting), and the blocker goes in the PR and in your report. Use the existing task follow-up below or an authorized wake-up if the wait outlasts the session. Don't silently abandon pending CI, spin indefinitely on a human approval, or post duplicate reminders. Stop if the owner cancels the task.
 
 ### What CI enforces
 
