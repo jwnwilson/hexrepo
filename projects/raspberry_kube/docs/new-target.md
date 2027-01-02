@@ -166,11 +166,13 @@ The same steps, with these differences:
 | **Account** | A subscription where you are **Contributor** or **Owner**, with a budget alert. Run `az login`, then put the ID that `az account show --query id -o tsv` prints in `accounts.env`, as `ARM_SUBSCRIPTION_ID`. It needs no other key |
 | **Quota** | In the portal, under **Quotas > Compute**, `Standard EASv5 Family vCPUs` must allow 4 in your region. New subscriptions often start lower, and a request can take a day |
 | **Settings** | `PROVIDER=azure`. For DNS, `scaleway` still works if it manages your domain. Otherwise `manual` shows the records to make |
-| **Another region or size** | In `server.tfvars`: see [server/azure](../infra/tf/server/azure/variables.tf). Once there is a server, changing the region does nothing |
+| **Another region or size** | In `server.tfvars`: see [server/azure](../infra/tf/server/azure/variables.tf). Only for a new server. To change the size or grow the disk later, use the portal: it restarts the server. Another region needs `make down` first |
 | **Your address changed** | Azure's own firewall uses `ADMIN_ADDRESSES` too, and `make up` updates it first, from anywhere. If the server still refuses you, run that `nft` command in the portal, under **Run command > RunShellScript** |
 | **Remove it** | Everything is in the resource group `<target's name>-cluster`. Check in the portal that it is gone. `make down` stops if you put something else in it |
 
-**Switching off the server in the portal** stops most of its cost, but not that of the disk and address. It must say `Stopped (deallocated)`.
+**Switching off the server in the portal** stops most of its cost, but not that of the disk and address. It must say `Stopped (deallocated)`. Start it there too: `make up` doesn't.
+
+**If you deleted the server in the portal**, delete `known_hosts` in the target's folder before `make up`. The new server has the same address but another key, which SSH refuses.
 
 ## Use another provider
 
@@ -183,7 +185,7 @@ Everything above the server is the same for all of them. A new provider needs on
 | `blocked_addresses` | What agents must not reach besides the server itself, such as the provider's internal services |
 
 - It gets the variables `name`, `ssh_public_key` and `admin_addresses`, and `exists`, which is true once it has made a server. Leave out what it doesn't need.
-- Name the machine itself `server`, as in `resource "..." "server"`, and include `backend "local" {}`. The scripts refuse a folder without the second.
+- Name the machine itself `server`, as in `resource "..." "server"`, and nothing else, and include `backend "local" {}`. The scripts refuse a folder without the second.
 - Run `terraform init -backend=false` in it once, and commit the `.terraform.lock.hcl` that makes.
 
 Then set `PROVIDER=<name>`. DNS and logins work the same way, in `infra/tf/dns` and `infra/tf/auth`. `make tf-test` and OpenHands' tests check each folder.

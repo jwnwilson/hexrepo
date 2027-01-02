@@ -1,6 +1,6 @@
 # Every folder beside this one has exactly these outputs. Nothing else reads a provider.
 output "address" {
-  value = azurerm_public_ip.server.ip_address
+  value = azurerm_public_ip.address.ip_address
 }
 
 output "ssh_user" {
@@ -9,5 +9,5 @@ output "ssh_user" {
 
 output "blocked_addresses" {
   description = "Azure's service that gives a server its settings, and the public address, which the server itself doesn't know"
-  value       = ["168.63.129.16", azurerm_public_ip.server.ip_address]
+  value       = ["168.63.129.16", azurerm_public_ip.address.ip_address]
 }

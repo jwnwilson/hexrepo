@@ -11,13 +11,18 @@ resource "azurerm_resource_group" "all" {
   location = var.region
 
   lifecycle {
-    # Another region would delete the server and make a new one
-    ignore_changes = [location]
+    # A change to these would delete the server and make a new one
+    ignore_changes = [name, location]
+
+    postcondition {
+      condition     = self.location == lower(replace(var.region, " ", ""))
+      error_message = "This target is in ${self.location} already. To move it to ${var.region}, run make down first, which deletes everything."
+    }
   }
 }
 
 resource "azurerm_virtual_network" "network" {
-  name                = var.name
+  name                = "cluster"
   location            = azurerm_resource_group.all.location
   resource_group_name = azurerm_resource_group.all.name
   # Apart from what K3s uses for pods and services, 10.42 and 10.43
@@ -25,14 +30,14 @@ resource "azurerm_virtual_network" "network" {
 }
 
 resource "azurerm_subnet" "network" {
-  name                 = var.name
+  name                 = "cluster"
   resource_group_name  = azurerm_resource_group.all.name
   virtual_network_name = azurerm_virtual_network.network.name
   address_prefixes     = ["10.90.0.0/24"]
 }
 
-resource "azurerm_public_ip" "server" {
-  name                = "${var.name}-address"
+resource "azurerm_public_ip" "address" {
+  name                = "address"
   location            = azurerm_resource_group.all.location
   resource_group_name = azurerm_resource_group.all.name
   sku                 = "Standard"
@@ -40,8 +45,8 @@ resource "azurerm_public_ip" "server" {
 }
 
 # Azure refuses whatever no rule allows. The server's own firewall has the same rules
-resource "azurerm_network_security_group" "server" {
-  name                = var.name
+resource "azurerm_network_security_group" "firewall" {
+  name                = "cluster"
   location            = azurerm_resource_group.all.location
   resource_group_name = azurerm_resource_group.all.name
 
@@ -61,8 +66,8 @@ resource "azurerm_network_security_group" "server" {
   }
 }
 
-resource "azurerm_network_interface" "server" {
-  name                = var.name
+resource "azurerm_network_interface" "network" {
+  name                = "cluster"
   location            = azurerm_resource_group.all.location
   resource_group_name = azurerm_resource_group.all.name
 
@@ -70,13 +75,13 @@ resource "azurerm_network_interface" "server" {
     name                          = "public"
     subnet_id                     = azurerm_subnet.network.id
     private_ip_address_allocation = "Dynamic"
-    public_ip_address_id          = azurerm_public_ip.server.id
+    public_ip_address_id          = azurerm_public_ip.address.id
   }
 }
 
-resource "azurerm_network_interface_security_group_association" "server" {
-  network_interface_id      = azurerm_network_interface.server.id
-  network_security_group_id = azurerm_network_security_group.server.id
+resource "azurerm_network_interface_security_group_association" "firewall" {
+  network_interface_id      = azurerm_network_interface.network.id
+  network_security_group_id = azurerm_network_security_group.firewall.id
 }
 
 # Most of the cost starts here. It has no Azure identity, so an agent finds no login on it.
@@ -85,7 +90,7 @@ resource "azurerm_linux_virtual_machine" "server" {
   location              = azurerm_resource_group.all.location
   resource_group_name   = azurerm_resource_group.all.name
   size                  = var.size
-  network_interface_ids = [azurerm_network_interface.server.id]
+  network_interface_ids = [azurerm_network_interface.network.id]
   admin_username        = "ubuntu"
 
   admin_ssh_key {
@@ -107,10 +112,18 @@ resource "azurerm_linux_virtual_machine" "server" {
   }
 
   # Never without its rules
-  depends_on = [azurerm_network_interface_security_group_association.server]
+  depends_on = [azurerm_network_interface_security_group_association.firewall]
 
   lifecycle {
-    # A change to these would erase the server and make another
-    ignore_changes = [admin_ssh_key, source_image_reference]
+    # A change to most of these would erase the server and make another. Azure switches it
+    # off to change its size or disk, and leaves it off if it then refuses
+    ignore_changes = [
+      name, computer_name, admin_ssh_key, source_image_reference, size, os_disk[0].disk_size_gb,
+    ]
+
+    precondition {
+      condition     = var.exists || can(regex("^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$", var.name))
+      error_message = "The target's folder names the server, so use only letters, digits and hyphens for it."
+    }
   }
 }

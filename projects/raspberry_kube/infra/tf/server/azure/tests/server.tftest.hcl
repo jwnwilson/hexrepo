@@ -26,7 +26,7 @@ variables {
 run "opens_only_what_people_need" {
   assert {
     condition = jsonencode({
-      for rule in azurerm_network_security_group.server.security_rule :
+      for rule in azurerm_network_security_group.firewall.security_rule :
       rule.name => [sort(rule.destination_port_ranges), sort(rule.source_address_prefixes)]
       }) == jsonencode({
       web   = [["443", "80"], ["0.0.0.0/0"]]
@@ -57,4 +57,39 @@ run "needs_somebody_who_may_sign_in" {
     admin_addresses = []
   }
   expect_failures = [var.admin_addresses]
+}
+
+run "keeps_the_server_when_the_target_or_its_settings_change" {
+  command = plan
+  variables {
+    name    = "renamed"
+    exists  = true
+    size    = "Standard_E8as_v5"
+    disk_gb = 128
+  }
+  assert {
+    condition = (
+      azurerm_resource_group.all.name == "acme-cluster" &&
+      azurerm_linux_virtual_machine.server.name == "acme" &&
+      azurerm_linux_virtual_machine.server.size == "Standard_E4as_v5" &&
+      azurerm_linux_virtual_machine.server.os_disk[0].disk_size_gb == 256
+    )
+    error_message = "This would erase the server, or switch it off."
+  }
+}
+
+run "says_that_another_region_needs_a_new_start" {
+  command = plan
+  variables {
+    region = "North Europe"
+  }
+  expect_failures = [azurerm_resource_group.all]
+}
+
+run "refuses_a_name_that_no_server_can_have" {
+  command = plan
+  variables {
+    name = "acme_prod"
+  }
+  expect_failures = [azurerm_linux_virtual_machine.server]
 }

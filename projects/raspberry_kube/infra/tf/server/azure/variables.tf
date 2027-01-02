@@ -18,19 +18,25 @@ variable "admin_addresses" {
   }
 }
 
+variable "exists" {
+  description = "Whether this has made the server already, so its name doesn't matter"
+  type        = bool
+  default     = false
+}
+
 variable "region" {
   type    = string
   default = "westeurope"
 }
 
 variable "size" {
-  description = "Needs an x86 processor. The default has 4 cores and 32 GB"
+  description = "Only for a new server. Needs an x86 processor. The default has 4 cores and 32 GB"
   type        = string
   default     = "Standard_E4as_v5"
 }
 
 variable "disk_gb" {
-  description = "It can grow later, but never shrink"
+  description = "Only for a new server"
   type        = number
   default     = 256
 }

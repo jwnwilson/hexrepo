@@ -269,7 +269,8 @@ def test_every_provider_gives_the_same_answers(part: str, expected: set[str]) ->
         assert re.search(r'(?m)^ +backend "local" \{\}', text), folder
         assert (folder / ".terraform.lock.hcl").exists()
         if part == "server":
-            assert re.search(r'(?m)^resource "\w+" "server"', text), folder
+            # Only the machine, or an address alone would count as one that costs money
+            assert len(re.findall(r'(?m)^resource "\w+" "server"', text)) == 1, folder
 
 
 @pytest.mark.parametrize("fails_at", ["wait pod roam-0", "apply -f", "exec backup"])

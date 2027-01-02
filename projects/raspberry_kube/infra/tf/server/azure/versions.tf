@@ -13,4 +13,6 @@ terraform {
 # Reads ARM_SUBSCRIPTION_ID, and uses your `az login` unless accounts.env has an application
 provider "azurerm" {
   features {}
+  # A new subscription has these switched off
+  resource_providers_to_register = ["Microsoft.Compute", "Microsoft.Network"]
 }
