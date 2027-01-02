@@ -1,14 +1,2 @@
 crds:
   enabled: true
-# Off the control plane, and off the node for models
-affinity: &workers
-  nodeAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
-            - {key: dedicated, operator: NotIn, values: [inference]}
-webhook:
-  affinity: *workers
-cainjector:
-  affinity: *workers

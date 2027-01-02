@@ -1,18 +1,18 @@
 #!/bin/bash
-# Downloads the images of the pods that run on desktop-worker-01, while the old
-# version still runs. Otherwise the app is down during the download.
-#   pull-images.sh <namespace> <file with the manifests>
+# Downloads the images of the pods that run on the agents' node, while the old version
+# still runs. Otherwise the app is down during the download.
+#   pull-images.sh <namespace> <file with the manifests> <node>
 set -euo pipefail
 
-NODE=desktop-worker-01
 POD=download-images
 TIMEOUT=10m # The biggest image is about 2 GB
 
 namespace=$1
 manifests=$2
+node=$3
 
 # kubectl kustomize puts each setting on a line of its own
-images=$(awk -v node="kubernetes.io/hostname: $NODE" '
+images=$(awk -v node="kubernetes.io/hostname: $node" '
   function show() { if (here) printf "%s", found; here = 0; found = "" }
   /^---$/ { show(); next }
   index($0, node) { here = 1 }
@@ -20,7 +20,7 @@ images=$(awk -v node="kubernetes.io/hostname: $NODE" '
   END { show() }
 ' "$manifests" | sort -u)
 if [[ -z "$images" ]]; then
-  echo "Found no images for $NODE in $manifests." >&2
+  echo "Found no images for $node in $manifests." >&2
   exit 1
 fi
 
@@ -38,7 +38,7 @@ spec:
   automountServiceAccountToken: false
   enableServiceLinks: false
   nodeSelector:
-    kubernetes.io/hostname: $NODE
+    kubernetes.io/hostname: $node
   tolerations:
     - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
   containers:

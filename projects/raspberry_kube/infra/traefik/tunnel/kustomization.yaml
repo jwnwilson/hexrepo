@@ -1,0 +1,18 @@
+# Visitors come through the frp tunnel, and nobody else may connect
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+patches:
+  - target: {kind: NetworkPolicy, name: traefik}
+    patch: |
+      - op: add
+        path: /spec/ingress
+        value:
+          - from:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: frp}
+                podSelector:
+                  matchLabels: {app: frpc}
+            ports:
+              - {port: 8000, protocol: TCP}
+              - {port: 8443, protocol: TCP}

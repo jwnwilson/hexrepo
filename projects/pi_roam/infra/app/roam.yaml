@@ -37,7 +37,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
-        kubernetes.io/hostname: desktop-worker-01
+        kubernetes.io/hostname: AGENT_NODE
       tolerations:
         - {key: arch, operator: Equal, value: amd64, effect: NoSchedule}
       securityContext:
@@ -98,9 +98,12 @@ spec:
             - --port
             - "8799"
             - --public-host
-            - roam.jwnwilson.co.uk
+            - roam.TARGET_DOMAIN
           env:
             - {name: DOCKER_HOST, value: "unix:///run/docker-agent/docker.sock"}
+            - {name: PREVIEW_DOMAIN, value: TARGET_DOMAIN}
+            # Whether something merges what the owner approves
+            - {name: MERGES_APPROVED, value: HAS_APPROVER}
           ports:
             - {name: http, containerPort: 8799}
           startupProbe:
@@ -109,7 +112,7 @@ spec:
               port: http
               # From outside the pod, Pi Roam refuses every other name
               httpHeaders:
-                - {name: Host, value: roam.jwnwilson.co.uk}
+                - {name: Host, value: roam.TARGET_DOMAIN}
             periodSeconds: 5
             timeoutSeconds: 5
             failureThreshold: 60

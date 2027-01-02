@@ -2,15 +2,14 @@ name: OpenHands Harness Test
 
 # Also runs when .github changes, because it checks that no workflow leaks secrets,
 # and when the agents' cluster permissions change, because it checks those too.
-# The same goes for the tunnel, its server and its DNS, and the apps' first deploys.
+# The same goes for everything that sets up a cluster, and the apps' first deploys.
 on:
   push:
     branches: [ main ]
     paths:
       - projects/openhands/**
-      - projects/raspberry_kube/infra/agent-access/**
-      - projects/raspberry_kube/infra/frp/**
-      - projects/raspberry_kube/infra/tf/**
+      - projects/raspberry_kube/infra/**
+      - projects/raspberry_kube/targets/**
       - projects/raspberry_kube/scripts/**
       - projects/raspberry_kube/Makefile
       - projects/aipet/infra/k3s/**
@@ -21,9 +20,8 @@ on:
     branches: [ main ]
     paths:
       - projects/openhands/**
-      - projects/raspberry_kube/infra/agent-access/**
-      - projects/raspberry_kube/infra/frp/**
-      - projects/raspberry_kube/infra/tf/**
+      - projects/raspberry_kube/infra/**
+      - projects/raspberry_kube/targets/**
       - projects/raspberry_kube/scripts/**
       - projects/raspberry_kube/Makefile
       - projects/aipet/infra/k3s/**

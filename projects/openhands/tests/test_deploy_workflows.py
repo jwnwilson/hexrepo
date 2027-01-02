@@ -67,7 +67,13 @@ def test_every_file_in_the_image_starts_a_deploy() -> None:
     # "<<EOF" is text inside the Dockerfile, not a file
     sources = [one for copy in copies for one in copy.split() if one[:2] != "<<"]
     files = [PROJECTS / one for one in sources]
+    # `make image` names this folder, because it is outside `projects`
+    skill = re.findall(
+        r"^COPY .*--from=skill (?:--\S+ )*(\S+) ", dockerfile, re.MULTILINE
+    )
+    files += [REPO / ".agents/skills/code-workflow/scripts" / one for one in skill]
 
+    assert skill
     assert len(files) > 10
     assert [str(file) for file in files if not is_covered(file, "pi_roam")] == []
 

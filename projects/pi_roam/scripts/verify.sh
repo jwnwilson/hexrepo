@@ -4,21 +4,25 @@
 set -uo pipefail
 
 NAMESPACE=pi-roam
-NODE=desktop-worker-01
 PROBE_IMAGE=alpine:3.23
 
 cd "$(dirname "$0")/.." || exit 1
-ui_host=$(sed -n 's/^    - host: //p' infra/app/ingress.yaml)
+# shellcheck source=/dev/null
+source ../raspberry_kube/scripts/target.sh
+ui_host=roam.$DOMAIN
 settings=$(./scripts/sandbox-settings.sh) || exit 1
 sandboxes=${settings%% *}
 failures=0
 
 # Looked up, because this repo is public
-node_address=$(kubectl get node "$NODE" \
+node_address=$(kubectl get node "$AGENT_NODE" \
   -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' | cut -d ' ' -f 1)
 kubernetes_api=$(../openhands/scripts/kubernetes-api-address.sh) || exit 1
-[[ "$node_address" =~ ^[0-9.]+$ ]] || { echo "Can't look up $NODE's address" >&2; exit 1; }
-router=${node_address%.*}.1
+[[ "$node_address" =~ ^[0-9.]+$ ]] || { echo "Can't look up $AGENT_NODE's address" >&2; exit 1; }
+# A rented server has a public address, and no router of ours in front of it
+router=""
+private='^(10|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.'
+[[ ! "$node_address" =~ $private ]] || router=${node_address%.*}.1
 # Not their names: one that isn't found would look like one that is blocked
 address_of() { # pod
   local address
@@ -123,12 +127,13 @@ preview_needs_login() {
   [[ $(curl -s -o /dev/null -m 15 -w '%{http_code}' "https://$1/") =~ ^(302|403)$ ]]
 }
 check_sandbox() { # index
-  local name=sandbox-$1 preview=sandbox-pi-$(($1 + 1)).jwnwilson.co.uk other others=()
+  local name=sandbox-$1 preview=sandbox-pi-$(($1 + 1)).$DOMAIN other others=()
   for ((other = 0; other < sandboxes; other++)); do
     [[ $other -eq $1 ]] ||
       others+=("${sandbox_addresses[$other]}:2222" "${sandbox_addresses[$other]}:8101")
   done
-  check "$name cannot reach the router" sandbox_is_blocked "$name" "$router:80"
+  [[ -z "$router" ]] ||
+    check "$name cannot reach the router" sandbox_is_blocked "$name" "$router:80"
   check "$name cannot reach the node's SSH" sandbox_is_blocked "$name" "$node_address:22"
   check "$name cannot reach the node's kubelet" sandbox_is_blocked "$name" "$node_address:10250"
   check "$name cannot reach the Kubernetes API" sandbox_is_blocked "$name" "$kubernetes_api:6443"
@@ -164,17 +169,19 @@ check "nothing but webhooks goes round the login" webhook_answers 405
 check "Pi Roam accepts its public name" answers "$ui_host" 200
 check "Pi Roam refuses other names" answers other.example 403
 check "the ingress only reaches the login" ingress_only_reaches_the_login
-check "OpenHands cannot reach Pi Roam" openhands_cannot_reach_it
-# OpenHands is deployed separately, and may still have the version without it
-if [[ $(kubectl get service board -n openhands -o jsonpath='{.spec.ports[*].port}') == *8011* ]]; then
-  check "the Approve button reaches the service that approves" in_pod roam \
-    "curl -fsS -m 10 http://board.openhands:8011/approvals/health"
-else
-  echo "skip  the Approve button: OpenHands has no approval service yet. Run this again after its deploy"
+if [[ " $APPS " == *" openhands "* ]]; then
+  check "OpenHands cannot reach Pi Roam" openhands_cannot_reach_it
+  # OpenHands is deployed separately, and may still have the version without it
+  if [[ $(kubectl get service board -n openhands -o jsonpath='{.spec.ports[*].port}') == *8011* ]]; then
+    check "the Approve button reaches the service that approves" in_pod roam \
+      "curl -fsS -m 10 http://board.openhands:8011/approvals/health"
+  else
+    echo "skip  the Approve button: OpenHands has no approval service yet. Run this again after its deploy"
+  fi
+  check "nothing else there answers" in_pod roam \
+    "! curl -s -m 5 http://board.openhands:8010/board-api/health"
+  check "agent cannot see the key that approves" in_pod roam "! test -e /etc/approver"
 fi
-check "nothing else there answers" in_pod roam \
-  "! curl -s -m 5 http://board.openhands:8010/board-api/health"
-check "agent cannot see the key that approves" in_pod roam "! test -e /etc/approver"
 
 check "agent has a GitHub token" in_pod roam "test -s /run/harness/github-token"
 check "agent has the Claude key" in_pod roam "test -s /etc/roam-key/ANTHROPIC_API_KEY"
@@ -202,7 +209,8 @@ check "root in the pod is not root on the node" in_pod docker \
   "test \$(id -u) != 0 && ! grep -qE '^ *0 +0 ' /proc/self/uid_map"
 check "agent's Docker cannot change the node" as_docker_root \
   "! ( : >> /proc/sys/kernel/panic ) 2> /dev/null"
-check "agent cannot reach the router" is_blocked "$router" 80
+[[ -z "$router" ]] ||
+  check "agent cannot reach the router" is_blocked "$router" 80
 check "agent cannot reach the node's SSH" is_blocked "$node_address" 22
 check "agent cannot reach the node's kubelet" is_blocked "$node_address" 10250
 check "agent cannot reach the control plane's SSH" is_blocked "$kubernetes_api" 22

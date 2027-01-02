@@ -3,7 +3,9 @@
 # Usage: check-sandboxes.sh <file with the manifests> <number of sandboxes>
 set -euo pipefail
 
-NODE=desktop-worker-01
+# shellcheck source=/dev/null
+source "$(dirname "$0")/../../raspberry_kube/scripts/target.sh"
+
 PREVIEWS=5
 OTHER_MEMORY=3670016 # KiB, 3.5 GB: what the node used when idle, without sandboxes
 KIB_PER_GB=1048576
@@ -28,7 +30,7 @@ check_dns() {
   done
   [[ -z "$missing" ]] && return
   echo "These addresses have no DNS record:$missing" >&2
-  echo "Run 'make apply' first. Nothing was changed." >&2
+  echo "Run 'make apply' first, or add them yourself. Nothing was changed." >&2
   exit 1
 }
 
@@ -55,14 +57,14 @@ sandbox_memory() {
 check_memory() {
   local each has needs
   each=$(sandbox_memory) || { echo "Can't read the sandboxes' memory limits." >&2; exit 1; }
-  has=$(kubectl get node "$NODE" -o jsonpath='{.status.allocatable.memory}')
+  has=$(kubectl get node "$AGENT_NODE" -o jsonpath='{.status.allocatable.memory}')
   if [[ ! "$has" =~ ^[0-9]+Ki$ ]]; then
-    echo "Warning: can't tell how much memory $NODE has, so it may not be enough." >&2
+    echo "Warning: can't tell how much memory $AGENT_NODE has, so it may not be enough." >&2
     return
   fi
   needs=$((wanted * each + OTHER_MEMORY))
   [[ $needs -gt ${has%Ki} ]] || return 0
-  echo "Warning: $NODE may run out of memory, and Linux then stops a program." \
+  echo "Warning: $AGENT_NODE may run out of memory, and Linux then stops a program." \
     "With everything else, $wanted sandboxes may use $((needs / KIB_PER_GB)) GB," \
     "and it has $((${has%Ki} / KIB_PER_GB)) GB." >&2
 }

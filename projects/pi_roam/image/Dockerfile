@@ -1,5 +1,5 @@
 # Pi Roam and the tools its agent needs. Public, so it holds no secrets.
-# Build from projects/: docker build -f pi_roam/image/Dockerfile .
+# Build with `make image`, which starts from projects/ and adds the skill's folder
 FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -33,7 +33,9 @@ COPY --chmod=644 \
   pi_roam/plugin/board.module.css pi_roam/plugin/board.tsx \
   pi_roam/plugin/commands.ts pi_roam/plugin/contract.ts \
   pi_roam/plugin/fork.module.css pi_roam/plugin/fork.tsx \
-  pi_roam/plugin/forks.ts pi_roam/plugin/history.ts \
+  pi_roam/plugin/forks.ts pi_roam/plugin/goal-gate.ts \
+  pi_roam/plugin/guide.module.css pi_roam/plugin/guide.tsx \
+  pi_roam/plugin/guide-plugins.tsx pi_roam/plugin/history.ts \
   pi_roam/plugin/inbox.ts pi_roam/plugin/manager.ts pi_roam/plugin/messages.ts \
   pi_roam/plugin/names.ts pi_roam/plugin/notice.tsx pi_roam/plugin/occupancy.ts \
   pi_roam/plugin/pass.ts pi_roam/plugin/plugin.json \
@@ -64,17 +66,27 @@ RUN npm ci --prefix /opt/pi-plugins/automations --omit=dev --omit=peer --ignore-
 # copy of Excalidraw and needs no packages.
 ADD https://github.com/Yassimba/loom.git#6802e1e2706bfad42f57b4b0499db8bf2f2667dc:extensions/whiteboard \
   /opt/pi-plugins/whiteboard
-# Token and cost charts, by Rui Carmo. The same care as with Automations. Only this one
-# of the repository's plugins, in the same folders, because it imports ../../shared.
-# Raise both commits together. It needs no packages.
-ADD https://github.com/rcarmo/pi-roam-plugins.git#a8d60838c370b6856b81913a400110df986b7bbc:plugins/usage \
+# Usage, Goals, Images and Plan, by Rui Carmo. The same care as with Automations. Images
+# and Plan need the packages in package.json, which also lists the plugins. They come first,
+# because npm would also want the packages for the plugins' own tests. The folder is made
+# before that, or it would get the files' mode and nobody could open it.
+RUN mkdir -p /opt/pi-plugins/rcarmo
+COPY --chmod=644 pi_roam/image/rcarmo/package.json pi_roam/image/rcarmo/package-lock.json \
+  /opt/pi-plugins/rcarmo/
+RUN npm ci --prefix /opt/pi-plugins/rcarmo --ignore-scripts --no-audit --no-fund \
+  && npm cache clean --force
+# Only these of the repository's plugins, in the same folders, because they import
+# ../../shared. Raise all the commits together.
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/usage \
   /opt/pi-plugins/rcarmo/plugins/usage
-ADD https://github.com/rcarmo/pi-roam-plugins.git#a8d60838c370b6856b81913a400110df986b7bbc:shared \
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/goals \
+  /opt/pi-plugins/rcarmo/plugins/goals
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/images \
+  /opt/pi-plugins/rcarmo/plugins/images
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:plugins/plan \
+  /opt/pi-plugins/rcarmo/plugins/plan
+ADD https://github.com/rcarmo/pi-roam-plugins.git#ffeb89ec3a5ef16573b847edb6c258ffad673031:shared \
   /opt/pi-plugins/rcarmo/shared
-# Last, or the folder would get the file's mode and nobody could open it
-COPY --chmod=644 <<EOF /opt/pi-plugins/rcarmo/package.json
-{"name": "pi-roam-plugins", "type": "module", "chord": {"plugins": ["plugins/usage"]}}
-EOF
 COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 
 # The same image is a friends' sandbox when it starts with /opt/sandbox/bin/start.
@@ -82,6 +94,8 @@ COPY --chmod=644 pi_roam/image/pi.json /etc/pi/pi.json
 COPY --chmod=755 pi_roam/image/sandbox/start pi_roam/image/sandbox/clean \
   pi_roam/sandbox/bin/open-pr /opt/sandbox/bin/
 COPY --chmod=644 pi_roam/image/sandbox/AGENTS.md /opt/sandbox/
+# Shows a preview, also of a repository that doesn't have hexrepo's skills
+COPY --from=skill --chmod=644 sandbox.mjs /opt/sandbox/
 COPY --chmod=644 pi_roam/image/sandbox/profile.sh /etc/profile.d/sandbox.sh
 # What open-pr talks to. It runs beside a sandbox, in a container of its own.
 COPY pi_roam/sandbox/pyproject.toml pi_roam/sandbox/uv.lock /opt/sandbox-github/

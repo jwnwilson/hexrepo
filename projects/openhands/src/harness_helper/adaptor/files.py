@@ -13,7 +13,7 @@ from uuid import UUID
 
 from harness_helper.domain.errors import StateError
 from harness_helper.domain.models import Look, Run
-from harness_helper.domain.projects import DEFAULT_PROJECT, tidy
+from harness_helper.domain.projects import tidy
 from harness_helper.domain.state import Record, State, Wait
 
 logger = logging.getLogger(__name__)
@@ -80,17 +80,18 @@ class ProjectChoice:
     """Where tasks go that have no project in Notion."""
 
     folder: Path
+    fallback: str  # Until the owner chooses one
 
     def default(self) -> str:
         path = self.folder / PROJECT_FILE
         try:
-            return tidy(path.read_text()) or DEFAULT_PROJECT
+            return tidy(path.read_text()) or self.fallback
         except FileNotFoundError:
-            return DEFAULT_PROJECT
+            return self.fallback
         except (OSError, ValueError) as error:
             # Tasks matter more than where their sessions are listed
             logger.error("Cannot read %s: %s", path, type(error).__name__)
-            return DEFAULT_PROJECT
+            return self.fallback
 
     def save(self, name: str) -> None:
         write_whole(self.folder / PROJECT_FILE, name)

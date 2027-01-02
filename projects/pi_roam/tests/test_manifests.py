@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 from rendered import (
-    PRIVATE_NETWORKS,
+    BLOCKED,
     Manifest,
     container,
     containers,
@@ -219,7 +219,7 @@ def test_agent_only_reaches_kubernetes_and_approvals_on_private_networks(
     assert {port["port"] for port in dns["ports"]} == {53}
     (destination,) = internet["to"]
     assert destination["ipBlock"]["cidr"] == "0.0.0.0/0"
-    assert set(destination["ipBlock"]["except"]) == PRIVATE_NETWORKS
+    assert set(destination["ipBlock"]["except"]) == BLOCKED
     (api,) = kubernetes["to"]
     assert api == {"ipBlock": {"cidr": "KUBERNETES_API/32"}}
     assert kubernetes["ports"] == [{"port": 6443, "protocol": "TCP"}]

@@ -14,6 +14,7 @@ from rendered import find, render
 
 FILES = Path(__file__).resolve().parents[1] / "image/sandbox"
 WAIT_SECONDS = 10
+DOMAIN = "agents-1.example.org"  # As in targets/example
 # The last argument is the file to write: ssh-keygen ... -f <file>
 MAKE_KEY = 'echo key-$RANDOM$RANDOM > "${@: -1}"; echo public > "${@: -1}.pub"'
 
@@ -59,6 +60,7 @@ class Sandbox:
                 env={
                     "PATH": f"{self.root / 'bin'}:/usr/bin:/bin",
                     "HOSTNAME": hostname,
+                    "PREVIEW_DOMAIN": DOMAIN,
                     "HOME": str(self.root / "home"),
                     "SSH_FOLDER": str(self.root / "ssh"),
                     "KEYS_FOLDER": str(self.root / "keys"),
@@ -236,7 +238,7 @@ def test_gives_sessions_this_sandboxs_address_only(sandbox: Sandbox) -> None:
     assert code == 0, output
     assert sandbox.settings == [
         "DOCKER_HOST=unix:///run/docker-agent/docker.sock",
-        "SANDBOX_URLS=https://sandbox-pi-2.jwnwilson.co.uk",
+        "SANDBOX_URLS=https://sandbox-pi-2.agents-1.example.org",
         "SANDBOX_FIRST_PORT=8101",
         f"SANDBOX_STATE={sandbox.previews}",
         "OPEN_PR_SOCKET=/run/open-pr/socket",
@@ -246,7 +248,7 @@ def test_gives_sessions_this_sandboxs_address_only(sandbox: Sandbox) -> None:
 
 
 def test_the_address_is_the_one_that_leads_here(sandbox: Sandbox) -> None:
-    manifests = render()
+    manifests = render(target="example")
     for index in range(5):
         code, output = sandbox.start(f"sandbox-{index}")
         assert code == 0, output
@@ -276,7 +278,7 @@ def test_brings_a_preview_back_without_waiting_for_it(
     wait_for(lambda: sandbox.calls("settings"))
     assert sandbox.calls("node") == [f"{script} restore"]
     assert sandbox.calls("settings") == [
-        f"https://sandbox-pi-1.jwnwilson.co.uk {sandbox.previews}"
+        f"https://sandbox-pi-1.{DOMAIN} {sandbox.previews}"
     ]
 
 

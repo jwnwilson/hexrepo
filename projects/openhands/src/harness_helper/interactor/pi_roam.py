@@ -8,6 +8,7 @@ With --board it answers one request of the task board instead, the same way.
 
 import json
 import logging
+import os
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from harness_helper.adaptor.files import FileStore, ProjectChoice
 from harness_helper.adaptor.pi_roam import PiRoamAgent
 from harness_helper.domain.errors import ServiceError, StateError
 from harness_helper.domain.models import CONVERSATION_PATHS, PI_ROAM, Tool
+from harness_helper.domain.projects import default_for
 from harness_helper.domain.task_board import NOT_SET_UP, VIEW_UNKNOWN, handle, problem
 from harness_helper.domain.task_runner import TaskRunner
 from harness_helper.interactor.connections import (
@@ -41,6 +43,10 @@ APPROVALS_URL = "http://board.openhands:8011"
 logger = logging.getLogger(__name__)
 
 
+def _projects(folder: Path) -> ProjectChoice:
+    return ProjectChoice(folder, default_for(setting("TASK_REPOSITORY")))
+
+
 def _run(is_check: bool) -> bool:
     state_folder = Path(setting("STATE_DIRECTORY"))
     with connect(TOKEN_PATH, PI_ROAM) as (board, pull_requests):
@@ -48,7 +54,9 @@ def _run(is_check: bool) -> bool:
             name=PI_ROAM,
             conversation_url=f"https://{setting('UI_HOST')}{CONVERSATION_PATHS[PI_ROAM]}",
             work_folder=WORK_FOLDER,
-            default_project=ProjectChoice(state_folder).default(),
+            default_project=_projects(state_folder).default(),
+            # Only OpenHands has the key that approves, and not every cluster has it
+            merges_approved=os.environ.get("MERGES_APPROVED") != "false",
         )
         if is_check:
             return check(board, pull_requests, tool, lambda: None)
@@ -79,7 +87,7 @@ def _answer_board() -> int:
                 PI_ROAM,
                 choice.save,
                 desk=desk_at(APPROVALS_URL),
-                projects=ProjectChoice(folder),
+                projects=_projects(folder),
             )
     except ServiceError as error:
         logger.error("%s", error)

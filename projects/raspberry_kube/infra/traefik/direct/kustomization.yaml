@@ -1,0 +1,30 @@
+# For a server with a public address: Traefik answers on its ports 80 and 443.
+# Ports of the host keep each visitor's address, which the list of who may open Rancher
+# needs. A load balancer of K3s would replace it with its own.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+patches:
+  - target: {kind: NetworkPolicy, name: traefik}
+    patch: |
+      - op: add
+        path: /spec/ingress
+        value:
+          - ports:
+              - {port: 8000, protocol: TCP}
+              - {port: 8443, protocol: TCP}
+  - target: {kind: Deployment, name: traefik}
+    patch: |
+      # Two can't share the ports, also not during an update
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: add
+        path: /spec/strategy
+        value: {type: Recreate}
+      - op: add
+        path: /spec/template/spec/containers/0/ports/0/hostPort
+        value: 80
+      - op: add
+        path: /spec/template/spec/containers/0/ports/1/hostPort
+        value: 443
