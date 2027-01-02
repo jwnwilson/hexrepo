@@ -254,6 +254,7 @@ def test_leaves_nothing_that_runs_or_instructs_by_itself(job: Job) -> None:
         env={
             "PATH": f"{job.root / 'bin'}:/usr/bin:/bin",
             "HOSTNAME": "sandbox-0",
+            "PREVIEW_DOMAIN": "example.com",
             "HOME": str(job.home),
             "SSH_FOLDER": str(job.root / "ssh"),
             "CONFIG_FOLDER": str(job.root / "config"),
